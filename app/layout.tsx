@@ -3,6 +3,7 @@ import Script from 'next/script'
 import './globals.css'
 
 export const metadata: Metadata = {
+  metadataBase: new URL(process.env.NEXT_PUBLIC_BASE_URL || 'https://rhythm-x.vercel.app'),
   title: 'RhythmX — Perfect Zero-Latency Music Sync & Visualizer',
   description: 'Experience stunning real-time neon visualizers and perfect multi-device synchronization. Host a party, listen together, and interact with live social reactions. The ultimate way to share your music!',
   generator: 'Next.js',
