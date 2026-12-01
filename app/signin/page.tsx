@@ -1,7 +1,7 @@
 "use client";
 import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
-import AnimatedForm from '@/components/ui/animated-form';
+import ListenerShowcase3D from '@/components/ui/listener-showcase-3d';
 import { Button } from '@/components/ui/button';
 import { Header } from '@/components/ui/header';
 import { Footer } from '@/components/ui/footer';
@@ -256,21 +256,16 @@ export default function SignInPage() {
             )}
           </div>
 
-          {/* Right Column: Animated Form Component */}
+          {/* Right Column: Interactive 3D Headphone Listener Showcase */}
           <div className="hidden lg:flex flex-col items-start justify-center p-0 lg:pl-8">
-            <div className="mb-10 text-left space-y-4 max-w-md">
+            <div className="mb-8 text-left space-y-4 max-w-md">
               <h2 className="text-4xl font-bold text-white leading-tight">Join the next generation of audio</h2>
               <p className="text-white/65 text-base">
                 Experience your music like never before with real-time visualizers, 8D spatial audio, and zero-latency party sync.
               </p>
             </div>
 
-            <div className="relative w-full max-w-[400px]">
-              <div className="absolute -inset-4 bg-gradient-to-r from-red-600/25 to-transparent blur-3xl rounded-full opacity-60" />
-              <div className="relative shadow-[0_0_50px_rgba(220,38,38,0.2)] rounded-2xl transform hover:scale-[1.02] transition-transform duration-500 scale-105 origin-left">
-                <AnimatedForm delay={7000} name="Alex Morgan" />
-              </div>
-            </div>
+            <ListenerShowcase3D />
           </div>
         </div>
       </main>
