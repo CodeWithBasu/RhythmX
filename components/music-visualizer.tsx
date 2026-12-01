@@ -3,10 +3,11 @@
 import { SlideTabs } from "@/components/ui/slide-tabs";
 import React, { useState, useEffect, useRef, useMemo, useCallback } from "react"
 import { motion, AnimatePresence } from "framer-motion"
-import { Upload, Home, Search, Library, PlusCircle, Database, Share2, Users, SkipBack, SkipForward, Shuffle, Repeat, Headphones, Github, Linkedin, Globe, ChevronDown, User, ChevronLeft, ChevronRight } from "lucide-react"
+import { Upload, Home, Search, Library, PlusCircle, Database, Share2, Users, SkipBack, SkipForward, Shuffle, Repeat, Headphones, Github, Linkedin, Globe, ChevronDown, User, ChevronLeft, ChevronRight, X, Mail, Send, Check } from "lucide-react"
 import Link from "next/link"
 import { ProfileDropdown } from "@/components/ui/profile-dropdown";
 import PulseHeart from "@/components/ui/pulse-heart";
+import FloatingMenu, { type FloatingMenuItem } from "@/components/ui/floating-menu";
 import { useAuth } from "@/contexts/AuthContext";
 import ElasticSlider from "@/components/ui/elastic-slider"
 import TextType from "@/components/ui/TextType"
@@ -187,6 +188,12 @@ export default function Component() {
   const [isLoadingSongs, setIsLoadingSongs] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [activeTab, setActiveTab] = useState("home");
+  const [activeCategory, setActiveCategory] = useState<"all" | "flight" | "sad" | "romantic">("all");
+  const [isPartyModalOpen, setIsPartyModalOpen] = useState(false);
+  const [joinPartyInput, setJoinPartyInput] = useState("");
+  const [isContactModalOpen, setIsContactModalOpen] = useState(false);
+  const [contactForm, setContactForm] = useState({ name: "", email: "", message: "" });
+  const [contactSubmitted, setContactSubmitted] = useState(false);
     const [isAddingSong, setIsAddingSong] = useState(false)
     const [isLyricsExpanded, setIsLyricsExpanded] = useState(false)
     const [likedSongs, setLikedSongs] = useState<string[]>([])
@@ -1135,9 +1142,68 @@ export default function Component() {
   }, []);
 
   const recentlyPlayedSongs = useMemo(() => [...songs].reverse(), [songs]);
-  const chillSongs = useMemo(() => [...songs].sort((a, b) => a.title.localeCompare(b.title)), [songs]);
-  const sadSongs = useMemo(() => [...songs].sort((a, b) => (a.artist || '').localeCompare(b.artist || '')), [songs]);
+  const prioritizeSongs = useCallback((list: any[], keywords: string[], fallbackSort?: (a: any, b: any) => number) => {
+    const matched = list.filter(s => keywords.some(k => `${s.title || ''} ${s.artist || ''} ${s.mood || ''}`.toLowerCase().includes(k)));
+    const rest = list.filter(s => !matched.includes(s));
+    if (fallbackSort) rest.sort(fallbackSort);
+    return [...matched, ...rest];
+  }, []);
+
+  const sadSongs = useMemo(
+    () => prioritizeSongs(songs, ['sad', 'dard', 'tujhe', 'bewafa', 'broken', 'alone', 'faded', 'cry', 'dil'], (a, b) => (a.artist || '').localeCompare(b.artist || '')),
+    [songs, prioritizeSongs]
+  );
+  const flightSongs = useMemo(
+    () => prioritizeSongs(songs, ['flight', 'dj', 'swag', 'faded', 'marey', 'walker', 'club', 'bass', 'chill', 'drive']),
+    [songs, prioritizeSongs]
+  );
+  const romanticSongs = useMemo(
+    () => prioritizeSongs(songs, ['love', 'romantic', 'pyaar', 'ishq', 'tera', 'mera', 'jaan', 'diggy', 'chashma', 'heart', 'dil']),
+    [songs, prioritizeSongs]
+  );
   const indiasBestSongs = useMemo(() => [...songs].sort((a, b) => b.title.localeCompare(a.title)), [songs]);
+
+  const selectCategory = useCallback((cat: "all" | "flight" | "sad" | "romantic") => {
+    setActiveTab("home");
+    setActiveCategory(cat);
+    mainScrollRef.current?.scrollTo({ top: 0, behavior: "smooth" });
+  }, []);
+
+  const floatingMenuItems: FloatingMenuItem[] = useMemo(() => [
+    {
+      label: "All Songs",
+      active: activeTab === "home" && activeCategory === "all",
+      onClick: () => selectCategory("all"),
+    },
+    {
+      label: "Flight",
+      active: activeTab === "home" && activeCategory === "flight",
+      onClick: () => selectCategory("flight"),
+    },
+    {
+      label: "Partys",
+      active: isPartyModalOpen || Boolean(partyId),
+      onClick: () => setIsPartyModalOpen(true),
+    },
+    {
+      label: "Sad",
+      active: activeTab === "home" && activeCategory === "sad",
+      onClick: () => selectCategory("sad"),
+    },
+    {
+      label: "Romantic",
+      active: activeTab === "home" && activeCategory === "romantic",
+      onClick: () => selectCategory("romantic"),
+    },
+    {
+      label: "Contact",
+      active: isContactModalOpen,
+      onClick: () => {
+        setContactSubmitted(false);
+        setIsContactModalOpen(true);
+      },
+    },
+  ], [activeTab, activeCategory, isPartyModalOpen, partyId, isContactModalOpen, selectCategory]);
 
   const togglePlayback = async () => {
     if (!audioRef.current) return
@@ -1340,6 +1406,31 @@ export default function Component() {
         <div className="absolute bottom-[-20%] left-[-10%] w-[120%] h-[30vh] bg-red-600/20 blur-[100px] rounded-[100%]"></div>
       </div>
       
+      {/* Top Floating Navbar Menu */}
+      <FloatingMenu
+        items={floatingMenuItems}
+        title={activeCategory === 'all' ? 'Menu' : activeCategory.charAt(0).toUpperCase() + activeCategory.slice(1)}
+        hidden={isPlayerExpanded}
+      />
+
+      {/* Live Party Reactions Overlay */}
+      {reactions.length > 0 && (
+        <div className="fixed inset-0 pointer-events-none z-[110] overflow-hidden">
+          {reactions.map((r) => (
+            <motion.div
+              key={r.id}
+              initial={{ y: "90vh", opacity: 0, scale: 0.7 }}
+              animate={{ y: "20vh", opacity: [0, 1, 1, 0], scale: [0.8, 1.3, 1] }}
+              transition={{ duration: 2.3, ease: "easeOut" }}
+              style={{ left: `${r.x}vw` }}
+              className="absolute text-3xl sm:text-4xl drop-shadow-[0_4px_12px_rgba(0,0,0,0.5)]"
+            >
+              {r.emoji}
+            </motion.div>
+          ))}
+        </div>
+      )}
+
       {/* Home Screen (Only visible if not expanded) */}
       <div
         ref={mainScrollRef}
@@ -1351,7 +1442,7 @@ export default function Component() {
               <div className="space-y-6">
               
         {/* Top Header (Glass UI) */}
-        <div className="bg-transparent px-6 pt-8 pb-4 flex flex-col gap-6 w-full">
+        <div className="bg-transparent px-6 pt-20 sm:pt-8 pb-4 flex flex-col gap-6 w-full">
           {/* Welcome Row */}
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-3">
@@ -1376,9 +1467,24 @@ export default function Component() {
 
           {/* Categories */}
           <div className="flex gap-2.5 overflow-x-auto hide-scrollbar pb-1">
-            <button className="px-5 py-2 rounded-full bg-white/[0.15] backdrop-blur-xl border border-white/20 shadow-[0_4px_16px_rgba(0,0,0,0.2)] text-white font-medium whitespace-nowrap text-xs">All</button>
-            <button className="px-5 py-2 rounded-full bg-white/[0.05] backdrop-blur-xl border border-white/10 shadow-[0_4px_16px_rgba(0,0,0,0.1)] text-white/60 font-medium whitespace-nowrap text-xs hover:bg-white/[0.1] transition-all">Hotel Package</button>
-            <button className="px-5 py-2 rounded-full bg-white/[0.05] backdrop-blur-xl border border-white/10 shadow-[0_4px_16px_rgba(0,0,0,0.1)] text-white/60 font-medium whitespace-nowrap text-xs hover:bg-white/[0.1] transition-all">Flight</button>
+            {[
+              { id: "all" as const, label: "All Songs" },
+              { id: "flight" as const, label: "Flight" },
+              { id: "sad" as const, label: "Sad" },
+              { id: "romantic" as const, label: "Romantic" },
+            ].map((cat) => (
+              <button
+                key={cat.id}
+                onClick={() => selectCategory(cat.id)}
+                className={`px-5 py-2 rounded-full backdrop-blur-xl font-medium whitespace-nowrap text-xs transition-all ${
+                  activeCategory === cat.id
+                    ? "bg-white/[0.18] border border-white/25 shadow-[0_4px_16px_rgba(0,0,0,0.25)] text-white"
+                    : "bg-white/[0.05] border border-white/10 shadow-[0_4px_16px_rgba(0,0,0,0.1)] text-white/60 hover:bg-white/[0.1] hover:text-white"
+                }`}
+              >
+                {cat.label}
+              </button>
+            ))}
           </div>
         </div>
 
@@ -1425,7 +1531,7 @@ export default function Component() {
             )}
             
                         {/* Home Screen Rows */}
-            {songs.length > 0 && (
+            {songs.length > 0 && activeCategory === "all" && (
               <>
                 <SongCarousel 
                   title="Today's biggest hits" 
@@ -1442,8 +1548,8 @@ export default function Component() {
                 />
                 
                 <SongCarousel 
-                  title="Chill" 
-                  songs={chillSongs} 
+                  title="Flight Mode" 
+                  songs={flightSongs} 
                   onPlay={handleSelectSong}
                   scrollContainerRef={mainScrollRef}
                 />
@@ -1451,6 +1557,13 @@ export default function Component() {
                 <SongCarousel 
                   title="Sad Songs" 
                   songs={sadSongs} 
+                  onPlay={handleSelectSong}
+                  scrollContainerRef={mainScrollRef}
+                />
+
+                <SongCarousel 
+                  title="Romantic Vibes" 
+                  songs={romanticSongs} 
                   onPlay={handleSelectSong}
                   scrollContainerRef={mainScrollRef}
                 />
@@ -1462,6 +1575,33 @@ export default function Component() {
                   scrollContainerRef={mainScrollRef}
                 />
               </>
+            )}
+
+            {songs.length > 0 && activeCategory === "flight" && (
+              <SongCarousel
+                title="Flight Mix"
+                songs={flightSongs}
+                onPlay={handleSelectSong}
+                scrollContainerRef={mainScrollRef}
+              />
+            )}
+
+            {songs.length > 0 && activeCategory === "sad" && (
+              <SongCarousel
+                title="Sad Songs"
+                songs={sadSongs}
+                onPlay={handleSelectSong}
+                scrollContainerRef={mainScrollRef}
+              />
+            )}
+
+            {songs.length > 0 && activeCategory === "romantic" && (
+              <SongCarousel
+                title="Romantic Vibes"
+                songs={romanticSongs}
+                onPlay={handleSelectSong}
+                scrollContainerRef={mainScrollRef}
+              />
             )}
           </div>
             )}
@@ -2241,6 +2381,266 @@ export default function Component() {
           </motion.div>
         </div>
       )}
+      </AnimatePresence>
+
+      {/* Party Sync Modal */}
+      <AnimatePresence>
+        {isPartyModalOpen && (
+          <div
+            className="fixed inset-0 z-[100] flex items-center justify-center bg-black/75 backdrop-blur-md p-4"
+            onClick={() => setIsPartyModalOpen(false)}
+          >
+            <motion.div
+              initial={{ opacity: 0, scale: 0.92, y: 12 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.92, y: 12 }}
+              onClick={(e) => e.stopPropagation()}
+              className="w-full max-w-md rounded-3xl bg-[#1a0207]/95 backdrop-blur-2xl border border-white/15 p-6 shadow-[0_20px_60px_rgba(0,0,0,0.6)] text-white space-y-5"
+            >
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-3">
+                  <div className="w-10 h-10 rounded-full bg-red-600/20 border border-red-500/30 flex items-center justify-center text-red-400">
+                    <Users className="w-5 h-5" />
+                  </div>
+                  <div>
+                    <h3 className="text-lg font-bold">Party Sync</h3>
+                    <p className="text-xs text-white/60">Listen in real-time sync with friends</p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setIsPartyModalOpen(false)}
+                  className="p-2 rounded-full bg-white/5 hover:bg-white/15 text-white/70 hover:text-white transition-colors"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              {partyId ? (
+                <div className="space-y-4">
+                  <div className="p-4 rounded-2xl bg-white/[0.06] border border-white/10 space-y-2">
+                    <div className="flex items-center justify-between text-xs text-white/60">
+                      <span>Status</span>
+                      <span className="text-emerald-400 font-semibold">{isHost ? 'Hosting Live' : 'Joined Party'}</span>
+                    </div>
+                    <div className="text-xs font-mono text-white/80 truncate">Room: {partyId}</div>
+                  </div>
+
+                  {!isHost && !hasJoinedMobile && (
+                    <button
+                      type="button"
+                      onClick={() => setHasJoinedMobile(true)}
+                      className="w-full py-3 rounded-full bg-gradient-to-r from-red-600 to-rose-500 text-white font-semibold text-sm shadow-lg"
+                    >
+                      Enable Live Audio Sync
+                    </button>
+                  )}
+
+                  {!isHost && (
+                    <div className="space-y-1.5">
+                      <div className="flex justify-between text-xs text-white/60">
+                        <span>Sync Offset Calibration</span>
+                        <span>{syncOffset >= 0 ? `+${syncOffset.toFixed(2)}s` : `${syncOffset.toFixed(2)}s`}</span>
+                      </div>
+                      <input
+                        type="range"
+                        min="-1"
+                        max="1"
+                        step="0.05"
+                        value={syncOffset}
+                        onChange={(e) => setSyncOffset(parseFloat(e.target.value))}
+                        className="w-full accent-red-500"
+                      />
+                    </div>
+                  )}
+
+                  <div>
+                    <p className="text-xs text-white/60 mb-2">Send Live Reaction</p>
+                    <div className="flex gap-2 justify-between">
+                      {['🔥', '❤️', '🎉', '⚡', '🎧'].map((emoji) => (
+                        <button
+                          key={emoji}
+                          type="button"
+                          onClick={() => handleSendReaction(emoji)}
+                          className="flex-1 py-2.5 rounded-xl bg-white/[0.07] hover:bg-white/[0.15] border border-white/10 text-xl transition-transform active:scale-90"
+                        >
+                          {emoji}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => startParty()}
+                    className="w-full py-3 rounded-full bg-white/10 hover:bg-white/20 border border-white/15 text-white font-semibold text-sm flex items-center justify-center gap-2 transition-colors"
+                  >
+                    <Share2 className="w-4 h-4" />
+                    Copy Party Invite Link
+                  </button>
+                </div>
+              ) : (
+                <div className="space-y-4">
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      await startParty();
+                    }}
+                    className="w-full py-3.5 rounded-full bg-gradient-to-r from-red-600 to-rose-500 hover:brightness-110 text-white font-bold text-sm shadow-[0_8px_24px_rgba(220,38,38,0.4)] transition-all"
+                  >
+                    Host a New Party
+                  </button>
+
+                  <div className="relative flex items-center justify-center py-1">
+                    <div className="h-px w-full bg-white/10" />
+                    <span className="px-3 text-[10px] uppercase tracking-widest text-white/40 bg-transparent">or</span>
+                    <div className="h-px w-full bg-white/10" />
+                  </div>
+
+                  <form
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      const raw = joinPartyInput.trim();
+                      if (!raw) return;
+                      let extractedId = raw;
+                      try {
+                        const parsed = new URL(raw);
+                        extractedId = parsed.searchParams.get('party') || raw;
+                      } catch {}
+                      setPartyId(extractedId);
+                      setIsHost(false);
+                      setHasJoinedMobile(true);
+                      setJoinPartyInput("");
+                    }}
+                    className="flex gap-2"
+                  >
+                    <input
+                      type="text"
+                      value={joinPartyInput}
+                      onChange={(e) => setJoinPartyInput(e.target.value)}
+                      placeholder="Paste Party ID or Link"
+                      className="flex-1 bg-white/[0.06] border border-white/15 rounded-full px-4 py-2.5 text-sm text-white placeholder-white/40 focus:outline-none focus:border-red-500/60"
+                    />
+                    <button
+                      type="submit"
+                      className="px-5 py-2.5 rounded-full bg-white/15 hover:bg-white/25 text-white font-semibold text-sm transition-colors"
+                    >
+                      Join
+                    </button>
+                  </form>
+                </div>
+              )}
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
+
+      {/* Contact Modal */}
+      <AnimatePresence>
+        {isContactModalOpen && (
+          <div
+            className="fixed inset-0 z-[100] flex items-center justify-center bg-black/75 backdrop-blur-md p-4"
+            onClick={() => setIsContactModalOpen(false)}
+          >
+            <motion.div
+              initial={{ opacity: 0, scale: 0.92, y: 12 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.92, y: 12 }}
+              onClick={(e) => e.stopPropagation()}
+              className="w-full max-w-md rounded-3xl bg-[#1a0207]/95 backdrop-blur-2xl border border-white/15 p-6 shadow-[0_20px_60px_rgba(0,0,0,0.6)] text-white space-y-5"
+            >
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-3">
+                  <div className="w-10 h-10 rounded-full bg-red-600/20 border border-red-500/30 flex items-center justify-center text-red-400">
+                    <Mail className="w-5 h-5" />
+                  </div>
+                  <div>
+                    <h3 className="text-lg font-bold">Contact RhythmX</h3>
+                    <p className="text-xs text-white/60">Questions, feedback, or song requests</p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setIsContactModalOpen(false)}
+                  className="p-2 rounded-full bg-white/5 hover:bg-white/15 text-white/70 hover:text-white transition-colors"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2.5 text-xs">
+                <a
+                  href="mailto:basudevmuna111@gmail.com"
+                  className="p-3 rounded-2xl bg-white/[0.05] hover:bg-white/[0.1] border border-white/10 transition-colors"
+                >
+                  <span className="block text-white/40 mb-0.5">Email</span>
+                  <span className="font-semibold text-white truncate block">basudevmuna111@gmail.com</span>
+                </a>
+                <a
+                  href="https://github.com/CodeWithBasu/RhythmX"
+                  target="_blank"
+                  rel="noreferrer"
+                  className="p-3 rounded-2xl bg-white/[0.05] hover:bg-white/[0.1] border border-white/10 transition-colors"
+                >
+                  <span className="block text-white/40 mb-0.5">GitHub</span>
+                  <span className="font-semibold text-white truncate block">CodeWithBasu/RhythmX</span>
+                </a>
+              </div>
+
+              {contactSubmitted ? (
+                <div className="p-6 rounded-2xl bg-emerald-500/10 border border-emerald-500/25 text-center space-y-2">
+                  <Check className="w-8 h-8 text-emerald-400 mx-auto" />
+                  <p className="font-semibold text-sm text-white">Thanks for reaching out!</p>
+                  <p className="text-xs text-white/60">Your mail client will open or your message has been noted.</p>
+                </div>
+              ) : (
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    const subject = encodeURIComponent(`RhythmX Message from ${contactForm.name}`);
+                    const body = encodeURIComponent(`${contactForm.message}\n\nFrom: ${contactForm.name} (${contactForm.email})`);
+                    window.open(`mailto:basudevmuna111@gmail.com?subject=${subject}&body=${body}`, '_blank');
+                    setContactSubmitted(true);
+                    setContactForm({ name: "", email: "", message: "" });
+                  }}
+                  className="space-y-3"
+                >
+                  <input
+                    type="text"
+                    required
+                    placeholder="Your Name"
+                    value={contactForm.name}
+                    onChange={(e) => setContactForm((p) => ({ ...p, name: e.target.value }))}
+                    className="w-full bg-white/[0.06] border border-white/15 rounded-xl px-4 py-2.5 text-sm text-white placeholder-white/40 focus:outline-none focus:border-red-500/60"
+                  />
+                  <input
+                    type="email"
+                    required
+                    placeholder="Your Email"
+                    value={contactForm.email}
+                    onChange={(e) => setContactForm((p) => ({ ...p, email: e.target.value }))}
+                    className="w-full bg-white/[0.06] border border-white/15 rounded-xl px-4 py-2.5 text-sm text-white placeholder-white/40 focus:outline-none focus:border-red-500/60"
+                  />
+                  <textarea
+                    required
+                    rows={3}
+                    placeholder="Your message..."
+                    value={contactForm.message}
+                    onChange={(e) => setContactForm((p) => ({ ...p, message: e.target.value }))}
+                    className="w-full bg-white/[0.06] border border-white/15 rounded-xl px-4 py-2.5 text-sm text-white placeholder-white/40 focus:outline-none focus:border-red-500/60 resize-none"
+                  />
+                  <button
+                    type="submit"
+                    className="w-full py-3 rounded-full bg-gradient-to-r from-red-600 to-rose-500 hover:brightness-110 text-white font-bold text-sm flex items-center justify-center gap-2 shadow-[0_8px_24px_rgba(220,38,38,0.35)] transition-all"
+                  >
+                    <Send className="w-4 h-4" />
+                    Send Message
+                  </button>
+                </form>
+              )}
+            </motion.div>
+          </div>
+        )}
       </AnimatePresence>
 
       <audio
