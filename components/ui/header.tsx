@@ -42,7 +42,7 @@ export function Header() {
 	return (
 		<header
 			className={cn('fixed top-0 left-0 right-0 z-50 w-full border-b border-transparent transition-all duration-300', {
-				'bg-[#0C0414]/80 backdrop-blur-md border-white/10 shadow-lg': scrolled,
+				'bg-[#120105]/85 backdrop-blur-md border-white/10 shadow-lg': scrolled,
 				'bg-transparent': !scrolled
 			})}
 		>
@@ -50,9 +50,9 @@ export function Header() {
 				<div className="flex items-center gap-8">
 					<Link href="/" className="flex flex-col justify-center transition-transform hover:scale-105">
 						<div className="flex items-center text-2xl tracking-tight uppercase text-white leading-none mb-1" style={{ fontFamily: "'Pixer', monospace" }}>
-							RHYTHM<span className="text-[#C084FC] ml-[1px] relative">
+							RHYTHM<span className="text-[#ff4d6d] ml-[1px] relative">
 								X
-								<span className="absolute -bottom-1 left-0 right-0 h-[2px] bg-[#C084FC]"></span>
+								<span className="absolute -bottom-1 left-0 right-0 h-[2px] bg-[#ff4d6d]"></span>
 							</span>
 						</div>
 					</Link>
@@ -62,7 +62,7 @@ export function Header() {
 							<NavigationMenuItem>
 								<NavigationMenuTrigger className="bg-transparent text-white/80 hover:text-white hover:bg-white/5 data-[state=open]:bg-white/10 transition-colors">Platform</NavigationMenuTrigger>
 								<NavigationMenuContent>
-									<div className="flex flex-col bg-[#0C0414]/95 backdrop-blur-2xl border border-white/10 shadow-[0_10px_40px_-10px_rgba(192,132,252,0.3)] w-[400px] rounded-xl overflow-hidden">
+									<div className="flex flex-col bg-[#160208]/95 backdrop-blur-2xl border border-white/10 shadow-[0_10px_40px_-10px_rgba(255,77,109,0.28)] w-[400px] rounded-xl overflow-hidden">
 										<ul className="grid gap-2 p-4">
 											{productLinks.map((item, i) => (
 												<li key={i}>
@@ -72,14 +72,14 @@ export function Header() {
 												</li>
 											))}
 										</ul>
-										<div className="p-4 bg-gradient-to-r from-[#C084FC]/10 to-transparent border-t border-white/5 group/cta cursor-pointer transition-colors hover:from-[#C084FC]/20">
+										<div className="p-4 bg-gradient-to-r from-red-500/15 to-transparent border-t border-white/5 group/cta cursor-pointer transition-colors hover:from-red-500/25">
 											<Link href="/player" className="flex items-center justify-between">
 												<div className="flex flex-col">
 													<span className="text-white font-medium text-sm">Ready to experience the engine?</span>
-													<span className="text-[#C084FC] text-xs font-semibold mt-0.5">Launch Player</span>
+													<span className="text-rose-300 text-xs font-semibold mt-0.5">Launch Player</span>
 												</div>
-												<div className="w-8 h-8 rounded-full bg-[#C084FC]/20 flex items-center justify-center group-hover/cta:bg-[#C084FC] transition-colors">
-													<ChevronRight className="w-4 h-4 text-[#C084FC] group-hover/cta:text-white transition-colors" />
+												<div className="w-8 h-8 rounded-full bg-red-500/20 flex items-center justify-center group-hover/cta:bg-red-600 transition-colors">
+													<ChevronRight className="w-4 h-4 text-rose-300 group-hover/cta:text-white transition-colors" />
 												</div>
 											</Link>
 										</div>
@@ -89,7 +89,7 @@ export function Header() {
 							<NavigationMenuItem>
 								<NavigationMenuTrigger className="bg-transparent text-white/80 hover:text-white hover:bg-white/5 data-[state=open]:bg-white/10 transition-colors">Resources</NavigationMenuTrigger>
 								<NavigationMenuContent>
-									<div className="grid w-[500px] grid-cols-2 bg-[#0C0414]/95 backdrop-blur-2xl border border-white/10 shadow-[0_10px_40px_-10px_rgba(192,132,252,0.3)] rounded-xl overflow-hidden">
+									<div className="grid w-[500px] grid-cols-2 bg-[#160208]/95 backdrop-blur-2xl border border-white/10 shadow-[0_10px_40px_-10px_rgba(255,77,109,0.28)] rounded-xl overflow-hidden">
 										<ul className="p-4 space-y-2">
 											{companyLinks.map((item, i) => (
 												<li key={i}>
@@ -102,9 +102,9 @@ export function Header() {
 										<ul className="p-4 space-y-1 bg-white/[0.02] border-l border-white/5">
 											{companyLinks2.map((item, i) => (
 												<li key={i}>
-													<NavigationMenuLink asChild className="flex p-3 hover:bg-[#C084FC]/10 text-white/70 hover:text-white rounded-lg items-center gap-3 transition-colors group cursor-pointer">
+													<NavigationMenuLink asChild className="flex p-3 hover:bg-red-500/10 text-white/70 hover:text-white rounded-lg items-center gap-3 transition-colors group cursor-pointer">
 														<Link href={item.href}>
-															<item.icon className="size-4 text-white/50 group-hover:text-[#C084FC] transition-colors" />
+															<item.icon className="size-4 text-white/50 group-hover:text-[#ff4d6d] transition-colors" />
 															<span className="font-medium text-sm">{item.title}</span>
 														</Link>
 													</NavigationMenuLink>
@@ -116,7 +116,7 @@ export function Header() {
 							</NavigationMenuItem>
 							<NavigationMenuItem>
 								<NavigationMenuLink asChild className="bg-transparent px-4 py-2 text-sm font-medium text-white/80 hover:text-white hover:bg-white/5 rounded-md transition-colors cursor-pointer">
-									<Link href="https://github.com/CodeWithBasu/RhythmX">GitHub</Link>
+									<Link href="https://github.com/CodeWithBasu/RhythmX" target="_blank" rel="noreferrer">GitHub</Link>
 								</NavigationMenuLink>
 							</NavigationMenuItem>
 						</NavigationMenuList>
@@ -130,12 +130,12 @@ export function Header() {
 						<>
 							<Link href="/signin" className="relative group px-4 py-2 text-sm font-medium text-white/80 hover:text-white transition-colors">
 								<span>Sign In</span>
-								<span className="absolute bottom-1 left-4 right-4 h-[2px] bg-[#C084FC] scale-x-0 group-hover:scale-x-100 transition-transform origin-center duration-300 rounded-full"></span>
+								<span className="absolute bottom-1 left-4 right-4 h-[2px] bg-[#ff4d6d] scale-x-0 group-hover:scale-x-100 transition-transform origin-center duration-300 rounded-full"></span>
 							</Link>
 							
-							<Link href="/signup" className="relative inline-flex h-9 overflow-hidden rounded-full p-[1px] focus:outline-none hover:scale-105 transition-transform duration-300 shadow-[0_0_15px_rgba(192,132,252,0.2)] hover:shadow-[0_0_25px_rgba(192,132,252,0.4)]">
-								<span className="absolute inset-[-1000%] animate-[spin_2s_linear_infinite] bg-[conic-gradient(from_90deg_at_50%_50%,#0C0414_0%,#C084FC_50%,#0C0414_100%)]" />
-								<span className="inline-flex h-full w-full cursor-pointer items-center justify-center rounded-full bg-[#130820] px-5 py-1 text-sm font-medium text-white backdrop-blur-3xl transition-colors hover:bg-white/5">
+							<Link href="/signup" className="relative inline-flex h-9 overflow-hidden rounded-full p-[1px] focus:outline-none hover:scale-105 transition-transform duration-300 shadow-[0_0_15px_rgba(255,77,109,0.25)] hover:shadow-[0_0_25px_rgba(255,77,109,0.45)]">
+								<span className="absolute inset-[-1000%] animate-[spin_2s_linear_infinite] bg-[conic-gradient(from_90deg_at_50%_50%,#120105_0%,#ff4d6d_50%,#120105_100%)]" />
+								<span className="inline-flex h-full w-full cursor-pointer items-center justify-center rounded-full bg-[#1a0309] px-5 py-1 text-sm font-medium text-white backdrop-blur-3xl transition-colors hover:bg-white/5">
 									Sign Up
 								</span>
 							</Link>
@@ -144,7 +144,7 @@ export function Header() {
 					
 					<div className="w-px h-5 bg-white/10 mx-2"></div>
 
-					<Button className="bg-[#C084FC] hover:bg-[#A855F7] text-white font-semibold tracking-wide transition-all shadow-[0_0_15px_rgba(192,132,252,0.4)]" asChild>
+					<Button className="bg-gradient-to-r from-red-600 to-rose-500 hover:brightness-110 text-white font-semibold tracking-wide transition-all shadow-[0_0_15px_rgba(220,38,38,0.4)]" asChild>
 						<Link href="/player">Launch Player</Link>
 					</Button>
 				</div>
@@ -162,7 +162,7 @@ export function Header() {
 				</Button>
 			</nav>
 
-			<MobileMenu open={open} className="flex flex-col justify-between gap-6 overflow-y-auto bg-[#0C0414] border-t border-white/10 pt-6 px-4 pb-10">
+			<MobileMenu open={open} className="flex flex-col justify-between gap-6 overflow-y-auto bg-[#120105] border-t border-white/10 pt-6 px-4 pb-10">
 				<div className="flex w-full flex-col gap-y-4">
 					<span className="text-xs font-bold text-white/40 uppercase tracking-widest pl-2">Platform</span>
 					{productLinks.map((link) => (
@@ -188,14 +188,14 @@ export function Header() {
 								<Link href="/signin">Sign In</Link>
 							</Button>
 							<Link href="/signup" onClick={() => setOpen(false)} className="relative inline-flex h-10 w-full overflow-hidden rounded-md p-[1px] focus:outline-none hover:scale-[1.02] transition-transform duration-300">
-								<span className="absolute inset-[-1000%] animate-[spin_2s_linear_infinite] bg-[conic-gradient(from_90deg_at_50%_50%,#0C0414_0%,#C084FC_50%,#0C0414_100%)]" />
-								<span className="inline-flex h-full w-full cursor-pointer items-center justify-center rounded-md bg-[#130820] px-3 py-1 text-sm font-medium text-white backdrop-blur-3xl transition-colors hover:bg-[#1A0B2E]">
+								<span className="absolute inset-[-1000%] animate-[spin_2s_linear_infinite] bg-[conic-gradient(from_90deg_at_50%_50%,#120105_0%,#ff4d6d_50%,#120105_100%)]" />
+								<span className="inline-flex h-full w-full cursor-pointer items-center justify-center rounded-md bg-[#1a0309] px-3 py-1 text-sm font-medium text-white backdrop-blur-3xl transition-colors hover:bg-[#2a0610]">
 									Sign Up
 								</span>
 							</Link>
 						</div>
 					)}
-					<Button className="w-full bg-[#C084FC] hover:bg-[#A855F7] text-white mt-1 shadow-[0_0_15px_rgba(192,132,252,0.4)]" asChild>
+					<Button className="w-full bg-gradient-to-r from-red-600 to-rose-500 hover:brightness-110 text-white mt-1 shadow-[0_0_15px_rgba(220,38,38,0.4)]" asChild>
 						<Link href="/player">Launch Player</Link>
 					</Button>
 				</div>
@@ -235,8 +235,8 @@ const ListItem = React.forwardRef<React.ElementRef<typeof Link>, React.Component
 	...props
 }, ref) => {
 	return (
-		<Link ref={ref} href={href} className={cn('w-full flex flex-row gap-4 hover:bg-[#C084FC]/10 rounded-lg p-3 transition-colors group cursor-pointer', className)} {...props}>
-			<div className="bg-white/5 border border-white/10 flex aspect-square size-12 items-center justify-center rounded-xl shadow-sm group-hover:bg-[#C084FC] group-hover:border-[#C084FC] group-hover:shadow-[0_0_15px_rgba(192,132,252,0.4)] transition-all duration-300">
+		<Link ref={ref} href={href} className={cn('w-full flex flex-row gap-4 hover:bg-red-500/10 rounded-lg p-3 transition-colors group cursor-pointer', className)} {...props}>
+			<div className="bg-white/5 border border-white/10 flex aspect-square size-12 items-center justify-center rounded-xl shadow-sm group-hover:bg-red-600 group-hover:border-red-500 group-hover:shadow-[0_0_15px_rgba(220,38,38,0.4)] transition-all duration-300">
 				<Icon className="text-white/70 group-hover:text-white size-5 transition-colors" />
 			</div>
 			<div className="flex flex-col items-start justify-center flex-1">
@@ -284,7 +284,7 @@ const companyLinks: LinkItem[] = [
 	},
 	{
 		title: 'Documentation',
-		href: '#',
+		href: 'https://github.com/CodeWithBasu/RhythmX#readme',
 		description: 'Learn how to self-host RhythmX',
 		icon: FileText,
 	},
@@ -292,8 +292,8 @@ const companyLinks: LinkItem[] = [
 
 const companyLinks2: LinkItem[] = [
 	{
-		title: 'Discord Community',
-		href: '#',
+		title: 'Terms of Service',
+		href: '/terms',
 		icon: MessageSquare,
 	},
 	{
@@ -302,8 +302,8 @@ const companyLinks2: LinkItem[] = [
 		icon: Shield,
 	},
 	{
-		title: 'Help Center',
-		href: '#',
+		title: 'Support & Issues',
+		href: 'https://github.com/CodeWithBasu/RhythmX/issues',
 		icon: HelpCircle,
 	},
 ];
