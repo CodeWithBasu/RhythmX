@@ -2,7 +2,7 @@
 
 import { SlideTabs } from "@/components/ui/slide-tabs";
 import React, { useState, useEffect, useRef, useMemo, useCallback } from "react"
-import { motion, AnimatePresence, LayoutGroup } from "framer-motion"
+import { motion, AnimatePresence } from "framer-motion"
 import { Upload, Home, Search, Library, PlusCircle, Database, Share2, Users, SkipBack, SkipForward, Shuffle, Repeat, Headphones, Github, Linkedin, Globe, ChevronDown, ChevronUp, User, ChevronLeft, ChevronRight, X, Mail, Send, Check, Heart, AlertCircle, RotateCcw } from "lucide-react"
 import Link from "next/link"
 import { ProfileDropdown } from "@/components/ui/profile-dropdown";
@@ -2182,106 +2182,97 @@ export default function Component() {
          />
       </div>
 
-      {/* SMOOTH MORPHING MINI TILE <-> FULL-SCREEN PLAYER */}
-      <LayoutGroup id="rhythmx-player-morph">
-        <AnimatePresence initial={false}>
-          {!isPlayerExpanded && hasAudio && currentSongObj ? (
-            <motion.div
-              key="mini-player"
-              layoutId="rhythmx-player-shell"
-              initial={{ y: 36, opacity: 0, scale: 0.94, borderRadius: 24 }}
-              animate={{ y: 0, opacity: 1, scale: 1, borderRadius: 24 }}
-              exit={{ opacity: 0, borderRadius: 24, transition: { duration: 0.16, ease: [0.22, 1, 0.36, 1] } }}
-              transition={{
-                layout: { type: "spring", stiffness: 320, damping: 32, mass: 0.85 },
-                opacity: { duration: 0.22 },
-                y: { type: "spring", stiffness: 340, damping: 30 },
-              }}
-              whileHover={{ scale: 1.01 }}
-              whileTap={{ scale: 0.985 }}
-              className="fixed bottom-[88px] sm:bottom-[96px] inset-x-0 mx-auto w-[min(calc(100vw-1.5rem),540px)] bg-[#1a0207]/85 hover:bg-[#24030b]/95 backdrop-blur-2xl border border-white/15 shadow-[0_14px_40px_rgba(0,0,0,0.55)] rounded-[24px] p-2.5 flex items-center gap-3 cursor-pointer z-[60]"
-              onClick={() => setIsPlayerExpanded(true)}
-            >
-              {/* Progress Bar */}
-              <div className="absolute bottom-0 left-4 right-4 h-[2px] bg-white/15 rounded-full overflow-hidden">
-                <div
-                  className="h-full bg-gradient-to-r from-red-500 to-rose-400 transition-all duration-300"
-                  style={{ width: `${(currentTime / (duration || 1)) * 100}%` }}
-                />
-              </div>
+      {/* MINI PLAYER (Centered Tile above Dock) */}
+      <AnimatePresence>
+        {!isPlayerExpanded && hasAudio && currentSongObj && (
+          <motion.div
+            key="mini-player"
+            initial={{ y: 24, opacity: 0, scale: 0.94 }}
+            animate={{ y: 0, opacity: 1, scale: 1 }}
+            exit={{ y: 18, opacity: 0, scale: 0.94 }}
+            transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+            style={{ willChange: "transform, opacity" }}
+            className="fixed bottom-[88px] sm:bottom-[96px] inset-x-0 mx-auto w-[min(calc(100vw-1.5rem),540px)] bg-[#1a0207]/90 hover:bg-[#24030b]/95 backdrop-blur-xl border border-white/15 shadow-[0_14px_40px_rgba(0,0,0,0.55)] rounded-[24px] p-2.5 flex items-center gap-3 cursor-pointer z-[60]"
+            onClick={() => setIsPlayerExpanded(true)}
+          >
+            {/* Progress Bar */}
+            <div className="absolute bottom-0 left-4 right-4 h-[2px] bg-white/15 rounded-full overflow-hidden">
+              <div
+                className="h-full bg-gradient-to-r from-red-500 to-rose-400 transition-[width] duration-150"
+                style={{ width: `${(currentTime / (duration || 1)) * 100}%` }}
+              />
+            </div>
 
-              {/* Mini Art (Shared layoutId with Full Screen) */}
-              <motion.div
-                layoutId="rhythmx-player-art"
-                transition={{ type: "spring", stiffness: 320, damping: 30 }}
-                className="w-11 h-11 shrink-0 rounded-full overflow-hidden shadow-md relative bg-white/5 border border-white/15"
+            {/* Mini Art */}
+            <div className="w-11 h-11 shrink-0 rounded-full overflow-hidden shadow-md relative bg-white/5 border border-white/15">
+              <GridAlbumArt song={currentSongObj} />
+            </div>
+
+            {/* Mini Info */}
+            <div className="flex-1 min-w-0 flex flex-col justify-center">
+              <div className="text-[13px] font-bold text-white truncate">{currentSongObj.title}</div>
+              <div className="text-[11px] text-white/65 truncate">{getSongSubtitle(currentSongObj)}</div>
+            </div>
+
+            {/* Mini Controls */}
+            <div className="flex items-center gap-1.5 pr-0.5 shrink-0 text-white" onClick={(e) => e.stopPropagation()}>
+              <PulseHeart
+                key={`mini-like-${currentSongObj.id || currentSongObj.title}`}
+                liked={likedSongs.includes(currentSongObj.id || currentSongObj.title)}
+                count={songLikeCounts[currentSongObj.id || currentSongObj.title] ?? currentSongObj.likesCount ?? 0}
+                onChange={(nextLiked, nextCount) => handleSongLike(currentSongObj, nextLiked, nextCount)}
+                showCount
+                size={18}
+                corner={24}
+                likedColor="#ff4d6d"
+                idleColor="rgba(255, 255, 255, 0.72)"
+                pillColor="rgba(255, 255, 255, 0.1)"
+                textColor="#ffffff"
+                className="shrink-0 backdrop-blur-md"
+              />
+              <button
+                type="button"
+                onClick={togglePlayback}
+                aria-label={isPlaying ? "Pause" : "Play"}
+                className="w-9 h-9 rounded-full bg-white/[0.1] hover:bg-white/[0.2] flex items-center justify-center hover:scale-105 transition-transform"
               >
-                <GridAlbumArt song={currentSongObj} />
-              </motion.div>
+                {isPlaying ? (
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M6 4h4v16H6V4zm8 0h4v16h-4V4z"/></svg>
+                ) : (
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" className="ml-0.5"><path d="M8 5v14l11-7z"/></svg>
+                )}
+              </button>
+              <button
+                type="button"
+                onClick={() => setIsPlayerExpanded(true)}
+                aria-label="Maximize player"
+                title="Expand player"
+                className="w-8 h-8 rounded-full hover:bg-white/[0.12] flex items-center justify-center text-white/70 hover:text-white transition-colors"
+              >
+                <ChevronUp className="w-4 h-4" />
+              </button>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
-              {/* Mini Info */}
-              <motion.div layout="position" className="flex-1 min-w-0 flex flex-col justify-center">
-                <div className="text-[13px] font-bold text-white truncate">{currentSongObj.title}</div>
-                <div className="text-[11px] text-white/65 truncate">{getSongSubtitle(currentSongObj)}</div>
-              </motion.div>
-
-              {/* Mini Controls */}
-              <motion.div layout="position" className="flex items-center gap-1.5 pr-0.5 shrink-0 text-white" onClick={(e) => e.stopPropagation()}>
-                <PulseHeart
-                  key={`mini-like-${currentSongObj.id || currentSongObj.title}`}
-                  liked={likedSongs.includes(currentSongObj.id || currentSongObj.title)}
-                  count={songLikeCounts[currentSongObj.id || currentSongObj.title] ?? currentSongObj.likesCount ?? 0}
-                  onChange={(nextLiked, nextCount) => handleSongLike(currentSongObj, nextLiked, nextCount)}
-                  showCount
-                  size={18}
-                  corner={24}
-                  likedColor="#ff4d6d"
-                  idleColor="rgba(255, 255, 255, 0.72)"
-                  pillColor="rgba(255, 255, 255, 0.1)"
-                  textColor="#ffffff"
-                  className="shrink-0 backdrop-blur-md"
-                />
-                <button
-                  type="button"
-                  onClick={togglePlayback}
-                  aria-label={isPlaying ? "Pause" : "Play"}
-                  className="w-9 h-9 rounded-full bg-white/[0.1] hover:bg-white/[0.2] flex items-center justify-center hover:scale-105 transition-all"
-                >
-                  {isPlaying ? (
-                    <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M6 4h4v16H6V4zm8 0h4v16h-4V4z"/></svg>
-                  ) : (
-                    <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" className="ml-0.5"><path d="M8 5v14l11-7z"/></svg>
-                  )}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setIsPlayerExpanded(true)}
-                  aria-label="Maximize player"
-                  title="Expand player"
-                  className="w-8 h-8 rounded-full hover:bg-white/[0.12] flex items-center justify-center text-white/70 hover:text-white transition-colors"
-                >
-                  <ChevronUp className="w-4 h-4" />
-                </button>
-              </motion.div>
-            </motion.div>
-          ) : isPlayerExpanded ? (
-            <motion.div
-              key="expanded-player"
-              layoutId="rhythmx-player-shell"
-              initial={{ opacity: 0.82, scale: 0.96, borderRadius: 24 }}
-              animate={{ opacity: 1, scale: 1, borderRadius: 0 }}
-              exit={{ opacity: 0, borderRadius: 24, transition: { duration: 0.18, ease: [0.22, 1, 0.36, 1] } }}
-              transition={{
-                layout: { type: "spring", stiffness: 290, damping: 31, mass: 0.9 },
-                opacity: { duration: 0.24 },
-                scale: { type: "spring", stiffness: 300, damping: 30 },
-              }}
-              className="fixed inset-0 z-50 overflow-y-auto overflow-x-hidden hide-scrollbar"
-              style={{
-                background: `radial-gradient(circle at 50% 30%, #9c091e 0%, #3d020d 60%, #0d0002 100%)`
-              }}
-            >
-              <div className="flex flex-col min-h-screen w-full relative">
+      {/* EXPANDED PLAYER (Smooth GPU Slide/Scale Sheet) */}
+      <AnimatePresence>
+        {isPlayerExpanded && (
+          <motion.div
+            key="expanded-player"
+            initial={{ opacity: 0, y: "18%", scale: 0.92 }}
+            animate={{ opacity: 1, y: "0%", scale: 1 }}
+            exit={{ opacity: 0, y: "28%", scale: 0.88 }}
+            transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
+            className="fixed inset-0 z-50 overflow-y-auto overflow-x-hidden hide-scrollbar"
+            style={{
+              transformOrigin: "50% 92%",
+              willChange: "transform, opacity",
+              background: `radial-gradient(circle at 50% 30%, #9c091e 0%, #3d020d 60%, #0d0002 100%)`
+            }}
+          >
+            <div className="flex flex-col min-h-screen w-full relative">
               {/* Collapse Button */}
               <div className="absolute top-0 left-0 right-0 z-[60] flex items-center justify-between px-4 py-6 bg-gradient-to-b from-black/80 to-transparent">
                 <button
@@ -2311,7 +2302,7 @@ export default function Component() {
               </div>
 
               {/* Visualizer Canvas & Bars */}
-              <div className="flex-1 relative flex flex-col items-center justify-center w-full min-h-[45vh] overflow-hidden max-w-full">
+              <div className="flex-1 relative flex flex-col items-center justify-center w-full min-h-[42vh] overflow-hidden max-w-full">
                 <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_center,_var(--tw-gradient-stops))] from-red-900/15 via-[#1c0208]/45 to-[#0a0002] pointer-events-none" />
                 
                 {!hasAudio && (
@@ -2330,7 +2321,7 @@ export default function Component() {
                       <div
                         key={index}
                         id={`visualizer-bar-${index}`}
-                        className="rounded-t-sm flex-1 max-w-[4px] sm:max-w-[5px] md:max-w-[6px] lg:max-w-[8px] transition-all duration-[50ms]"
+                        className="rounded-t-sm flex-1 max-w-[4px] sm:max-w-[5px] md:max-w-[6px] lg:max-w-[8px] will-change-[height]"
                         style={{
                           height: '1%',
                           opacity: 0,
@@ -2344,122 +2335,105 @@ export default function Component() {
               </div>
 
               {/* Current Song Info & Controls */}
-              <motion.div
-                initial={{ opacity: 0, y: 16 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ duration: 0.28, delay: 0.06, ease: [0.22, 1, 0.36, 1] }}
-                className="w-full bg-white/[0.03] backdrop-blur-3xl border-t border-white/10 pt-6 pb-12 px-6 sm:px-12 relative z-20 shrink-0 shadow-[0_-10px_40px_rgba(0,0,0,0.3)]"
-              >
-                <div className="max-w-5xl mx-auto flex flex-col gap-6">
+              <div className="w-full bg-[#120105]/80 backdrop-blur-md border-t border-white/10 pt-5 pb-10 px-4 sm:px-8 lg:px-12 relative z-20 shrink-0 shadow-[0_-10px_40px_rgba(0,0,0,0.35)]">
+                <div className="max-w-5xl mx-auto flex flex-col gap-5">
                   
-                  <div className="flex flex-col md:flex-row md:items-end justify-between gap-6">
-                    <div className="flex items-center gap-6">
-                      <motion.div
-                        layoutId="rhythmx-player-art"
-                        transition={{ type: "spring", stiffness: 320, damping: 30 }}
-                        className="w-16 h-16 sm:w-24 sm:h-24 md:w-32 md:h-32 rounded-2xl overflow-hidden shadow-[0_0_30px_rgba(0,0,0,0.5)] border border-white/15 shrink-0 bg-white/5 flex items-center justify-center relative"
-                      >
+                  <div className="flex flex-col md:flex-row md:items-center justify-between gap-5 min-w-0">
+                    <div className="flex items-center gap-4 sm:gap-5 min-w-0 flex-1">
+                      <div className="w-16 h-16 sm:w-24 sm:h-24 md:w-28 md:h-28 rounded-2xl overflow-hidden shadow-[0_0_30px_rgba(0,0,0,0.5)] border border-white/15 shrink-0 bg-white/5 flex items-center justify-center relative">
                           {albumArtUrl ? (
                               <img src={albumArtUrl} alt="Album Art" className="w-full h-full object-cover" />
                           ) : (
-                              <Headphones className="w-8 h-8 sm:w-12 sm:h-12 text-white/40" />
+                              <Headphones className="w-8 h-8 sm:w-10 sm:h-10 text-white/40" />
                           )}
                           {is8DMode && (
-                            <div className="absolute top-2 right-2 bg-red-600/80 backdrop-blur text-[10px] px-2 py-0.5 rounded text-white font-bold tracking-widest shadow-[0_0_10px_rgba(239,68,68,0.5)]">
+                            <div className="absolute top-2 right-2 bg-red-600/80 backdrop-blur text-[10px] px-2 py-0.5 rounded text-white font-bold tracking-widest">
                               8D
                             </div>
                           )}
-                      </motion.div>
+                      </div>
                       
-                      <div className="flex-1 min-w-0 flex items-center justify-between gap-4">
-                            <div className="min-w-0">
-                            <motion.div 
-                            layout="position"
-                            className="text-2xl sm:text-3xl md:text-4xl font-bold tracking-wider text-white truncate drop-shadow-md mb-2"
-                          >
-                              {currentTrack}
-                          </motion.div>
+                      <div className="flex-1 min-w-0 flex items-center justify-between gap-3">
+                        <div className="min-w-0 flex-1">
+                          <div className="text-lg sm:text-2xl md:text-3xl font-bold tracking-tight text-white truncate drop-shadow-md mb-1">
+                            {currentTrack}
+                          </div>
                           {currentSongObj?.artist && (
-                            <motion.div 
-                              layout="position"
-                              className="text-sm sm:text-base md:text-lg text-white/60 font-medium truncate tracking-wide"
-                            >
+                            <div className="text-xs sm:text-sm md:text-base text-white/60 font-medium truncate">
                               {currentSongObj.artist}
-                            </motion.div>
+                            </div>
                           )}
-                
-                  </div>
-                  
-                  {currentSongObj && (
-                    <PulseHeart
-                      key={`exp-like-${currentSongObj.id || currentSongObj.title}`}
-                      liked={likedSongs.includes(currentSongObj.id || currentSongObj.title)}
-                      count={songLikeCounts[currentSongObj.id || currentSongObj.title] ?? currentSongObj.likesCount ?? 0}
-                      onChange={(nextLiked, nextCount) => handleSongLike(currentSongObj, nextLiked, nextCount)}
-                      showCount
-                      size={24}
-                      corner={28}
-                      likedColor="#ff4d6d"
-                      idleColor="rgba(255, 255, 255, 0.75)"
-                      pillColor="rgba(255, 255, 255, 0.08)"
-                      textColor="#ffffff"
-                      className="shrink-0 backdrop-blur-xl"
-                    />
-                  )}
-                  </div>
-              </div>
+                        </div>
+                        
+                        {currentSongObj && (
+                          <PulseHeart
+                            key={`exp-like-${currentSongObj.id || currentSongObj.title}`}
+                            liked={likedSongs.includes(currentSongObj.id || currentSongObj.title)}
+                            count={songLikeCounts[currentSongObj.id || currentSongObj.title] ?? currentSongObj.likesCount ?? 0}
+                            onChange={(nextLiked, nextCount) => handleSongLike(currentSongObj, nextLiked, nextCount)}
+                            showCount
+                            size={22}
+                            corner={28}
+                            likedColor="#ff4d6d"
+                            idleColor="rgba(255, 255, 255, 0.75)"
+                            pillColor="rgba(255, 255, 255, 0.08)"
+                            textColor="#ffffff"
+                            className="shrink-0"
+                          />
+                        )}
+                      </div>
+                    </div>
 
-              <div className="flex flex-col gap-4 min-w-[280px]">
-                <div className="flex items-center gap-3">
-                  <span className="text-xs text-white/40 font-medium w-10 text-right">{formatTime(currentTime)}</span>
-                  <div 
-                    className="flex-1 h-1.5 sm:h-2 bg-white/10 rounded-full overflow-hidden cursor-pointer relative group"
-                    onClick={(e) => {
-                      const rect = e.currentTarget.getBoundingClientRect()
-                      const percent = (e.clientX - rect.left) / rect.width
-                      if(duration) {
-                        const newTime = percent * duration
-                        if (audioRef.current) audioRef.current.currentTime = newTime
-                        setCurrentTime(newTime)
-                      }
-                    }}
-                  >
-                    <motion.div 
-                      className="absolute top-0 left-0 bottom-0 bg-gradient-to-r from-red-600 to-pink-500"
-                      style={{ width: `${(currentTime / (duration || 1)) * 100}%` }}
-                      layoutId="progress"
-                    />
-                    <div className="absolute top-0 bottom-0 left-0 bg-white/20 opacity-0 group-hover:opacity-100 transition-opacity w-full" />
-                  </div>
-                  <span className="text-xs text-white/40 font-medium w-10">{formatTime(duration)}</span>
-                </div>
+                    <div className="flex flex-col gap-3.5 w-full md:w-[320px] lg:w-[360px] shrink-0">
+                      <div className="flex items-center gap-3">
+                        <span className="text-xs text-white/50 font-medium w-9 text-right tabular-nums">{formatTime(currentTime)}</span>
+                        <div
+                          className="flex-1 h-1.5 sm:h-2 bg-white/15 rounded-full overflow-hidden cursor-pointer relative group"
+                          onClick={(e) => {
+                            const rect = e.currentTarget.getBoundingClientRect()
+                            const percent = (e.clientX - rect.left) / rect.width
+                            if (duration) {
+                              const newTime = percent * duration
+                              if (audioRef.current) audioRef.current.currentTime = newTime
+                              setCurrentTime(newTime)
+                            }
+                          }}
+                        >
+                          <div
+                            className="h-full bg-gradient-to-r from-red-600 to-pink-500 transition-[width] duration-100"
+                            style={{ width: `${(currentTime / (duration || 1)) * 100}%` }}
+                          />
+                          <div className="absolute inset-0 bg-white/20 opacity-0 group-hover:opacity-100 transition-opacity" />
+                        </div>
+                        <span className="text-xs text-white/50 font-medium w-9 tabular-nums">{formatTime(duration)}</span>
+                      </div>
 
-                <div className="flex items-center justify-between px-2">
-                  <button onClick={() => setIsShuffle(!isShuffle)} className={`p-2.5 rounded-full transition-all ${isShuffle ? 'text-red-500 bg-red-600/10' : 'text-white/40 hover:text-white/80 hover:bg-white/5'}`}>
-                    <Shuffle className="w-4 h-4 sm:w-5 sm:h-5" />
-                  </button>
-                  <button onClick={skipBackward} className="p-2.5 text-white/70 hover:text-white hover:bg-white/5 rounded-full transition-all">
-                    <SkipBack className="w-5 h-5 sm:w-6 sm:h-6" />
-                  </button>
-                  <button 
-                    onClick={togglePlayback}
-                    className="w-12 h-12 sm:w-14 sm:h-14 bg-white text-black rounded-full flex items-center justify-center hover:scale-105 transition-all shadow-[0_0_20px_rgba(255,255,255,0.3)] hover:shadow-[0_0_30px_rgba(255,255,255,0.5)]"
-                  >
-                    {isPlaying ? (
-                      <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor"><path d="M6 4h4v16H6V4zm8 0h4v16h-4V4z"/></svg>
-                    ) : (
-                      <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor" className="ml-1"><path d="M8 5v14l11-7z"/></svg>
-                    )}
-                  </button>
-                  <button onClick={skipForward} className="p-2.5 text-white/70 hover:text-white hover:bg-white/5 rounded-full transition-all">
-                    <SkipForward className="w-5 h-5 sm:w-6 sm:h-6" />
-                  </button>
-                  <button onClick={() => setIsRepeat(!isRepeat)} className={`p-2.5 rounded-full transition-all ${isRepeat ? 'text-red-500 bg-red-600/10' : 'text-white/40 hover:text-white/80 hover:bg-white/5'}`}>
-                    <Repeat className="w-4 h-4 sm:w-5 sm:h-5" />
-                  </button>
-                </div>
-              </div>
-            </div>
+                      <div className="flex items-center justify-between px-1">
+                        <button onClick={() => setIsShuffle(!isShuffle)} className={`p-2.5 rounded-full transition-colors ${isShuffle ? 'text-red-500 bg-red-600/15' : 'text-white/50 hover:text-white hover:bg-white/10'}`}>
+                          <Shuffle className="w-4 h-4 sm:w-5 sm:h-5" />
+                        </button>
+                        <button onClick={skipBackward} className="p-2.5 text-white/75 hover:text-white hover:bg-white/10 rounded-full transition-colors">
+                          <SkipBack className="w-5 h-5 sm:w-6 sm:h-6" />
+                        </button>
+                        <button
+                          onClick={togglePlayback}
+                          className="w-12 h-12 sm:w-14 sm:h-14 bg-white text-black rounded-full flex items-center justify-center hover:scale-105 transition-transform shadow-[0_0_20px_rgba(255,255,255,0.28)]"
+                        >
+                          {isPlaying ? (
+                            <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor"><path d="M6 4h4v16H6V4zm8 0h4v16h-4V4z"/></svg>
+                          ) : (
+                            <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor" className="ml-1"><path d="M8 5v14l11-7z"/></svg>
+                          )}
+                        </button>
+                        <button onClick={skipForward} className="p-2.5 text-white/75 hover:text-white hover:bg-white/10 rounded-full transition-colors">
+                          <SkipForward className="w-5 h-5 sm:w-6 sm:h-6" />
+                        </button>
+                        <button onClick={() => setIsRepeat(!isRepeat)} className={`p-2.5 rounded-full transition-colors ${isRepeat ? 'text-red-500 bg-red-600/15' : 'text-white/50 hover:text-white hover:bg-white/10'}`}>
+                          <Repeat className="w-4 h-4 sm:w-5 sm:h-5" />
+                        </button>
+                      </div>
+                    </div>
+                  </div>
 
             {/* Extras (Theme / 8D Audio) */}
             <div className="flex flex-wrap items-center justify-center gap-4 pt-4 border-t border-white/5">
@@ -2476,7 +2450,7 @@ export default function Component() {
             </div>
 
           </div>
-        </motion.div>
+        </div>
         </div>
 
         {/* SCROLLABLE BELOW CARDS SECTION */}
@@ -2626,10 +2600,9 @@ export default function Component() {
 
           </div>
         )}
-            </motion.div>
-          ) : null}
-        </AnimatePresence>
-      </LayoutGroup>
+          </motion.div>
+        )}
+      </AnimatePresence>
       
       {/* Modals & Audio Element */}
       <AnimatePresence>
