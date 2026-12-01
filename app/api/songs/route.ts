@@ -17,9 +17,10 @@ export async function GET() {
       .sort({ createdAt: 1 })
       .toArray()
     
-    const formattedSongs = songs.map(song => ({
+    const formattedSongs = songs.map(({ likedBy, ...song }) => ({
       ...song,
       id: song._id?.toString() || Math.random().toString(),
+      likesCount: Array.isArray(likedBy) ? likedBy.length : 0,
     }))
 
     return NextResponse.json(formattedSongs)
@@ -63,15 +64,21 @@ export async function POST(request: Request) {
       duration: duration || 0,
       createdAt: new Date(),
       uploadedBy: decodedToken.uid, // Track who uploaded the song
-      uploadedByEmail: decodedToken.email
+      uploadedByEmail: decodedToken.email,
+      likedBy: [] as string[],
     }
 
     const result = await db.collection('songs').insertOne(newSong)
+    const { likedBy: _likedBy, ...publicSong } = newSong
     
     return NextResponse.json({ 
       success: true, 
       id: result.insertedId,
-      song: newSong 
+      song: {
+        ...publicSong,
+        id: result.insertedId.toString(),
+        likesCount: 0,
+      }
     })
   } catch (error: any) {
     console.error('[API] POST Error:', error)
