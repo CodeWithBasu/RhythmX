@@ -1442,7 +1442,7 @@ export default function Component() {
               <div className="space-y-6">
               
         {/* Top Header (Glass UI) */}
-        <div className="bg-transparent px-6 pt-20 sm:pt-8 pb-4 flex flex-col gap-6 w-full">
+        <div className="bg-transparent px-6 pt-20 sm:pt-8 pb-2 flex flex-col w-full">
           {/* Welcome Row */}
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-3">
@@ -1462,29 +1462,6 @@ export default function Component() {
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"></path><path d="M13.73 21a2 2 0 0 1-3.46 0"></path></svg>
               </button>
             </div>
-          </div>
-          
-
-          {/* Categories */}
-          <div className="flex gap-2.5 overflow-x-auto hide-scrollbar pb-1">
-            {[
-              { id: "all" as const, label: "All Songs" },
-              { id: "flight" as const, label: "Flight" },
-              { id: "sad" as const, label: "Sad" },
-              { id: "romantic" as const, label: "Romantic" },
-            ].map((cat) => (
-              <button
-                key={cat.id}
-                onClick={() => selectCategory(cat.id)}
-                className={`px-5 py-2 rounded-full backdrop-blur-xl font-medium whitespace-nowrap text-xs transition-all ${
-                  activeCategory === cat.id
-                    ? "bg-white/[0.18] border border-white/25 shadow-[0_4px_16px_rgba(0,0,0,0.25)] text-white"
-                    : "bg-white/[0.05] border border-white/10 shadow-[0_4px_16px_rgba(0,0,0,0.1)] text-white/60 hover:bg-white/[0.1] hover:text-white"
-                }`}
-              >
-                {cat.label}
-              </button>
-            ))}
           </div>
         </div>
 
