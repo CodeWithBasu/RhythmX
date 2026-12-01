@@ -47,7 +47,7 @@ export async function POST(request: Request) {
 
     // 2. Process the valid request
     const body = await request.json()
-    const { title, url, language, duration, imageUrl } = body
+    const { title, artist, url, language, duration, imageUrl } = body
 
     if (!title || !url) {
       return new NextResponse(JSON.stringify({ error: 'Title and URL are required' }), { status: 400 })
@@ -57,7 +57,8 @@ export async function POST(request: Request) {
     const db = client.db('RhythmX')
     
     const newSong = {
-      title,
+      title: String(title).trim(),
+      artist: typeof artist === 'string' && artist.trim() ? artist.trim() : 'Unknown Artist',
       url,
       imageUrl: imageUrl || null,
       language: language || 'Unknown',
@@ -89,8 +90,12 @@ export async function POST(request: Request) {
 export async function DELETE(request: Request) {
   try {
     // 1. Verify Admin Password
+    const adminPassword = process.env.ADMIN_PASSWORD
+    if (!adminPassword) {
+      return new NextResponse(JSON.stringify({ error: 'Admin password not configured on server.' }), { status: 500 })
+    }
     const adminKey = request.headers.get('x-admin-key')
-    if (adminKey !== 'rhythmxadmin') {
+    if (adminKey !== adminPassword) {
       return new NextResponse(JSON.stringify({ error: 'Forbidden. Only admins can delete songs.' }), { status: 403 })
     }
 
