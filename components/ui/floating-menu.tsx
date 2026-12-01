@@ -1,9 +1,10 @@
 "use client";
 
 import { useState, useCallback, useRef, useEffect } from "react";
-import { motion, AnimatePresence } from "framer-motion";
+import { motion } from "framer-motion";
 
 const ease = [0.22, 1, 0.36, 1] as const;
+const capsuleSpring = { type: "spring" as const, stiffness: 340, damping: 30, mass: 0.8 };
 
 export interface FloatingMenuItem {
   label: string;
@@ -21,11 +22,13 @@ function MenuTileButton({
   label,
   active,
   onClick,
+  isOpen,
   index,
 }: {
   label: string;
   active?: boolean;
   onClick?: () => void;
+  isOpen: boolean;
   index: number;
 }) {
   const [hovered, setHovered] = useState(false);
@@ -70,11 +73,20 @@ function MenuTileButton({
       onClick={onClick}
       onMouseEnter={handleEnter}
       onMouseLeave={handleLeave}
-      initial={{ opacity: 0, scale: 0.94 }}
-      animate={{ opacity: 1, scale: 1 }}
-      transition={{ duration: 0.24, delay: 0.025 * index, ease }}
+      tabIndex={isOpen ? 0 : -1}
+      initial={false}
+      animate={{
+        opacity: isOpen ? 1 : 0,
+        scale: isOpen ? 1 : 0.88,
+        y: isOpen ? 0 : -4,
+      }}
+      transition={{
+        duration: isOpen ? 0.3 : 0.14,
+        delay: isOpen ? 0.08 + 0.025 * index : 0,
+        ease,
+      }}
       whileTap={{ scale: 0.95 }}
-      className={`h-[34px] px-3 sm:px-4 rounded-full flex items-center justify-center uppercase text-[11px] sm:text-[12px] font-bold tracking-[0.05em] transition-all duration-200 cursor-pointer select-none whitespace-nowrap ${
+      className={`h-[34px] px-3 sm:px-4 rounded-full flex items-center justify-center uppercase text-[11px] sm:text-[12px] font-bold tracking-[0.05em] transition-colors duration-200 cursor-pointer select-none whitespace-nowrap ${
         active
           ? "bg-gradient-to-r from-[#ef4444] to-[#e11d48] text-white shadow-[0_0_20px_rgba(239,68,68,0.55),inset_0_1px_0_rgba(255,255,255,0.3)]"
           : "bg-transparent hover:bg-white/[0.1] text-white/75 hover:text-white"
@@ -182,7 +194,7 @@ export default function FloatingMenu({
       transition={{ duration: 0.35, ease }}
     >
       <motion.div
-        className="relative overflow-hidden flex flex-col justify-center backdrop-blur-3xl"
+        className="relative overflow-hidden backdrop-blur-3xl"
         onClick={() => {
           if (!isOpen) setIsOpen(true);
         }}
@@ -200,10 +212,12 @@ export default function FloatingMenu({
           scale: 1,
         }}
         whileHover={isOpen ? undefined : { scale: 1.04 }}
+        whileTap={isOpen ? undefined : { scale: 0.97 }}
         transition={{
-          duration: 0.48,
-          ease,
-          scale: { duration: 0.2, ease },
+          width: { ...capsuleSpring, delay: isOpen ? 0 : 0.04 },
+          height: { ...capsuleSpring, delay: isOpen ? 0 : 0.04 },
+          borderRadius: { duration: 0.35, ease },
+          scale: { duration: 0.18, ease },
         }}
       >
         {/* Obsidian crimson glass base layer */}
@@ -217,7 +231,7 @@ export default function FloatingMenu({
               ? "rgba(255, 255, 255, 0.2)"
               : "rgba(255, 255, 255, 0.18)",
           }}
-          transition={{ duration: 0.25, ease }}
+          transition={{ duration: 0.3, ease }}
           style={{
             borderWidth: 1,
             borderStyle: "solid",
@@ -229,7 +243,7 @@ export default function FloatingMenu({
         <motion.div
           className="absolute inset-0 pointer-events-none"
           animate={{ opacity: isOpen ? 1 : 0.45 }}
-          transition={{ duration: 0.3, ease }}
+          transition={{ duration: 0.35, ease }}
           style={{
             borderRadius: "inherit",
             background:
@@ -237,56 +251,75 @@ export default function FloatingMenu({
           }}
         />
 
-        {/* Closed Pill Trigger */}
-        <AnimatePresence initial={false} mode="popLayout">
-          {!isOpen ? (
-            <motion.button
-              key="closed-trigger"
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                setIsOpen(true);
-              }}
-              aria-expanded={false}
-              aria-label="Open navigation menu"
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              transition={{ duration: 0.14 }}
-              className="relative z-10 flex items-center justify-between w-full h-[38px] px-4 cursor-pointer bg-transparent border-0 outline-none"
-            >
-              <span className="text-[13px] font-bold tracking-wide leading-none text-white truncate pr-2">
-                {title}
-              </span>
-              <div className="flex flex-col gap-[4px] items-end shrink-0">
-                <span className="block w-4 h-[2px] rounded-full bg-white" />
-                <span className="block w-2.5 h-[2px] rounded-full bg-white/80" />
-              </div>
-            </motion.button>
-          ) : isCompact ? (
-            /* Mobile Open: Compact header + borderless bold pill segments */
-            <motion.div
-              key="mobile-open"
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              transition={{ duration: 0.18 }}
-              className="relative z-10 flex flex-col w-full"
-            >
-              <div className="flex items-center justify-between px-4 h-[34px]">
+        {/* Closed Pill Trigger Layer */}
+        <motion.button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            setIsOpen(true);
+          }}
+          tabIndex={isOpen ? -1 : 0}
+          aria-expanded={isOpen}
+          aria-label="Open navigation menu"
+          initial={false}
+          animate={{
+            opacity: isOpen ? 0 : 1,
+            scale: isOpen ? 0.86 : 1,
+            filter: isOpen ? "blur(4px)" : "blur(0px)",
+          }}
+          transition={{
+            duration: isOpen ? 0.15 : 0.25,
+            delay: isOpen ? 0 : 0.14,
+            ease,
+          }}
+          style={{ pointerEvents: isOpen ? "none" : "auto" }}
+          className="absolute inset-0 z-10 flex items-center justify-between w-full h-full px-4 cursor-pointer bg-transparent border-0 outline-none"
+        >
+          <span className="text-[13px] font-bold tracking-wide leading-none text-white truncate pr-2">
+            {title}
+          </span>
+          <div className="flex flex-col gap-[4px] items-end shrink-0">
+            <span className="block w-4 h-[2px] rounded-full bg-white" />
+            <span className="block w-2.5 h-[2px] rounded-full bg-white/80" />
+          </div>
+        </motion.button>
+
+        {/* Open Menu Layer */}
+        <motion.div
+          initial={false}
+          animate={{
+            opacity: isOpen ? 1 : 0,
+            scale: isOpen ? 1 : 0.94,
+          }}
+          transition={{
+            duration: isOpen ? 0.28 : 0.14,
+            delay: isOpen ? 0.05 : 0,
+            ease,
+          }}
+          style={{ pointerEvents: isOpen ? "auto" : "none" }}
+          className={`absolute inset-0 z-10 flex ${
+            isCompact ? "flex-col justify-between" : "items-center justify-between gap-1 px-1.5"
+          }`}
+        >
+          {isCompact ? (
+            <>
+              <div className="flex items-center justify-between px-4 h-[34px] shrink-0">
                 <span className="text-[12px] font-bold text-white/90 tracking-wider uppercase">
                   {title}
                 </span>
-                <button
+                <motion.button
                   type="button"
                   onClick={() => setIsOpen(false)}
+                  tabIndex={isOpen ? 0 : -1}
                   aria-label="Close navigation menu"
+                  animate={{ rotate: isOpen ? 0 : -45, scale: isOpen ? 1 : 0.7 }}
+                  transition={{ duration: 0.25, ease }}
                   className="w-6 h-6 rounded-full bg-white/[0.08] hover:bg-red-500/25 flex items-center justify-center text-white/85 hover:text-white transition-colors"
                 >
                   <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.8" strokeLinecap="round">
                     <path d="M18 6L6 18M6 6l12 12" />
                   </svg>
-                </button>
+                </motion.button>
               </div>
               <div className="grid grid-cols-3 gap-1 px-2 pb-2.5">
                 {menuItems.map((item, idx) => (
@@ -298,21 +331,14 @@ export default function FloatingMenu({
                       item.onClick?.();
                       setIsOpen(false);
                     }}
+                    isOpen={isOpen}
                     index={idx}
                   />
                 ))}
               </div>
-            </motion.div>
+            </>
           ) : (
-            /* Desktop Open: Sleek borderless segmented obsidian pill bar */
-            <motion.div
-              key="desktop-open"
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              transition={{ duration: 0.18 }}
-              className="relative z-10 flex items-center justify-between gap-1 px-1.5 w-full h-[46px]"
-            >
+            <>
               <div className="flex items-center gap-1 flex-1 justify-center">
                 {menuItems.map((item, idx) => (
                   <MenuTileButton
@@ -323,23 +349,31 @@ export default function FloatingMenu({
                       item.onClick?.();
                       setIsOpen(false);
                     }}
+                    isOpen={isOpen}
                     index={idx}
                   />
                 ))}
               </div>
-              <button
+              <motion.button
                 type="button"
                 onClick={() => setIsOpen(false)}
+                tabIndex={isOpen ? 0 : -1}
                 aria-label="Close navigation menu"
+                animate={{
+                  rotate: isOpen ? 0 : -90,
+                  scale: isOpen ? 1 : 0.65,
+                  opacity: isOpen ? 1 : 0,
+                }}
+                transition={{ duration: 0.28, delay: isOpen ? 0.14 : 0, ease }}
                 className="w-[32px] h-[32px] shrink-0 rounded-full bg-white/[0.08] hover:bg-red-500/25 border border-white/10 flex items-center justify-center text-white/80 hover:text-white transition-colors mr-0.5 cursor-pointer"
               >
                 <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.8" strokeLinecap="round">
                   <path d="M18 6L6 18M6 6l12 12" />
                 </svg>
-              </button>
-            </motion.div>
+              </motion.button>
+            </>
           )}
-        </AnimatePresence>
+        </motion.div>
       </motion.div>
     </motion.div>
   );
