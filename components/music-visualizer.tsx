@@ -351,6 +351,23 @@ export default function Component() {
     const [likedSongs, setLikedSongs] = useState<string[]>([])
     const [songLikeCounts, setSongLikeCounts] = useState<Record<string, number>>({})
     const [recentHistoryKeys, setRecentHistoryKeys] = useState<string[]>([])
+    const [miniTileClip, setMiniTileClip] = useState("inset(78% 12px 96px 12px round 24px)")
+
+    useEffect(() => {
+      const updateMiniClip = () => {
+        const w = window.innerWidth;
+        const h = window.innerHeight;
+        const bottom = w >= 640 ? 96 : 88;
+        const tileH = 66;
+        const tileW = Math.min(w - 24, 540);
+        const side = Math.max(12, Math.round((w - tileW) / 2));
+        const top = Math.max(0, h - bottom - tileH);
+        setMiniTileClip(`inset(${top}px ${side}px ${bottom}px ${side}px round 24px)`);
+      };
+      updateMiniClip();
+      window.addEventListener("resize", updateMiniClip);
+      return () => window.removeEventListener("resize", updateMiniClip);
+    }, []);
 
     const getOrCreateGuestId = useCallback(() => {
       if (typeof window === 'undefined') return '';
@@ -1177,13 +1194,11 @@ export default function Component() {
       animationFrame = requestAnimationFrame(loop);
     };
 
-    if (isPlaying) {
+    if (isPlaying && isPlayerExpanded) {
       setIsLooping(true);
-      console.log("Starting visualization loop");
       animationFrame = requestAnimationFrame(loop);
     } else {
       setIsLooping(false);
-      console.log("Stopping visualization loop");
     }
 
     return () => {
@@ -1191,7 +1206,7 @@ export default function Component() {
         cancelAnimationFrame(animationFrame);
       }
     };
-  }, [isPlaying, isInitialized]);
+  }, [isPlaying, isInitialized, isPlayerExpanded]);
 
   // 8D Audio Animation Loop
   useEffect(() => {
@@ -2187,12 +2202,18 @@ export default function Component() {
         {!isPlayerExpanded && hasAudio && currentSongObj && (
           <motion.div
             key="mini-player"
-            initial={{ y: 24, opacity: 0, scale: 0.94 }}
-            animate={{ y: 0, opacity: 1, scale: 1 }}
-            exit={{ y: 18, opacity: 0, scale: 0.94 }}
-            transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+            initial={{ opacity: 0, scale: 0.97 }}
+            animate={{
+              opacity: 1,
+              scale: 1,
+              transition: { duration: 0.22, delay: 0.1, ease: [0.22, 1, 0.36, 1] },
+            }}
+            exit={{
+              opacity: 0,
+              transition: { duration: 0.18, delay: 0.08, ease: [0.22, 1, 0.36, 1] },
+            }}
             style={{ willChange: "transform, opacity" }}
-            className="fixed bottom-[88px] sm:bottom-[96px] inset-x-0 mx-auto w-[min(calc(100vw-1.5rem),540px)] bg-[#1a0207]/90 hover:bg-[#24030b]/95 backdrop-blur-xl border border-white/15 shadow-[0_14px_40px_rgba(0,0,0,0.55)] rounded-[24px] p-2.5 flex items-center gap-3 cursor-pointer z-[60]"
+            className="fixed bottom-[88px] sm:bottom-[96px] inset-x-0 mx-auto w-[min(calc(100vw-24px),540px)] h-[66px] bg-[#1a0207]/90 hover:bg-[#24030b]/95 backdrop-blur-xl border border-white/15 shadow-[0_14px_40px_rgba(0,0,0,0.55)] rounded-[24px] px-3 flex items-center gap-3 cursor-pointer z-[55]"
             onClick={() => setIsPlayerExpanded(true)}
           >
             {/* Progress Bar */}
@@ -2256,86 +2277,99 @@ export default function Component() {
         )}
       </AnimatePresence>
 
-      {/* EXPANDED PLAYER (Smooth GPU Slide/Scale Sheet) */}
+      {/* EXPANDED PLAYER (Seamless Pixel-Matched Tile <-> Full-Screen Clip Morph) */}
       <AnimatePresence>
         {isPlayerExpanded && (
           <motion.div
             key="expanded-player"
-            initial={{ opacity: 0, y: "18%", scale: 0.92 }}
-            animate={{ opacity: 1, y: "0%", scale: 1 }}
-            exit={{ opacity: 0, y: "28%", scale: 0.88 }}
-            transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
-            className="fixed inset-0 z-50 overflow-y-auto overflow-x-hidden hide-scrollbar"
+            initial={{ clipPath: miniTileClip, opacity: 0.78 }}
+            animate={{
+              clipPath: "inset(0px 0px 0px 0px round 0px)",
+              opacity: 1,
+              transition: {
+                clipPath: { duration: 0.42, ease: [0.22, 1, 0.36, 1] },
+                opacity: { duration: 0.2 },
+              },
+            }}
+            exit={{
+              clipPath: miniTileClip,
+              opacity: 0,
+              transition: {
+                clipPath: { duration: 0.36, ease: [0.32, 0.72, 0, 1] },
+                opacity: { duration: 0.18, delay: 0.16 },
+              },
+            }}
+            className="fixed inset-0 z-[65] overflow-hidden"
             style={{
-              transformOrigin: "50% 92%",
-              willChange: "transform, opacity",
+              willChange: "clip-path, opacity",
               background: `radial-gradient(circle at 50% 30%, #9c091e 0%, #3d020d 60%, #0d0002 100%)`
             }}
           >
-            <div className="flex flex-col min-h-screen w-full relative">
-              {/* Collapse Button */}
-              <div className="absolute top-0 left-0 right-0 z-[60] flex items-center justify-between px-4 py-6 bg-gradient-to-b from-black/80 to-transparent">
-                <button
-                  type="button"
-                  onClick={() => setIsPlayerExpanded(false)}
-                  aria-label="Minimize player"
-                  title="Minimize to tile"
-                  className="p-2.5 rounded-full bg-black/25 hover:bg-black/45 text-white backdrop-blur-md transition-all border border-white/10 hover:scale-105"
-                >
-                  <ChevronDown className="w-6 h-6" />
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => setIsPlayerExpanded(false)}
-                  aria-label="Minimize player bar"
-                  className="w-12 h-1.5 rounded-full bg-white/25 hover:bg-white/50 transition-colors cursor-pointer"
-                />
-
-                {isAdmin ? (
-                  <button onClick={() => setIsAddingSong(true)} className="w-10 h-10 rounded-full bg-white/5 hover:bg-white/10 flex items-center justify-center text-white backdrop-blur-md transition-all border border-white/10 shadow-[0_0_15px_rgba(255,255,255,0.05)]">
-                    <Upload className="w-5 h-5" />
+            <div className="h-full w-full overflow-y-auto overflow-x-hidden hide-scrollbar">
+              <div className="flex flex-col min-h-screen w-full relative">
+                {/* Collapse Button */}
+                <div className="absolute top-0 left-0 right-0 z-[60] flex items-center justify-between px-4 py-6 bg-gradient-to-b from-black/80 to-transparent">
+                  <button
+                    type="button"
+                    onClick={() => setIsPlayerExpanded(false)}
+                    aria-label="Minimize player"
+                    title="Minimize to tile"
+                    className="p-2.5 rounded-full bg-black/35 hover:bg-black/55 text-white transition-transform border border-white/10 hover:scale-105"
+                  >
+                    <ChevronDown className="w-6 h-6" />
                   </button>
-                ) : (
-                  <div className="w-10" />
-                )}
-              </div>
 
-              {/* Visualizer Canvas & Bars */}
-              <div className="flex-1 relative flex flex-col items-center justify-center w-full min-h-[42vh] overflow-hidden max-w-full">
-                <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_center,_var(--tw-gradient-stops))] from-red-900/15 via-[#1c0208]/45 to-[#0a0002] pointer-events-none" />
-                
-                {!hasAudio && (
-                  <div className="absolute inset-0 flex items-center justify-center flex-col pointer-events-none z-10 px-4">
-                    <TextType 
-                      text={["RHYTHMX", "SONIC REALITY"]} 
-                      typingSpeed={80} 
-                      className="text-2xl sm:text-4xl md:text-5xl font-black text-transparent bg-clip-text bg-gradient-to-r from-red-500 via-pink-500 to-red-500 drop-shadow-[0_0_10px_rgba(239,68,68,0.5)] uppercase tracking-[0.2em] text-center"
-                    />
-                  </div>
-                )}
+                  <button
+                    type="button"
+                    onClick={() => setIsPlayerExpanded(false)}
+                    aria-label="Minimize player bar"
+                    className="w-12 h-1.5 rounded-full bg-white/25 hover:bg-white/50 transition-colors cursor-pointer"
+                  />
 
-                <div className="absolute inset-x-0 top-1/2 -translate-y-1/2 h-[40vh] max-h-[400px] flex items-end justify-center gap-[1px] sm:gap-[2px] md:gap-1 px-2 sm:px-4 z-10 w-full overflow-hidden">
-                  {Array.from({ length: activeBars }).map((_, index) => {
-                    return (
-                      <div
-                        key={index}
-                        id={`visualizer-bar-${index}`}
-                        className="rounded-t-sm flex-1 max-w-[4px] sm:max-w-[5px] md:max-w-[6px] lg:max-w-[8px] will-change-[height]"
-                        style={{
-                          height: '1%',
-                          opacity: 0,
-                          backgroundColor: 'rgba(255,255,255,0.2)',
-                          boxShadow: 'none'
-                        }}
-                      />
-                    );
-                  })}
+                  {isAdmin ? (
+                    <button onClick={() => setIsAddingSong(true)} className="w-10 h-10 rounded-full bg-white/5 hover:bg-white/10 flex items-center justify-center text-white transition-colors border border-white/10">
+                      <Upload className="w-5 h-5" />
+                    </button>
+                  ) : (
+                    <div className="w-10" />
+                  )}
                 </div>
-              </div>
 
-              {/* Current Song Info & Controls */}
-              <div className="w-full bg-[#120105]/80 backdrop-blur-md border-t border-white/10 pt-5 pb-10 px-4 sm:px-8 lg:px-12 relative z-20 shrink-0 shadow-[0_-10px_40px_rgba(0,0,0,0.35)]">
+                {/* Visualizer Canvas & Bars */}
+                <div className="flex-1 relative flex flex-col items-center justify-center w-full min-h-[42vh] overflow-hidden max-w-full">
+                  <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_center,_var(--tw-gradient-stops))] from-red-900/15 via-[#1c0208]/45 to-[#0a0002] pointer-events-none" />
+                  
+                  {!hasAudio && (
+                    <div className="absolute inset-0 flex items-center justify-center flex-col pointer-events-none z-10 px-4">
+                      <TextType 
+                        text={["RHYTHMX", "SONIC REALITY"]} 
+                        typingSpeed={80} 
+                        className="text-2xl sm:text-4xl md:text-5xl font-black text-transparent bg-clip-text bg-gradient-to-r from-red-500 via-pink-500 to-red-500 drop-shadow-[0_0_10px_rgba(239,68,68,0.5)] uppercase tracking-[0.2em] text-center"
+                      />
+                    </div>
+                  )}
+
+                  <div className="absolute inset-x-0 top-1/2 -translate-y-1/2 h-[40vh] max-h-[400px] flex items-end justify-center gap-[1px] sm:gap-[2px] md:gap-1 px-2 sm:px-4 z-10 w-full overflow-hidden">
+                    {Array.from({ length: activeBars }).map((_, index) => {
+                      return (
+                        <div
+                          key={index}
+                          id={`visualizer-bar-${index}`}
+                          className="rounded-t-sm flex-1 max-w-[4px] sm:max-w-[5px] md:max-w-[6px] lg:max-w-[8px] will-change-[height]"
+                          style={{
+                            height: '1%',
+                            opacity: 0,
+                            backgroundColor: 'rgba(255,255,255,0.2)',
+                            boxShadow: 'none'
+                          }}
+                        />
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Current Song Info & Controls */}
+                <div className="w-full bg-[#120105]/85 border-t border-white/10 pt-5 pb-10 px-4 sm:px-8 lg:px-12 relative z-20 shrink-0 shadow-[0_-10px_40px_rgba(0,0,0,0.35)]">
                 <div className="max-w-5xl mx-auto flex flex-col gap-5">
                   
                   <div className="flex flex-col md:flex-row md:items-center justify-between gap-5 min-w-0">
@@ -2600,6 +2634,7 @@ export default function Component() {
 
           </div>
         )}
+            </div>
           </motion.div>
         )}
       </AnimatePresence>
