@@ -17,7 +17,7 @@ export interface FloatingMenuProps {
   hidden?: boolean;
 }
 
-function MenuButton({
+function MenuTileButton({
   label,
   active,
   onClick,
@@ -35,7 +35,7 @@ function MenuButton({
   const pendingLeaveRef = useRef(false);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const chars = label.split("");
-  const lockDuration = 30 * chars.length + 300;
+  const lockDuration = 28 * chars.length + 280;
 
   useEffect(() => {
     return () => {
@@ -72,47 +72,48 @@ function MenuButton({
       onClick={onClick}
       onMouseEnter={handleEnter}
       onMouseLeave={handleLeave}
-      className={`text-[20px] sm:text-[22px] font-bold uppercase leading-none overflow-hidden transition-colors cursor-pointer ${
-        active ? "text-[#ff4d6d] drop-shadow-[0_0_12px_rgba(255,77,109,0.5)]" : "text-white/90 hover:text-white"
+      whileTap={{ scale: 0.96 }}
+      className={`h-[40px] sm:h-[44px] px-2.5 rounded-xl flex items-center justify-center border uppercase text-[11px] sm:text-[12px] font-bold tracking-wider transition-colors cursor-pointer select-none backdrop-blur-xl ${
+        active
+          ? "bg-gradient-to-r from-red-600/85 to-rose-500/85 border-red-400/50 text-white shadow-[0_0_16px_rgba(239,68,68,0.4)]"
+          : "bg-white/[0.07] hover:bg-white/[0.15] border-white/10 hover:border-white/25 text-white/85 hover:text-white"
       }`}
-      style={{
-        fontFamily: "'Trobika', 'Bebas Neue', sans-serif",
-        letterSpacing: "-0.02em",
-        height: "1em",
+      animate={{
+        opacity: isOpen ? 1 : 0,
+        y: isOpen ? 0 : -6,
       }}
-      animate={{ opacity: isOpen ? 1 : 0 }}
       transition={{
-        duration: 0.35,
-        delay: isOpen ? 0.25 + 0.05 * index : 0,
+        duration: 0.3,
+        delay: isOpen ? 0.16 + 0.035 * index : 0,
         ease,
       }}
     >
-      <div className="flex justify-center">
+      <div className="flex justify-center items-center overflow-hidden" style={{ height: "1.2em" }}>
         {chars.map((char, i) => (
           <span
             key={i}
             className="inline-block overflow-hidden"
-            style={{ height: "1em" }}
+            style={{ height: "1.2em" }}
           >
             <span
               className="flex flex-col"
               style={{
                 transitionProperty: "transform",
-                transitionDuration: hovered ? "700ms" : "0ms",
-                transitionDelay: hovered ? `${28 * i}ms` : "0ms",
+                transitionDuration: hovered ? "620ms" : "0ms",
+                transitionDelay: hovered ? `${24 * i}ms` : "0ms",
                 transform: hovered ? "translateY(-50%)" : "translateY(0%)",
                 transitionTimingFunction: "cubic-bezier(0.22, 1, 0.36, 1)",
               }}
             >
               <span
                 className="block whitespace-pre"
-                style={{ height: "1em", lineHeight: "1em" }}
+                style={{ height: "1.2em", lineHeight: "1.2em" }}
               >
                 {char === " " ? "\u00A0" : char}
               </span>
               <span
                 className="block whitespace-pre"
-                style={{ height: "1em", lineHeight: "1em" }}
+                style={{ height: "1.2em", lineHeight: "1.2em" }}
                 aria-hidden
               >
                 {char === " " ? "\u00A0" : char}
@@ -131,6 +132,7 @@ export default function FloatingMenu({
   hidden = false,
 }: FloatingMenuProps) {
   const [isOpen, setIsOpen] = useState(false);
+  const [viewportWidth, setViewportWidth] = useState(1024);
   const containerRef = useRef<HTMLDivElement>(null);
 
   const menuItems: FloatingMenuItem[] = items ?? [
@@ -142,7 +144,19 @@ export default function FloatingMenu({
     { label: "Contact" },
   ];
 
-  const expandedHeight = Math.max(240, 68 + menuItems.length * 40);
+  useEffect(() => {
+    const updateWidth = () => setViewportWidth(window.innerWidth);
+    updateWidth();
+    window.addEventListener("resize", updateWidth);
+    return () => window.removeEventListener("resize", updateWidth);
+  }, []);
+
+  const isCompact = viewportWidth < 640;
+  const openWidth = isCompact
+    ? Math.max(296, viewportWidth - 24)
+    : Math.min(760, viewportWidth - 40);
+  const rows = isCompact ? Math.ceil(menuItems.length / 3) : 1;
+  const openHeight = 46 + rows * (isCompact ? 48 : 52) + 8;
 
   // Close when hidden (e.g., player expanded)
   useEffect(() => {
@@ -188,16 +202,16 @@ export default function FloatingMenu({
           cursor: isOpen ? "default" : "pointer",
         }}
         animate={{
-          width: isOpen ? 270 : 148,
-          height: isOpen ? expandedHeight : 44,
-          borderRadius: isOpen ? 28 : 999,
+          width: isOpen ? openWidth : 148,
+          height: isOpen ? openHeight : 44,
+          borderRadius: isOpen ? 24 : 999,
           scale: 1,
         }}
         whileHover={isOpen ? undefined : { scale: 1.04 }}
         transition={{
-          duration: 0.7,
+          duration: 0.6,
           ease,
-          height: { duration: isOpen ? 0.7 : 0.22, ease },
+          height: { duration: isOpen ? 0.55 : 0.22, ease },
           scale: { duration: 0.22, ease },
         }}
       >
@@ -206,7 +220,7 @@ export default function FloatingMenu({
           className="absolute inset-0 pointer-events-none"
           animate={{
             backgroundColor: isOpen
-              ? "rgba(28, 3, 9, 0.86)"
+              ? "rgba(28, 3, 9, 0.88)"
               : "rgba(255, 255, 255, 0.08)",
             borderColor: isOpen
               ? "rgba(239, 68, 68, 0.35)"
@@ -220,22 +234,22 @@ export default function FloatingMenu({
           }}
         />
 
-        {/* Deep crimson circle expanding downward from top */}
+        {/* Deep crimson radial sweep expanding downward from top */}
         <motion.div
           className="absolute left-1/2 pointer-events-none"
           style={{
             width: "210%",
-            height: "210%",
+            height: "240%",
             borderRadius: "50%",
             x: "-50%",
             background:
-              "radial-gradient(circle at 50% 25%, rgba(158, 11, 35, 0.65) 0%, rgba(41, 0, 8, 0.94) 65%, rgba(10, 0, 2, 0.98) 100%)",
+              "radial-gradient(circle at 50% 25%, rgba(158, 11, 35, 0.62) 0%, rgba(41, 0, 8, 0.94) 65%, rgba(10, 0, 2, 0.98) 100%)",
           }}
-          animate={{ top: isOpen ? "-20%" : "-220%" }}
+          animate={{ top: isOpen ? "-20%" : "-240%" }}
           transition={{
-            duration: 0.75,
+            duration: 0.65,
             ease,
-            delay: isOpen ? 0.06 : 0,
+            delay: isOpen ? 0.04 : 0,
           }}
         />
 
@@ -250,11 +264,11 @@ export default function FloatingMenu({
           aria-expanded={isOpen}
           aria-label="Toggle navigation menu"
           animate={{
-            paddingLeft: isOpen ? 22 : 18,
-            paddingRight: isOpen ? 20 : 16,
+            paddingLeft: isOpen ? 20 : 18,
+            paddingRight: isOpen ? 18 : 16,
             height: 44,
           }}
-          transition={{ duration: 0.6, ease }}
+          transition={{ duration: 0.5, ease }}
         >
           <motion.span
             className="text-[13px] sm:text-[15px] font-semibold leading-none tracking-tight truncate pr-2"
@@ -286,18 +300,16 @@ export default function FloatingMenu({
           </div>
         </motion.button>
 
-        {/* Expandable menu items */}
+        {/* Horizontal tile buttons */}
         <div
-          className="relative z-10 flex flex-col gap-4 items-center justify-center pb-5 pt-1"
+          className="relative z-10 grid grid-cols-3 sm:grid-cols-6 gap-2 w-full px-3 sm:px-4 pb-3.5 pt-0.5"
           style={{
             pointerEvents: isOpen ? "auto" : "none",
             opacity: isOpen ? 1 : 0,
-            flex: isOpen ? 1 : 0,
-            overflow: "hidden",
           }}
         >
           {menuItems.map((item, idx) => (
-            <MenuButton
+            <MenuTileButton
               key={item.label}
               label={item.label}
               active={item.active}
