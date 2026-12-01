@@ -1,7 +1,7 @@
 "use client"
 
 import { SlideTabs } from "@/components/ui/slide-tabs";
-import React, { useState, useEffect, useRef } from "react"
+import React, { useState, useEffect, useRef, useMemo, useCallback } from "react"
 import { motion, AnimatePresence } from "framer-motion"
 import { Upload, Home, Search, Library, PlusCircle, Database, Share2, Users, SkipBack, SkipForward, Shuffle, Repeat, Headphones, Github, Linkedin, Globe, ChevronDown, User, ChevronLeft, ChevronRight } from "lucide-react"
 import Link from "next/link"
@@ -81,7 +81,45 @@ const GridAlbumArt = ({ song }: { song: any }) => {
 
 
 
-const SongCarousel = ({ title, songs, onPlay }: { title: string, songs: any[], onPlay: (song: any) => void }) => {
+const SONG_SCROLL_INITIAL = { opacity: 0.2, scale: 0.84 };
+const SONG_SCROLL_VISIBLE = { opacity: 1, scale: 1 };
+const SONG_SCROLL_TRANSITION = { type: "spring" as const, stiffness: 220, damping: 26, mass: 0.75 };
+const SONG_SCROLL_TAP = { scale: 0.97 };
+
+/** Animates a song item smoothly from a smaller scale up to full size as it scrolls into view. */
+const ScrollScaleItem = React.memo(({
+  children,
+  scrollContainerRef,
+  onClick,
+  className,
+}: {
+  children: React.ReactNode;
+  scrollContainerRef: React.RefObject<HTMLDivElement | null>;
+  onClick?: () => void;
+  className?: string;
+}) => {
+  const viewport = useMemo(
+    () => ({ root: scrollContainerRef, once: false, amount: 0.12 as const }),
+    [scrollContainerRef]
+  );
+
+  return (
+    <motion.div
+      initial={SONG_SCROLL_INITIAL}
+      whileInView={SONG_SCROLL_VISIBLE}
+      whileTap={SONG_SCROLL_TAP}
+      viewport={viewport}
+      transition={SONG_SCROLL_TRANSITION}
+      onClick={onClick}
+      className={`will-change-transform origin-center ${className || ''}`}
+    >
+      {children}
+    </motion.div>
+  );
+});
+ScrollScaleItem.displayName = 'ScrollScaleItem';
+
+const SongCarousel = React.memo(({ title, songs, onPlay, scrollContainerRef }: { title: string, songs: any[], onPlay: (song: any) => void, scrollContainerRef: React.RefObject<HTMLDivElement | null> }) => {
   return (
     <section className="px-6 mt-4">
       <div className="flex items-center justify-between mb-4">
@@ -89,10 +127,11 @@ const SongCarousel = ({ title, songs, onPlay }: { title: string, songs: any[], o
         <span className="text-xs text-white/60">View all</span>
       </div>
       <div className="flex flex-col gap-3">
-        {songs.map((song) => (
-          <div 
-            key={`list-${title}-${song.id}`} 
-            onClick={() => onPlay(song)} 
+        {songs.map((song, index) => (
+          <ScrollScaleItem
+            key={`list-${title}-${song.id || song._id || index}`}
+            scrollContainerRef={scrollContainerRef}
+            onClick={() => onPlay(song)}
             className="flex items-center gap-4 p-2 bg-white/[0.08] backdrop-blur-2xl border border-white/10 shadow-[0_8px_24px_rgba(0,0,0,0.2)] rounded-[24px] cursor-pointer group hover:bg-white/[0.12] transition-colors"
           >
             <div className="w-12 h-12 shrink-0 rounded-full overflow-hidden shadow-md border border-white/5 relative">
@@ -105,12 +144,13 @@ const SongCarousel = ({ title, songs, onPlay }: { title: string, songs: any[], o
             <button className="w-8 h-8 mr-2 rounded-full bg-white/[0.1] backdrop-blur-xl border border-white/[0.2] shadow-[0_4px_12px_rgba(0,0,0,0.2)] flex items-center justify-center text-white opacity-80 group-hover:opacity-100 group-hover:bg-white/[0.2] transition-all shrink-0">
               <svg width="12" height="12" viewBox="0 0 24 24" fill="white" stroke="white" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polygon points="5 3 19 12 5 21 5 3"></polygon></svg>
             </button>
-          </div>
+          </ScrollScaleItem>
         ))}
       </div>
     </section>
   );
-};
+});
+SongCarousel.displayName = 'SongCarousel';
 
 const getSongColor = (title: string) => {
    let hash = 0;
@@ -968,6 +1008,20 @@ export default function Component() {
     }
   }
 
+  const mainScrollRef = useRef<HTMLDivElement | null>(null);
+  const playSongRef = useRef(playSong);
+  playSongRef.current = playSong;
+
+  const handleSelectSong = useCallback((song: any) => {
+    playSongRef.current(song);
+    setIsPlayerExpanded(true);
+  }, []);
+
+  const recentlyPlayedSongs = useMemo(() => [...songs].reverse(), [songs]);
+  const chillSongs = useMemo(() => [...songs].sort((a, b) => a.title.localeCompare(b.title)), [songs]);
+  const sadSongs = useMemo(() => [...songs].sort((a, b) => (a.artist || '').localeCompare(b.artist || '')), [songs]);
+  const indiasBestSongs = useMemo(() => [...songs].sort((a, b) => b.title.localeCompare(a.title)), [songs]);
+
   const togglePlayback = async () => {
     if (!audioRef.current) return
 
@@ -1170,7 +1224,10 @@ export default function Component() {
       </div>
       
       {/* Home Screen (Only visible if not expanded) */}
-      <div className={`flex-1 overflow-y-auto pb-32 transition-opacity duration-300 ${isPlayerExpanded ? 'opacity-0 pointer-events-none absolute inset-0' : 'opacity-100 relative z-10'} bg-transparent`}>
+      <div
+        ref={mainScrollRef}
+        className={`flex-1 overflow-y-auto overflow-x-hidden scroll-smooth pb-32 transition-opacity duration-300 ${isPlayerExpanded ? 'opacity-0 pointer-events-none absolute inset-0' : 'opacity-100 relative z-10'} bg-transparent`}
+      >
         
         <main className="py-2 space-y-6 max-w-7xl mx-auto w-full">
             {activeTab === 'home' && (
@@ -1256,31 +1313,36 @@ export default function Component() {
                 <SongCarousel 
                   title="Today's biggest hits" 
                   songs={songs} 
-                  onPlay={(song) => { playSong(song); setIsPlayerExpanded(true); }} 
+                  onPlay={handleSelectSong}
+                  scrollContainerRef={mainScrollRef}
                 />
                 
                 <SongCarousel 
                   title="Recently Played" 
-                  songs={[...songs].reverse()} 
-                  onPlay={(song) => { playSong(song); setIsPlayerExpanded(true); }} 
+                  songs={recentlyPlayedSongs} 
+                  onPlay={handleSelectSong}
+                  scrollContainerRef={mainScrollRef}
                 />
                 
                 <SongCarousel 
                   title="Chill" 
-                  songs={[...songs].sort((a,b) => a.title.localeCompare(b.title))} 
-                  onPlay={(song) => { playSong(song); setIsPlayerExpanded(true); }} 
+                  songs={chillSongs} 
+                  onPlay={handleSelectSong}
+                  scrollContainerRef={mainScrollRef}
                 />
                 
                 <SongCarousel 
                   title="Sad Songs" 
-                  songs={[...songs].sort((a,b) => (a.artist||'').localeCompare(b.artist||''))} 
-                  onPlay={(song) => { playSong(song); setIsPlayerExpanded(true); }} 
+                  songs={sadSongs} 
+                  onPlay={handleSelectSong}
+                  scrollContainerRef={mainScrollRef}
                 />
                 
                 <SongCarousel 
                   title="India's Best" 
-                  songs={[...songs].sort((a,b) => b.title.localeCompare(a.title))} 
-                  onPlay={(song) => { playSong(song); setIsPlayerExpanded(true); }} 
+                  songs={indiasBestSongs} 
+                  onPlay={handleSelectSong}
+                  scrollContainerRef={mainScrollRef}
                 />
               </>
             )}
@@ -1292,10 +1354,11 @@ export default function Component() {
                 <h2 className="text-2xl sm:text-3xl font-bold text-white mb-6">Liked Songs</h2>
                 {songs.filter(s => likedSongs.includes(s.id || s.title)).length > 0 ? (
                   <div className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-5 gap-6">
-                    {songs.filter(s => likedSongs.includes(s.id || s.title)).map(song => (
-                      <div 
-                        key={song.id} 
-                        onClick={() => { playSong(song); setIsPlayerExpanded(true); }}
+                    {songs.filter(s => likedSongs.includes(s.id || s.title)).map((song, idx) => (
+                      <ScrollScaleItem
+                        key={song.id || song._id || idx}
+                        scrollContainerRef={mainScrollRef}
+                        onClick={() => handleSelectSong(song)}
                         className="bg-white/5 hover:bg-white/10 p-3 rounded-lg transition-colors cursor-pointer group"
                       >
                         <div className="w-full aspect-square rounded-md overflow-hidden mb-3 shadow-lg relative">
@@ -1306,7 +1369,7 @@ export default function Component() {
                         </div>
                         <h4 className="text-white font-bold text-sm truncate">{song.title}</h4>
                         <p className="text-white/60 text-xs truncate mt-1">{song.artist || 'Unknown Artist'}</p>
-                      </div>
+                      </ScrollScaleItem>
                     ))}
                   </div>
                 ) : (
@@ -1341,10 +1404,11 @@ export default function Component() {
                   <div className="space-y-2">
                     <h3 className="text-white font-bold text-lg mb-4">Search Results</h3>
                     {songs.filter(s => s.title.toLowerCase().includes(searchQuery.toLowerCase()) || (s.artist && s.artist.toLowerCase().includes(searchQuery.toLowerCase()))).length > 0 ? (
-                      songs.filter(s => s.title.toLowerCase().includes(searchQuery.toLowerCase()) || (s.artist && s.artist.toLowerCase().includes(searchQuery.toLowerCase()))).map(song => (
-                        <div 
-                          key={song.id} 
-                          onClick={() => { playSong(song); setIsPlayerExpanded(true); }}
+                      songs.filter(s => s.title.toLowerCase().includes(searchQuery.toLowerCase()) || (s.artist && s.artist.toLowerCase().includes(searchQuery.toLowerCase()))).map((song, idx) => (
+                        <ScrollScaleItem
+                          key={song.id || song._id || idx}
+                          scrollContainerRef={mainScrollRef}
+                          onClick={() => handleSelectSong(song)}
                           className="flex items-center gap-4 p-2 rounded-lg hover:bg-white/10 transition-colors cursor-pointer group"
                         >
                           <div className="w-12 h-12 shrink-0 rounded overflow-hidden">
@@ -1357,7 +1421,7 @@ export default function Component() {
                           <div className="w-8 h-8 rounded-full bg-red-600 text-white flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity shrink-0">
                             <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>
                           </div>
-                        </div>
+                        </ScrollScaleItem>
                       ))
                     ) : (
                       <div className="text-center text-white/50 pt-10">
@@ -1387,10 +1451,11 @@ export default function Component() {
                   </div>
                 ) : songs.filter(s => s.uploadedBy === user.uid).length > 0 ? (
                   <div className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-5 gap-6">
-                    {songs.filter(s => s.uploadedBy === user.uid).map(song => (
-                      <div 
-                        key={song.id} 
-                        onClick={() => { playSong(song); setIsPlayerExpanded(true); }}
+                    {songs.filter(s => s.uploadedBy === user.uid).map((song, idx) => (
+                      <ScrollScaleItem
+                        key={song.id || song._id || idx}
+                        scrollContainerRef={mainScrollRef}
+                        onClick={() => handleSelectSong(song)}
                         className="bg-white/5 hover:bg-white/10 p-3 rounded-lg transition-colors cursor-pointer group"
                       >
                         <div className="w-full aspect-square rounded-md overflow-hidden mb-3 shadow-lg relative">
@@ -1401,7 +1466,7 @@ export default function Component() {
                         </div>
                         <h4 className="text-white font-bold text-sm truncate">{song.title}</h4>
                         <p className="text-white/60 text-xs truncate mt-1">{song.artist || 'Unknown Artist'}</p>
-                      </div>
+                      </ScrollScaleItem>
                     ))}
                   </div>
                 ) : (
