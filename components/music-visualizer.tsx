@@ -13,6 +13,7 @@ import ElasticSlider from "@/components/ui/elastic-slider"
 import TextType from "@/components/ui/TextType"
 import { useDevice } from "@/hooks/use-device"
 import { getPusherClient } from "@/lib/pusher-client"
+import { toast } from "sonner"
 
 const DEFAULT_TEXT = [
   "LOST IN THE NEON LIGHTS",
@@ -304,6 +305,47 @@ export default function Component() {
   const [isNotificationsOpen, setIsNotificationsOpen] = useState(false);
   const [contactForm, setContactForm] = useState({ name: "", email: "", message: "" });
   const [contactSubmitted, setContactSubmitted] = useState(false);
+  const [contactSubmitting, setContactSubmitting] = useState(false);
+  const [contactError, setContactError] = useState<string | null>(null);
+  const [uploadError, setUploadError] = useState<string | null>(null);
+  const [followedArtists, setFollowedArtists] = useState<string[]>([]);
+  const hardwareAccelRef = useRef(true);
+  const crossfadeSecRef = useRef(3);
+  const autoShowLyricsRef = useRef(false);
+  const fadeIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
+
+  useEffect(() => {
+    const loadSettingsFromStorage = () => {
+      try {
+        const hw = localStorage.getItem('rhythmx_hardware_accel');
+        if (hw !== null) hardwareAccelRef.current = hw === 'true';
+
+        const sl = localStorage.getItem('rhythmx_show_lyrics');
+        if (sl !== null) autoShowLyricsRef.current = sl === 'true';
+
+        const cf = localStorage.getItem('rhythmx_crossfade');
+        if (cf !== null) {
+          const parsed = parseInt(cf, 10);
+          if (!Number.isNaN(parsed)) crossfadeSecRef.current = Math.max(0, Math.min(10, parsed));
+        }
+
+        const followedRaw = localStorage.getItem('rhythmx_followed_artists');
+        if (followedRaw) {
+          const parsed = JSON.parse(followedRaw);
+          if (Array.isArray(parsed)) setFollowedArtists(parsed);
+        }
+      } catch {}
+    };
+
+    loadSettingsFromStorage();
+    window.addEventListener('focus', loadSettingsFromStorage);
+    window.addEventListener('storage', loadSettingsFromStorage);
+    return () => {
+      window.removeEventListener('focus', loadSettingsFromStorage);
+      window.removeEventListener('storage', loadSettingsFromStorage);
+      if (fadeIntervalRef.current) clearInterval(fadeIntervalRef.current);
+    };
+  }, []);
     const [isAddingSong, setIsAddingSong] = useState(false)
     const [isLyricsExpanded, setIsLyricsExpanded] = useState(false)
     const [likedSongs, setLikedSongs] = useState<string[]>([])
@@ -466,15 +508,19 @@ export default function Component() {
     return `${minutes}:${seconds.toString().padStart(2, '0')}`;
   };
 
-  const handleAdminLogin = () => {
-    const password = prompt("Enter Security Key to unlock Admin Panel:");
-    if (password === "rhythmxadmin") {
-      setIsAdmin(true);
-      alert("Admin Access Granted.");
-    } else if (password !== null) {
-      alert("Invalid Security Key.");
-    }
-  };
+  const toggleFollowArtist = useCallback((artistName: string) => {
+    const normalized = artistName.trim();
+    if (!normalized) return;
+    setFollowedArtists((prev) => {
+      const exists = prev.includes(normalized);
+      const next = exists ? prev.filter((a) => a !== normalized) : [...prev, normalized];
+      try {
+        localStorage.setItem('rhythmx_followed_artists', JSON.stringify(next));
+      } catch {}
+      toast.success(exists ? `Unfollowed ${normalized}` : `Following ${normalized}`);
+      return next;
+    });
+  }, []);
 
   const [partyId, setPartyId] = useState<string | null>(null)
   const [isHost, setIsHost] = useState(false)
@@ -712,13 +758,13 @@ export default function Component() {
     if (partyId) {
       const url = new URL(window.location.href);
       url.searchParams.set('party', partyId);
-      navigator.clipboard.writeText(url.toString());
-      alert("Party link copied to clipboard! Share it with your friends.");
+      navigator.clipboard?.writeText(url.toString()).catch(() => {});
+      toast.success("Party link copied to clipboard! Share it with friends.");
       return;
     }
     
     if (!currentSongObj) {
-      alert("Please select and play a song from your library first to start a party!");
+      toast.info("Select and play a song first to start a Party Sync room.");
       return;
     }
     
@@ -732,6 +778,7 @@ export default function Component() {
           isPlaying: audioRef.current ? !audioRef.current.paused : false
         })
       });
+      if (!res.ok) throw new Error('Party request failed');
       const data = await res.json();
       setPartyId(data.id);
       setIsHost(true);
@@ -740,10 +787,10 @@ export default function Component() {
       url.searchParams.set('party', data.id);
       window.history.pushState({}, '', url.toString());
       
-      navigator.clipboard.writeText(url.toString());
-      alert("Party started! The link has been copied to your clipboard. Share it to sync playback!");
-    } catch (e) {
-      alert("Failed to start party. Please make sure the database is accessible.");
+      navigator.clipboard?.writeText(url.toString()).catch(() => {});
+      toast.success("Party started and invite link copied!");
+    } catch {
+      toast.error("Failed to start party. Please check your connection and try again.");
     }
   }
 
@@ -812,6 +859,7 @@ export default function Component() {
         if (bestSynced) {
           const parsed = parseLRC(bestSynced.syncedLyrics)
           setLyrics(parsed)
+          if (autoShowLyricsRef.current && parsed.length > 0) setIsLyricsExpanded(true)
           console.log("Successfully loaded synced lyrics from LRCLIB!")
         } else if (bestPlain) {
           console.log("No synced lyrics found. Falling back to plain lyrics...")
@@ -829,6 +877,7 @@ export default function Component() {
             text
           }))
           setLyrics(parsed)
+          if (autoShowLyricsRef.current && parsed.length > 0) setIsLyricsExpanded(true)
         } else {
           console.log("No lyrics found for this track.")
         }
@@ -1100,7 +1149,10 @@ export default function Component() {
             el.style.height = `${height * 100}%`
             el.style.opacity = height > 0 ? "1" : "0"
             el.style.backgroundColor = colors.bg
-            el.style.boxShadow = isPlayingRef.current ? `0 0 ${Math.floor(height * 6)}px ${colors.glow}` : 'none'
+            el.style.boxShadow =
+              isPlayingRef.current && hardwareAccelRef.current
+                ? `0 0 ${Math.floor(height * 6)}px ${colors.glow}`
+                : 'none'
         }
     }
   }
@@ -1111,7 +1163,8 @@ export default function Component() {
     let lastTime = 0;
 
     const loop = (time: number) => {
-      if (time - lastTime >= 25) { // Throttle to ~40fps
+      const minFrameMs = hardwareAccelRef.current ? 25 : 55;
+      if (time - lastTime >= minFrameMs) {
         updateAudioData();
         lastTime = time;
       }
@@ -1159,7 +1212,7 @@ export default function Component() {
     if (!file) return
 
     if (!file.type.startsWith("audio/")) {
-      alert("Please select an audio file")
+      toast.error("Please select a valid audio file.")
       return
     }
 
@@ -1222,12 +1275,41 @@ export default function Component() {
           await audioContextRef.current.resume()
         }
 
-        // Start playing
+        // Start playing with optional smooth fade-in from settings
+        if (fadeIntervalRef.current) {
+          clearInterval(fadeIntervalRef.current)
+          fadeIntervalRef.current = null
+        }
+
+        const fadeSec = crossfadeSecRef.current
+        if (fadeSec > 0 && audioRef.current) {
+          audioRef.current.volume = 0.08
+        } else if (audioRef.current) {
+          audioRef.current.volume = 1
+        }
+
         const playPromise = audioRef.current.play()
         if (playPromise !== undefined) {
           playPromise.then(() => {
             setIsPlaying(true)
-            console.log("Auto-playing:", song.title)
+            if (fadeSec > 0 && audioRef.current) {
+              const durationMs = Math.min(fadeSec, 5) * 1000
+              const stepMs = 50
+              const steps = Math.max(1, Math.round(durationMs / stepMs))
+              let step = 0
+              fadeIntervalRef.current = setInterval(() => {
+                step += 1
+                if (!audioRef.current || step >= steps) {
+                  if (audioRef.current) audioRef.current.volume = 1
+                  if (fadeIntervalRef.current) {
+                    clearInterval(fadeIntervalRef.current)
+                    fadeIntervalRef.current = null
+                  }
+                  return
+                }
+                audioRef.current.volume = Math.min(1, 0.08 + (0.92 * step) / steps)
+              }, stepMs)
+            }
           }).catch(error => {
             if (error.name !== 'AbortError') {
               console.error("Error auto-playing song:", error)
@@ -1476,20 +1558,20 @@ export default function Component() {
             console.log("Audio playback aborted.")
             break
           case e.target.error.MEDIA_ERR_NETWORK:
-            alert("Audio playback error: A network error caused the audio download to fail.")
+            toast.error("Network error caused the audio stream to fail.")
             break
           case e.target.error.MEDIA_ERR_DECODE:
-            alert("Audio playback error: The audio file is corrupted or not supported.")
+            toast.error("The audio file appears corrupted or unsupported.")
             break
           case e.target.error.MEDIA_ERR_SRC_NOT_SUPPORTED:
-            alert("Audio playback error: The audio format is not supported or the URL is invalid.")
+            toast.error("Audio format not supported or stream URL is unavailable.")
             break
           default:
-            alert("Audio playback error: An unknown error occurred.")
+            toast.error("An unexpected audio playback error occurred.")
             break
         }
       } else {
-        alert("Audio playback error: An unknown error occurred.")
+        toast.error("An unexpected audio playback error occurred.")
       }
     }
 
@@ -2406,16 +2488,32 @@ export default function Component() {
                <div className="p-6">
                  <div className="flex justify-between items-center mb-4">
                     <div>
-                      <p className="text-white/60 text-sm font-medium mb-1">#1 in Top Artists</p>
+                      <p className="text-rose-300/80 text-xs font-semibold uppercase tracking-wider mb-1">RhythmX Library Artist</p>
                       <h3 className="text-white font-bold text-2xl flex items-center gap-2">
                          {currentSongObj?.artist || 'Unknown Artist'}
                          <span className="bg-blue-500 text-white w-4 h-4 flex items-center justify-center rounded-full text-[10px]">✓</span>
                       </h3>
-                      <p className="text-white/60 text-sm">6.1Cr monthly listeners</p>
+                      <p className="text-white/60 text-sm">
+                        {(() => {
+                          const artistName = currentSongObj?.artist || 'Unknown Artist';
+                          const count = songs.filter((s) => (s.artist || 'Unknown Artist') === artistName).length;
+                          return `${count} ${count === 1 ? 'track' : 'tracks'} in library`;
+                        })()}
+                      </p>
                     </div>
-                    <button className="border border-white/40 text-white rounded-full px-4 py-1.5 text-sm font-bold hover:scale-105 hover:border-white transition-all">
-                      Follow
-                    </button>
+                    {currentSongObj?.artist && (
+                      <button
+                        type="button"
+                        onClick={() => toggleFollowArtist(currentSongObj.artist)}
+                        className={`rounded-full px-4 py-1.5 text-sm font-bold transition-all border ${
+                          followedArtists.includes(currentSongObj.artist.trim())
+                            ? 'bg-red-600/20 border-red-400/60 text-rose-200 hover:bg-red-600/30'
+                            : 'border-white/40 text-white hover:scale-105 hover:border-white'
+                        }`}
+                      >
+                        {followedArtists.includes(currentSongObj.artist.trim()) ? 'Following' : 'Follow'}
+                      </button>
+                    )}
                  </div>
                  <p className="text-white/80 text-sm line-clamp-3">
                    Celebrating and sharing love for music with all of you. RhythmX exclusive insights.
@@ -2566,13 +2664,17 @@ export default function Component() {
 
                         setIsBuffering(false);
                         setUploadProgress(0);
+                        setUploadError(null);
                         setIsAddingSong(false);
                         setSelectedFile(null);
                         setNewSongMeta({ title: "", artist: "", url: "", imageUrl: "", language: "English" });
-                      } catch (err) {
+                        toast.success("Track added to your RhythmX library!");
+                      } catch (err: any) {
                         setIsBuffering(false);
                         setUploadProgress(0);
-                        setError("Failed to upload song. Check console.");
+                        const message = err?.message || "Failed to upload song. Please try again.";
+                        setUploadError(message);
+                        toast.error(message);
                         console.error(err);
                       }
                     }
@@ -2647,12 +2749,19 @@ export default function Component() {
                       <option value="Korean">Korean</option>
                       <option value="Instrumental">Instrumental</option>
                     </select>
+
+                    {uploadError && (
+                      <p className="text-xs text-red-300 bg-red-500/15 border border-red-500/30 rounded-lg px-3 py-2">
+                        {uploadError}
+                      </p>
+                    )}
                     
                     <div className="flex gap-4">
                       <button 
                         type="button" 
                         onClick={() => {
                           setIsAddingSong(false)
+                          setUploadError(null)
                           setSelectedFile(null)
                           setNewSongMeta({ title: "", artist: "", url: "", imageUrl: "", language: "English" })
                         }}
@@ -2885,20 +2994,42 @@ export default function Component() {
                 <div className="p-6 rounded-2xl bg-emerald-500/10 border border-emerald-500/25 text-center space-y-2">
                   <Check className="w-8 h-8 text-emerald-400 mx-auto" />
                   <p className="font-semibold text-sm text-white">Thanks for reaching out!</p>
-                  <p className="text-xs text-white/60">Your mail client will open or your message has been noted.</p>
+                  <p className="text-xs text-white/60">Your message has been saved and our team will review it soon.</p>
                 </div>
               ) : (
                 <form
-                  onSubmit={(e) => {
+                  onSubmit={async (e) => {
                     e.preventDefault();
-                    const subject = encodeURIComponent(`RhythmX Message from ${contactForm.name}`);
-                    const body = encodeURIComponent(`${contactForm.message}\n\nFrom: ${contactForm.name} (${contactForm.email})`);
-                    window.open(`mailto:basudevmuna111@gmail.com?subject=${subject}&body=${body}`, '_blank');
-                    setContactSubmitted(true);
-                    setContactForm({ name: "", email: "", message: "" });
+                    setContactError(null);
+                    setContactSubmitting(true);
+                    try {
+                      const res = await fetch(`${API_BASE}/api/contact`, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify(contactForm),
+                      });
+                      const data = await res.json().catch(() => ({}));
+                      if (!res.ok) {
+                        throw new Error(data.error || 'Failed to send message.');
+                      }
+                      setContactSubmitted(true);
+                      setContactForm({ name: "", email: "", message: "" });
+                      toast.success("Message sent! Thanks for reaching out.");
+                    } catch (err: any) {
+                      const msg = err?.message || "Failed to send message.";
+                      setContactError(msg);
+                      toast.error(msg);
+                    } finally {
+                      setContactSubmitting(false);
+                    }
                   }}
                   className="space-y-3"
                 >
+                  {contactError && (
+                    <p className="text-xs text-red-300 bg-red-500/15 border border-red-500/30 rounded-xl px-3 py-2">
+                      {contactError}
+                    </p>
+                  )}
                   <input
                     type="text"
                     required
@@ -2925,10 +3056,11 @@ export default function Component() {
                   />
                   <button
                     type="submit"
-                    className="w-full py-3 rounded-full bg-gradient-to-r from-red-600 to-rose-500 hover:brightness-110 text-white font-bold text-sm flex items-center justify-center gap-2 shadow-[0_8px_24px_rgba(220,38,38,0.35)] transition-all"
+                    disabled={contactSubmitting}
+                    className="w-full py-3 rounded-full bg-gradient-to-r from-red-600 to-rose-500 hover:brightness-110 text-white font-bold text-sm flex items-center justify-center gap-2 shadow-[0_8px_24px_rgba(220,38,38,0.35)] transition-all disabled:opacity-50"
                   >
                     <Send className="w-4 h-4" />
-                    Send Message
+                    {contactSubmitting ? 'Sending...' : 'Send Message'}
                   </button>
                 </form>
               )}
