@@ -2,6 +2,7 @@
 
 import { useState, useCallback, useRef, useEffect } from "react";
 import { motion } from "framer-motion";
+import GlassSurface from "@/components/ui/glass-surface";
 
 const ease = [0.22, 1, 0.36, 1] as const;
 
@@ -82,8 +83,8 @@ function MenuTileButton({
       whileTap={{ scale: 0.96 }}
       className={`h-[36px] sm:h-[38px] px-2.5 sm:px-3 rounded-full flex items-center justify-center uppercase text-[11px] sm:text-[12px] font-bold tracking-[0.04em] transition-colors cursor-pointer select-none whitespace-nowrap ${
         active
-          ? "bg-gradient-to-r from-[#ef4444] to-[#e11d48] text-white shadow-[0_0_18px_rgba(239,68,68,0.5),inset_0_1px_0_rgba(255,255,255,0.28)]"
-          : "bg-white/[0.06] hover:bg-white/[0.14] text-white/80 hover:text-white border border-white/[0.08]"
+          ? "bg-gradient-to-r from-[#ef4444]/90 to-[#e11d48]/90 text-white shadow-[0_0_18px_rgba(239,68,68,0.5),inset_0_1px_0_rgba(255,255,255,0.3)]"
+          : "bg-white/[0.06] hover:bg-white/[0.15] text-white/85 hover:text-white border border-white/[0.1]"
       }`}
     >
       <div className="flex justify-center items-center overflow-hidden" style={{ height: "1.2em" }}>
@@ -188,7 +189,7 @@ export default function FloatingMenu({
       transition={{ duration: 0.4, ease }}
     >
       <motion.div
-        className="relative overflow-hidden flex flex-col backdrop-blur-2xl"
+        className="relative"
         onClick={() => {
           if (!isOpen) setIsOpen(true);
         }}
@@ -196,8 +197,6 @@ export default function FloatingMenu({
           fontFamily: "'Aeonik TRIAL', 'Inter', sans-serif",
           letterSpacing: "-0.02em",
           cursor: isOpen ? "default" : "pointer",
-          boxShadow:
-            "inset 0 1px 0 rgba(255,255,255,0.22), 0 12px 36px rgba(0,0,0,0.55)",
         }}
         animate={{
           width: isOpen ? openWidth : 146,
@@ -213,114 +212,113 @@ export default function FloatingMenu({
           scale: { duration: 0.25, ease },
         }}
       >
-        {/* Frosted crimson-glass base layer (visible during curved circle sweep) */}
-        <motion.div
-          className="absolute inset-0 pointer-events-none"
-          animate={{
-            backgroundColor: isOpen
-              ? "rgba(180, 20, 48, 0.28)"
-              : "rgba(225, 29, 72, 0.24)",
-            borderColor: isOpen
-              ? "rgba(255, 255, 255, 0.22)"
-              : "rgba(255, 255, 255, 0.24)",
-          }}
-          transition={{ duration: isOpen ? 0.1 : 0.3, ease }}
-          style={{
-            borderWidth: 1,
-            borderStyle: "solid",
-            borderRadius: "inherit",
-          }}
-        />
-
-        {/* Deep obsidian circle expanding from top down across the pill */}
-        <motion.div
-          className="absolute left-1/2 pointer-events-none"
-          style={{
-            width: "200%",
-            height: "200%",
-            borderRadius: "50%",
-            x: "-50%",
-            backgroundColor: "#140206",
-          }}
-          animate={{ top: isOpen ? "-20%" : "-200%" }}
-          transition={{
-            duration: 0.8,
-            ease,
-            delay: isOpen ? 0.1 : 0,
-          }}
-        />
-
-        {/* Top bar: Title + hamburger-to-X toggle (stays anchored continuously) */}
-        <motion.button
-          type="button"
-          className="relative z-10 flex items-center justify-between w-full shrink-0 cursor-pointer bg-transparent border-0 outline-none"
-          onClick={(e) => {
-            e.stopPropagation();
-            setIsOpen((prev) => !prev);
-          }}
-          aria-expanded={isOpen}
-          aria-label="Toggle navigation menu"
-          animate={{
-            paddingLeft: isOpen ? 22 : 18,
-            paddingRight: isOpen ? 22 : 18,
-            height: 44,
-          }}
-          transition={{ duration: 0.8, ease }}
+        <GlassSurface
+          width="100%"
+          height="100%"
+          borderRadius={isOpen ? 26 : 22}
+          distortionScale={-180}
+          displace={0.5}
+          backgroundOpacity={isOpen ? 0.16 : 0.1}
+          saturation={1.25}
+          brightness={50}
+          opacity={0.93}
+          blur={11}
+          style={{ colorScheme: "dark" }}
+          className="w-full h-full [&>div:last-child]:!p-0"
         >
-          <motion.span
-            className="text-[13px] sm:text-[15px] font-bold tracking-wide leading-none truncate pr-2"
-            animate={{ color: isOpen ? "#ffffff" : "rgba(255, 255, 255, 0.96)" }}
-            transition={{ duration: 0.3, ease }}
-          >
-            {title}
-          </motion.span>
+          <div className="relative flex flex-col w-full h-full overflow-hidden rounded-[inherit]">
+            {/* Translucent dark crimson circle sweep preserving real liquid refraction underneath */}
+            <motion.div
+              className="absolute left-1/2 pointer-events-none"
+              style={{
+                width: "200%",
+                height: "200%",
+                borderRadius: "50%",
+                x: "-50%",
+                background:
+                  "radial-gradient(circle at 50% 35%, rgba(28, 3, 9, 0.55) 0%, rgba(16, 2, 6, 0.42) 100%)",
+              }}
+              animate={{ top: isOpen ? "-20%" : "-200%" }}
+              transition={{
+                duration: 0.8,
+                ease,
+                delay: isOpen ? 0.1 : 0,
+              }}
+            />
 
-          <div className="relative w-[22px] h-[22px] flex items-center justify-center shrink-0">
-            <motion.span
-              className="absolute block w-[17px] h-[2px] rounded-full"
-              animate={{
-                rotate: isOpen ? 45 : 0,
-                y: isOpen ? 0 : -3,
-                backgroundColor: "#ffffff",
+            {/* Top bar: Title + hamburger-to-X toggle */}
+            <motion.button
+              type="button"
+              className="relative z-10 flex items-center justify-between w-full shrink-0 cursor-pointer bg-transparent border-0 outline-none"
+              onClick={(e) => {
+                e.stopPropagation();
+                setIsOpen((prev) => !prev);
               }}
-              transition={{ duration: 0.4, ease }}
-            />
-            <motion.span
-              className="absolute block w-[17px] h-[2px] rounded-full"
+              aria-expanded={isOpen}
+              aria-label="Toggle navigation menu"
               animate={{
-                rotate: isOpen ? -45 : 0,
-                y: isOpen ? 0 : 3,
-                backgroundColor: "#ffffff",
+                paddingLeft: isOpen ? 22 : 18,
+                paddingRight: isOpen ? 22 : 18,
+                height: 44,
               }}
-              transition={{ duration: 0.4, ease }}
-            />
+              transition={{ duration: 0.8, ease }}
+            >
+              <motion.span
+                className="text-[13px] sm:text-[15px] font-bold tracking-wide leading-none truncate pr-2"
+                animate={{ color: isOpen ? "#ffffff" : "rgba(255, 255, 255, 0.96)" }}
+                transition={{ duration: 0.3, ease }}
+              >
+                {title}
+              </motion.span>
+
+              <div className="relative w-[22px] h-[22px] flex items-center justify-center shrink-0">
+                <motion.span
+                  className="absolute block w-[17px] h-[2px] rounded-full"
+                  animate={{
+                    rotate: isOpen ? 45 : 0,
+                    y: isOpen ? 0 : -3,
+                    backgroundColor: "#ffffff",
+                  }}
+                  transition={{ duration: 0.4, ease }}
+                />
+                <motion.span
+                  className="absolute block w-[17px] h-[2px] rounded-full"
+                  animate={{
+                    rotate: isOpen ? -45 : 0,
+                    y: isOpen ? 0 : 3,
+                    backgroundColor: "#ffffff",
+                  }}
+                  transition={{ duration: 0.4, ease }}
+                />
+              </div>
+            </motion.button>
+
+            {/* Horizontal tile buttons */}
+            <div
+              className="relative z-10 grid grid-cols-3 sm:grid-cols-6 gap-1.5 sm:gap-2 w-full px-3 pb-3 pt-0.5 items-center"
+              style={{
+                pointerEvents: isOpen ? "auto" : "none",
+                opacity: isOpen ? 1 : 0,
+                flex: isOpen ? 1 : 0,
+                overflow: "hidden",
+              }}
+            >
+              {menuItems.map((item, idx) => (
+                <MenuTileButton
+                  key={item.label}
+                  label={item.label}
+                  active={item.active}
+                  onClick={() => {
+                    item.onClick?.();
+                    setIsOpen(false);
+                  }}
+                  isOpen={isOpen}
+                  index={idx}
+                />
+              ))}
+            </div>
           </div>
-        </motion.button>
-
-        {/* Horizontal tile buttons */}
-        <div
-          className="relative z-10 grid grid-cols-3 sm:grid-cols-6 gap-1.5 sm:gap-2 w-full px-3 pb-3 pt-0.5 items-center"
-          style={{
-            pointerEvents: isOpen ? "auto" : "none",
-            opacity: isOpen ? 1 : 0,
-            flex: isOpen ? 1 : 0,
-            overflow: "hidden",
-          }}
-        >
-          {menuItems.map((item, idx) => (
-            <MenuTileButton
-              key={item.label}
-              label={item.label}
-              active={item.active}
-              onClick={() => {
-                item.onClick?.();
-                setIsOpen(false);
-              }}
-              isOpen={isOpen}
-              index={idx}
-            />
-          ))}
-        </div>
+        </GlassSurface>
       </motion.div>
     </motion.div>
   );
