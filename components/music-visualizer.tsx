@@ -2,8 +2,8 @@
 
 import { SlideTabs } from "@/components/ui/slide-tabs";
 import React, { useState, useEffect, useRef, useMemo, useCallback } from "react"
-import { motion, AnimatePresence } from "framer-motion"
-import { Upload, Home, Search, Library, PlusCircle, Database, Share2, Users, SkipBack, SkipForward, Shuffle, Repeat, Headphones, Github, Linkedin, Globe, ChevronDown, User, ChevronLeft, ChevronRight, X, Mail, Send, Check, Heart, AlertCircle, RotateCcw } from "lucide-react"
+import { motion, AnimatePresence, LayoutGroup } from "framer-motion"
+import { Upload, Home, Search, Library, PlusCircle, Database, Share2, Users, SkipBack, SkipForward, Shuffle, Repeat, Headphones, Github, Linkedin, Globe, ChevronDown, ChevronUp, User, ChevronLeft, ChevronRight, X, Mail, Send, Check, Heart, AlertCircle, RotateCcw } from "lucide-react"
 import Link from "next/link"
 import { ProfileDropdown } from "@/components/ui/profile-dropdown";
 import PulseHeart from "@/components/ui/pulse-heart";
@@ -350,6 +350,7 @@ export default function Component() {
     const [isLyricsExpanded, setIsLyricsExpanded] = useState(false)
     const [likedSongs, setLikedSongs] = useState<string[]>([])
     const [songLikeCounts, setSongLikeCounts] = useState<Record<string, number>>({})
+    const [recentHistoryKeys, setRecentHistoryKeys] = useState<string[]>([])
 
     const getOrCreateGuestId = useCallback(() => {
       if (typeof window === 'undefined') return '';
@@ -371,6 +372,11 @@ export default function Component() {
       try {
         const saved = localStorage.getItem('rhythmx_liked_songs')
         if (saved) setLikedSongs(JSON.parse(saved))
+        const savedHistory = localStorage.getItem('rhythmx_recent_history')
+        if (savedHistory) {
+          const parsed = JSON.parse(savedHistory)
+          if (Array.isArray(parsed)) setRecentHistoryKeys(parsed)
+        }
       } catch (e) {}
     }, [])
 
@@ -1247,6 +1253,16 @@ export default function Component() {
   const playSong = async (song: any) => {
     setCurrentSongObj(song);
     setAlbumArtUrl(song.imageUrl || null);
+    const playedKey = song?.id || song?._id || song?.title;
+    if (playedKey) {
+      setRecentHistoryKeys((prev) => {
+        const next = [playedKey, ...prev.filter((k) => k !== playedKey)].slice(0, 30);
+        try {
+          localStorage.setItem('rhythmx_recent_history', JSON.stringify(next));
+        } catch {}
+        return next;
+      });
+    }
     if (audioRef.current) {
       let songUrl = song.url
       if (!songUrl) {
@@ -1343,7 +1359,28 @@ export default function Component() {
     setIsPlayerExpanded(true);
   }, []);
 
-  const recentlyPlayedSongs = useMemo(() => [...songs].reverse(), [songs]);
+  const recentlyPlayedSongs = useMemo(() => {
+    if (recentHistoryKeys.length === 0) return [...songs].reverse();
+    const byKey = new Map<string, any>();
+    songs.forEach((s) => {
+      const k = s.id || s._id || s.title;
+      if (k) byKey.set(k, s);
+    });
+    const ordered: any[] = [];
+    const seen = new Set<string>();
+    recentHistoryKeys.forEach((k) => {
+      const matched = byKey.get(k);
+      if (matched && !seen.has(k)) {
+        ordered.push(matched);
+        seen.add(k);
+      }
+    });
+    songs.forEach((s) => {
+      const k = s.id || s._id || s.title;
+      if (!seen.has(k)) ordered.push(s);
+    });
+    return ordered;
+  }, [songs, recentHistoryKeys]);
   const prioritizeSongs = useCallback((list: any[], keywords: string[], fallbackSort?: (a: any, b: any) => number) => {
     const matched = list.filter(s => keywords.some(k => `${s.title || ''} ${s.artist || ''} ${s.mood || ''}`.toLowerCase().includes(k)));
     const rest = list.filter(s => !matched.includes(s));
@@ -2125,68 +2162,8 @@ export default function Component() {
     </main>
       </div>
 
-{/* MINI PLAYER (Floating at Bottom) */}
-      <AnimatePresence>
-        {!isPlayerExpanded && hasAudio && currentSongObj && (
-          <motion.div 
-            initial={{ y: 50, opacity: 0 }}
-            animate={{ y: 0, opacity: 1 }}
-            exit={{ y: 50, opacity: 0 }}
-            className="fixed bottom-[88px] sm:bottom-[96px] left-2 right-2 sm:left-1/2 sm:-translate-x-1/2 sm:w-[500px] bg-white/[0.08] backdrop-blur-2xl border border-white/10 shadow-[0_8px_32px_0_rgba(0,0,0,0.4)] rounded-[24px] p-2 flex items-center gap-3 cursor-pointer hover:bg-white/[0.12] transition-colors z-[60]"
-            onClick={() => setIsPlayerExpanded(true)}
-          >
-            {/* Progress Bar (Spotify Style) */}
-            <div className="absolute bottom-0 left-2 right-2 h-[2px] bg-white/20 rounded-full overflow-hidden">
-                <div 
-                    className="h-full bg-white transition-all duration-300"
-                    style={{ width: `${(currentTime / (duration || 1)) * 100}%` }}
-                />
-            </div>
-
-            {/* Mini Art */}
-            <div className="w-10 h-10 shrink-0 rounded-full overflow-hidden shadow-md relative bg-white/5 border border-white/10">
-              <GridAlbumArt song={currentSongObj} />
-            </div>
-            
-            {/* Mini Info */}
-            <div className="flex-1 min-w-0 flex flex-col justify-center">
-              <div className="text-[13px] font-bold text-white truncate">{currentSongObj.title}</div>
-              <div className="text-[11px] text-white/70 truncate">{getSongSubtitle(currentSongObj)}</div>
-            </div>
-
-            {/* Mini Controls */}
-            <div className="flex items-center gap-2 pr-1 shrink-0 text-white" onClick={(e) => e.stopPropagation()}>
-              <PulseHeart
-                key={`mini-like-${currentSongObj.id || currentSongObj.title}`}
-                liked={likedSongs.includes(currentSongObj.id || currentSongObj.title)}
-                count={songLikeCounts[currentSongObj.id || currentSongObj.title] ?? currentSongObj.likesCount ?? 0}
-                onChange={(nextLiked, nextCount) => handleSongLike(currentSongObj, nextLiked, nextCount)}
-                showCount
-                size={18}
-                corner={24}
-                likedColor="#ff4d6d"
-                idleColor="rgba(255, 255, 255, 0.72)"
-                pillColor="rgba(255, 255, 255, 0.1)"
-                textColor="#ffffff"
-                className="shrink-0 backdrop-blur-md"
-              />
-              <button 
-                onClick={togglePlayback}
-                className="w-8 h-8 flex items-center justify-center hover:scale-105 transition-transform"
-              >
-                {isPlaying ? (
-                  <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor"><path d="M6 4h4v16H6V4zm8 0h4v16h-4V4z"/></svg>
-                ) : (
-                  <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>
-                )}
-              </button>
-            </div>
-          </motion.div>
-        )}
-      </AnimatePresence>
-
       {/* BOTTOM NAVIGATION BAR */}
-      <div className={`fixed bottom-4 sm:bottom-6 left-4 right-4 sm:left-0 sm:right-0 z-[50] flex justify-center transition-transform duration-300 ${isPlayerExpanded ? 'translate-y-[150%]' : 'translate-y-0'}`}>
+      <div className={`fixed bottom-4 sm:bottom-6 left-4 right-4 sm:left-0 sm:right-0 z-[45] flex justify-center transition-all duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] ${isPlayerExpanded ? 'translate-y-[160%] opacity-0 pointer-events-none' : 'translate-y-0 opacity-100'}`}>
          <SlideTabs 
            activeId={activeTab}
            onChange={(id) => {
@@ -2204,107 +2181,212 @@ export default function Component() {
            ]}
          />
       </div>
-      
-      {/* EXPANDED PLAYER (Visualizer) */}
-      <div 
-        className={`fixed inset-0 z-50 overflow-y-auto overflow-x-hidden hide-scrollbar transition-transform duration-500 ease-[cubic-bezier(0.32,0.72,0,1)] ${isPlayerExpanded ? 'translate-y-0' : 'translate-y-full'}`}
-        style={{
-          background: `radial-gradient(circle at 50% 30%, #9c091e 0%, #3d020d 60%, #0d0002 100%)`
-        }}
-      >
-        <div className="flex flex-col min-h-screen w-full relative">
-        {/* Collapse Button */}
-        <div className="absolute top-0 left-0 right-0 z-[60] flex items-center justify-between px-4 py-6 bg-gradient-to-b from-black/80 to-transparent">
-          <button 
-            onClick={() => setIsPlayerExpanded(false)}
-            className="p-2.5 rounded-full bg-black/20 hover:bg-black/40 text-white backdrop-blur-md transition-all border border-white/5 hover:scale-105"
-          >
-            <ChevronDown className="w-6 h-6" />
-          </button>
-          
-          {isAdmin && (
-             <button onClick={() => setIsAddingSong(true)} className="w-10 h-10 rounded-full bg-white/5 hover:bg-white/10 flex items-center justify-center text-white backdrop-blur-md transition-all border border-white/10 shadow-[0_0_15px_rgba(255,255,255,0.05)]">
-               <Upload className="w-5 h-5" />
-             </button>
-          )}
-        </div>
 
-        {/* Visualizer Canvas & Bars */}
-        <div className="flex-1 relative flex flex-col items-center justify-center w-full min-h-[45vh] overflow-hidden max-w-full">
-          <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_center,_var(--tw-gradient-stops))] from-red-900/10 via-[#0C0414]/50 to-[#0C0414] pointer-events-none" />
-          
-          {!hasAudio && (
-            <div className="absolute inset-0 flex items-center justify-center flex-col pointer-events-none z-10 px-4">
-              <TextType 
-                text={["RHYTHMX", "SONIC REALITY"]} 
-                typingSpeed={80} 
-                 
-                className="text-2xl sm:text-4xl md:text-5xl font-black text-transparent bg-clip-text bg-gradient-to-r from-red-500 via-pink-500 to-red-500 drop-shadow-[0_0_10px_rgba(168,85,247,0.5)] uppercase tracking-[0.2em] text-center"
-              />
-            </div>
-          )}
-
-          <div className="absolute inset-x-0 top-1/2 -translate-y-1/2 h-[40vh] max-h-[400px] flex items-end justify-center gap-[1px] sm:gap-[2px] md:gap-1 px-2 sm:px-4 z-10 w-full overflow-hidden">
-            {Array.from({ length: activeBars }).map((_, index) => {
-              return (
+      {/* SMOOTH MORPHING MINI TILE <-> FULL-SCREEN PLAYER */}
+      <LayoutGroup id="rhythmx-player-morph">
+        <AnimatePresence initial={false}>
+          {!isPlayerExpanded && hasAudio && currentSongObj ? (
+            <motion.div
+              key="mini-player"
+              layoutId="rhythmx-player-shell"
+              initial={{ y: 36, opacity: 0, scale: 0.94, borderRadius: 24 }}
+              animate={{ y: 0, opacity: 1, scale: 1, borderRadius: 24 }}
+              exit={{ opacity: 0, borderRadius: 24, transition: { duration: 0.16, ease: [0.22, 1, 0.36, 1] } }}
+              transition={{
+                layout: { type: "spring", stiffness: 320, damping: 32, mass: 0.85 },
+                opacity: { duration: 0.22 },
+                y: { type: "spring", stiffness: 340, damping: 30 },
+              }}
+              whileHover={{ scale: 1.01 }}
+              whileTap={{ scale: 0.985 }}
+              className="fixed bottom-[88px] sm:bottom-[96px] inset-x-0 mx-auto w-[min(calc(100vw-1.5rem),540px)] bg-[#1a0207]/85 hover:bg-[#24030b]/95 backdrop-blur-2xl border border-white/15 shadow-[0_14px_40px_rgba(0,0,0,0.55)] rounded-[24px] p-2.5 flex items-center gap-3 cursor-pointer z-[60]"
+              onClick={() => setIsPlayerExpanded(true)}
+            >
+              {/* Progress Bar */}
+              <div className="absolute bottom-0 left-4 right-4 h-[2px] bg-white/15 rounded-full overflow-hidden">
                 <div
-                  key={index}
-                  id={`visualizer-bar-${index}`}
-                  className="rounded-t-sm flex-1 max-w-[4px] sm:max-w-[5px] md:max-w-[6px] lg:max-w-[8px] transition-all duration-[50ms]"
-                  style={{
-                    height: '1%',
-                    opacity: 0,
-                    backgroundColor: 'rgba(255,255,255,0.2)',
-                    boxShadow: 'none'
-                  }}
+                  className="h-full bg-gradient-to-r from-red-500 to-rose-400 transition-all duration-300"
+                  style={{ width: `${(currentTime / (duration || 1)) * 100}%` }}
                 />
-              );
-            })}
-          </div>
-        </div>
+              </div>
 
-        {/* Current Song Info & Controls */}
-        <div className="w-full bg-white/[0.03] backdrop-blur-3xl border-t border-white/10 pt-6 pb-12 px-6 sm:px-12 relative z-20 shrink-0 shadow-[0_-10px_40px_rgba(0,0,0,0.3)]">
-          <div className="max-w-5xl mx-auto flex flex-col gap-6">
-            
-            <div className="flex flex-col md:flex-row md:items-end justify-between gap-6">
-              <div className="flex items-center gap-6">
-                <motion.div 
-                    className="w-16 h-16 sm:w-24 sm:h-24 md:w-32 md:h-32 rounded-xl overflow-hidden shadow-[0_0_30px_rgba(0,0,0,0.5)] border border-white/10 shrink-0 bg-white/5 flex items-center justify-center relative"
-                    initial={{ opacity: 0, y: 10 }}
-                    animate={{ opacity: 1, y: 0 }}
+              {/* Mini Art (Shared layoutId with Full Screen) */}
+              <motion.div
+                layoutId="rhythmx-player-art"
+                transition={{ type: "spring", stiffness: 320, damping: 30 }}
+                className="w-11 h-11 shrink-0 rounded-full overflow-hidden shadow-md relative bg-white/5 border border-white/15"
+              >
+                <GridAlbumArt song={currentSongObj} />
+              </motion.div>
+
+              {/* Mini Info */}
+              <motion.div layout="position" className="flex-1 min-w-0 flex flex-col justify-center">
+                <div className="text-[13px] font-bold text-white truncate">{currentSongObj.title}</div>
+                <div className="text-[11px] text-white/65 truncate">{getSongSubtitle(currentSongObj)}</div>
+              </motion.div>
+
+              {/* Mini Controls */}
+              <motion.div layout="position" className="flex items-center gap-1.5 pr-0.5 shrink-0 text-white" onClick={(e) => e.stopPropagation()}>
+                <PulseHeart
+                  key={`mini-like-${currentSongObj.id || currentSongObj.title}`}
+                  liked={likedSongs.includes(currentSongObj.id || currentSongObj.title)}
+                  count={songLikeCounts[currentSongObj.id || currentSongObj.title] ?? currentSongObj.likesCount ?? 0}
+                  onChange={(nextLiked, nextCount) => handleSongLike(currentSongObj, nextLiked, nextCount)}
+                  showCount
+                  size={18}
+                  corner={24}
+                  likedColor="#ff4d6d"
+                  idleColor="rgba(255, 255, 255, 0.72)"
+                  pillColor="rgba(255, 255, 255, 0.1)"
+                  textColor="#ffffff"
+                  className="shrink-0 backdrop-blur-md"
+                />
+                <button
+                  type="button"
+                  onClick={togglePlayback}
+                  aria-label={isPlaying ? "Pause" : "Play"}
+                  className="w-9 h-9 rounded-full bg-white/[0.1] hover:bg-white/[0.2] flex items-center justify-center hover:scale-105 transition-all"
                 >
-                    {albumArtUrl ? (
-                        <img src={albumArtUrl} alt="Album Art" className="w-full h-full object-cover" />
-                    ) : (
-                        <Headphones className="w-8 h-8 sm:w-12 sm:h-12 text-white/40" />
-                    )}
-                    {is8DMode && (
-                      <div className="absolute top-2 right-2 bg-red-600/80 backdrop-blur text-[10px] px-2 py-0.5 rounded text-white font-bold tracking-widest shadow-[0_0_10px_rgba(168,85,247,0.5)]">
-                        8D
-                      </div>
-                    )}
-                </motion.div>
+                  {isPlaying ? (
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M6 4h4v16H6V4zm8 0h4v16h-4V4z"/></svg>
+                  ) : (
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" className="ml-0.5"><path d="M8 5v14l11-7z"/></svg>
+                  )}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setIsPlayerExpanded(true)}
+                  aria-label="Maximize player"
+                  title="Expand player"
+                  className="w-8 h-8 rounded-full hover:bg-white/[0.12] flex items-center justify-center text-white/70 hover:text-white transition-colors"
+                >
+                  <ChevronUp className="w-4 h-4" />
+                </button>
+              </motion.div>
+            </motion.div>
+          ) : isPlayerExpanded ? (
+            <motion.div
+              key="expanded-player"
+              layoutId="rhythmx-player-shell"
+              initial={{ opacity: 0.82, scale: 0.96, borderRadius: 24 }}
+              animate={{ opacity: 1, scale: 1, borderRadius: 0 }}
+              exit={{ opacity: 0, borderRadius: 24, transition: { duration: 0.18, ease: [0.22, 1, 0.36, 1] } }}
+              transition={{
+                layout: { type: "spring", stiffness: 290, damping: 31, mass: 0.9 },
+                opacity: { duration: 0.24 },
+                scale: { type: "spring", stiffness: 300, damping: 30 },
+              }}
+              className="fixed inset-0 z-50 overflow-y-auto overflow-x-hidden hide-scrollbar"
+              style={{
+                background: `radial-gradient(circle at 50% 30%, #9c091e 0%, #3d020d 60%, #0d0002 100%)`
+              }}
+            >
+              <div className="flex flex-col min-h-screen w-full relative">
+              {/* Collapse Button */}
+              <div className="absolute top-0 left-0 right-0 z-[60] flex items-center justify-between px-4 py-6 bg-gradient-to-b from-black/80 to-transparent">
+                <button
+                  type="button"
+                  onClick={() => setIsPlayerExpanded(false)}
+                  aria-label="Minimize player"
+                  title="Minimize to tile"
+                  className="p-2.5 rounded-full bg-black/25 hover:bg-black/45 text-white backdrop-blur-md transition-all border border-white/10 hover:scale-105"
+                >
+                  <ChevronDown className="w-6 h-6" />
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setIsPlayerExpanded(false)}
+                  aria-label="Minimize player bar"
+                  className="w-12 h-1.5 rounded-full bg-white/25 hover:bg-white/50 transition-colors cursor-pointer"
+                />
+
+                {isAdmin ? (
+                  <button onClick={() => setIsAddingSong(true)} className="w-10 h-10 rounded-full bg-white/5 hover:bg-white/10 flex items-center justify-center text-white backdrop-blur-md transition-all border border-white/10 shadow-[0_0_15px_rgba(255,255,255,0.05)]">
+                    <Upload className="w-5 h-5" />
+                  </button>
+                ) : (
+                  <div className="w-10" />
+                )}
+              </div>
+
+              {/* Visualizer Canvas & Bars */}
+              <div className="flex-1 relative flex flex-col items-center justify-center w-full min-h-[45vh] overflow-hidden max-w-full">
+                <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_center,_var(--tw-gradient-stops))] from-red-900/15 via-[#1c0208]/45 to-[#0a0002] pointer-events-none" />
                 
-                <div className="flex-1 min-w-0 flex items-center justify-between gap-4">
-                      <div className="min-w-0">
-                      <motion.div 
-                      className="text-2xl sm:text-3xl md:text-4xl font-bold tracking-wider text-white truncate drop-shadow-md mb-2"
-                      initial={{ opacity: 0, x: -20 }}
-                      animate={{ opacity: 1, x: 0 }}
-                    >
-                        {currentTrack}
-                    </motion.div>
-                    {currentSongObj?.artist && (
-                      <motion.div 
-                        className="text-sm sm:text-base md:text-lg text-white/60 font-medium truncate tracking-wide"
-                        initial={{ opacity: 0, x: -20 }}
-                        animate={{ opacity: 1, x: 0 }}
-                        transition={{ delay: 0.1 }}
+                {!hasAudio && (
+                  <div className="absolute inset-0 flex items-center justify-center flex-col pointer-events-none z-10 px-4">
+                    <TextType 
+                      text={["RHYTHMX", "SONIC REALITY"]} 
+                      typingSpeed={80} 
+                      className="text-2xl sm:text-4xl md:text-5xl font-black text-transparent bg-clip-text bg-gradient-to-r from-red-500 via-pink-500 to-red-500 drop-shadow-[0_0_10px_rgba(239,68,68,0.5)] uppercase tracking-[0.2em] text-center"
+                    />
+                  </div>
+                )}
+
+                <div className="absolute inset-x-0 top-1/2 -translate-y-1/2 h-[40vh] max-h-[400px] flex items-end justify-center gap-[1px] sm:gap-[2px] md:gap-1 px-2 sm:px-4 z-10 w-full overflow-hidden">
+                  {Array.from({ length: activeBars }).map((_, index) => {
+                    return (
+                      <div
+                        key={index}
+                        id={`visualizer-bar-${index}`}
+                        className="rounded-t-sm flex-1 max-w-[4px] sm:max-w-[5px] md:max-w-[6px] lg:max-w-[8px] transition-all duration-[50ms]"
+                        style={{
+                          height: '1%',
+                          opacity: 0,
+                          backgroundColor: 'rgba(255,255,255,0.2)',
+                          boxShadow: 'none'
+                        }}
+                      />
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Current Song Info & Controls */}
+              <motion.div
+                initial={{ opacity: 0, y: 16 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ duration: 0.28, delay: 0.06, ease: [0.22, 1, 0.36, 1] }}
+                className="w-full bg-white/[0.03] backdrop-blur-3xl border-t border-white/10 pt-6 pb-12 px-6 sm:px-12 relative z-20 shrink-0 shadow-[0_-10px_40px_rgba(0,0,0,0.3)]"
+              >
+                <div className="max-w-5xl mx-auto flex flex-col gap-6">
+                  
+                  <div className="flex flex-col md:flex-row md:items-end justify-between gap-6">
+                    <div className="flex items-center gap-6">
+                      <motion.div
+                        layoutId="rhythmx-player-art"
+                        transition={{ type: "spring", stiffness: 320, damping: 30 }}
+                        className="w-16 h-16 sm:w-24 sm:h-24 md:w-32 md:h-32 rounded-2xl overflow-hidden shadow-[0_0_30px_rgba(0,0,0,0.5)] border border-white/15 shrink-0 bg-white/5 flex items-center justify-center relative"
                       >
-                        {currentSongObj.artist}
+                          {albumArtUrl ? (
+                              <img src={albumArtUrl} alt="Album Art" className="w-full h-full object-cover" />
+                          ) : (
+                              <Headphones className="w-8 h-8 sm:w-12 sm:h-12 text-white/40" />
+                          )}
+                          {is8DMode && (
+                            <div className="absolute top-2 right-2 bg-red-600/80 backdrop-blur text-[10px] px-2 py-0.5 rounded text-white font-bold tracking-widest shadow-[0_0_10px_rgba(239,68,68,0.5)]">
+                              8D
+                            </div>
+                          )}
                       </motion.div>
-                    )}
+                      
+                      <div className="flex-1 min-w-0 flex items-center justify-between gap-4">
+                            <div className="min-w-0">
+                            <motion.div 
+                            layout="position"
+                            className="text-2xl sm:text-3xl md:text-4xl font-bold tracking-wider text-white truncate drop-shadow-md mb-2"
+                          >
+                              {currentTrack}
+                          </motion.div>
+                          {currentSongObj?.artist && (
+                            <motion.div 
+                              layout="position"
+                              className="text-sm sm:text-base md:text-lg text-white/60 font-medium truncate tracking-wide"
+                            >
+                              {currentSongObj.artist}
+                            </motion.div>
+                          )}
                 
                   </div>
                   
@@ -2394,7 +2476,7 @@ export default function Component() {
             </div>
 
           </div>
-        </div>
+        </motion.div>
         </div>
 
         {/* SCROLLABLE BELOW CARDS SECTION */}
@@ -2544,7 +2626,10 @@ export default function Component() {
 
           </div>
         )}
-      </div>
+            </motion.div>
+          ) : null}
+        </AnimatePresence>
+      </LayoutGroup>
       
       {/* Modals & Audio Element */}
       <AnimatePresence>
