@@ -3,7 +3,7 @@
 import { SlideTabs } from "@/components/ui/slide-tabs";
 import React, { useState, useEffect, useRef, useMemo, useCallback } from "react"
 import { motion, AnimatePresence } from "framer-motion"
-import { Upload, Home, Search, Library, PlusCircle, Database, Share2, Users, SkipBack, SkipForward, Shuffle, Repeat, Headphones, Github, Linkedin, Globe, ChevronDown, User, ChevronLeft, ChevronRight, X, Mail, Send, Check } from "lucide-react"
+import { Upload, Home, Search, Library, PlusCircle, Database, Share2, Users, SkipBack, SkipForward, Shuffle, Repeat, Headphones, Github, Linkedin, Globe, ChevronDown, User, ChevronLeft, ChevronRight, X, Mail, Send, Check, Heart, AlertCircle, RotateCcw } from "lucide-react"
 import Link from "next/link"
 import { ProfileDropdown } from "@/components/ui/profile-dropdown";
 import PulseHeart from "@/components/ui/pulse-heart";
@@ -51,34 +51,85 @@ const getBarColors = (index: number, total: number, height: number, isPlaying: b
 };
 
 
+const artworkCache = new Map<string, string | null>();
+const artworkInFlight = new Map<string, Promise<string | null>>();
+
+const fetchCachedArtwork = (rawTitle: string): Promise<string | null> => {
+  const cleanTitle = rawTitle.replace('~/', '').trim();
+  if (!cleanTitle) return Promise.resolve(null);
+  if (artworkCache.has(cleanTitle)) return Promise.resolve(artworkCache.get(cleanTitle) ?? null);
+  const existing = artworkInFlight.get(cleanTitle);
+  if (existing) return existing;
+
+  const promise = fetch(`https://itunes.apple.com/search?term=${encodeURIComponent(cleanTitle)}&entity=song&limit=1`)
+    .then((res) => (res.ok ? res.json() : null))
+    .then((data) => {
+      const url = data?.results?.[0]?.artworkUrl100
+        ? data.results[0].artworkUrl100.replace('100x100', '300x300')
+        : null;
+      artworkCache.set(cleanTitle, url);
+      return url;
+    })
+    .catch(() => null)
+    .finally(() => {
+      artworkInFlight.delete(cleanTitle);
+    });
+
+  artworkInFlight.set(cleanTitle, promise);
+  return promise;
+};
+
+const formatRowDuration = (seconds?: number) => {
+  if (!seconds || isNaN(seconds) || seconds <= 0) return null;
+  const m = Math.floor(seconds / 60);
+  const s = Math.floor(seconds % 60);
+  return `${m}:${s.toString().padStart(2, '0')}`;
+};
+
+const getSongSubtitle = (song: any) => {
+  let artist = typeof song?.artist === 'string' ? song.artist.trim() : '';
+  if (!artist || artist.toLowerCase() === 'unknown artist') {
+    const parenMatch = typeof song?.title === 'string' ? song.title.match(/\(([^)]+)\)\s*$/) : null;
+    artist = parenMatch ? parenMatch[1].trim() : 'RhythmX';
+  }
+  const parts = [artist];
+  if (song?.language && song.language !== 'Unknown') parts.push(song.language);
+  const dur = formatRowDuration(song?.duration);
+  if (dur) parts.push(dur);
+  return parts.join(' • ');
+};
+
 const GridAlbumArt = ({ song }: { song: any }) => {
-  const [imgUrl, setImgUrl] = React.useState<string | null>(song.imageUrl || null)
+  const cleanTitle = (song?.title || '').replace('~/', '').trim();
+  const [imgUrl, setImgUrl] = React.useState<string | null>(
+    song.imageUrl || artworkCache.get(cleanTitle) || null
+  );
 
   React.useEffect(() => {
-    if (song.imageUrl) return;
+    if (song.imageUrl) {
+      setImgUrl(song.imageUrl);
+      return;
+    }
+    if (artworkCache.has(cleanTitle)) {
+      setImgUrl(artworkCache.get(cleanTitle) ?? null);
+      return;
+    }
 
     let isMounted = true;
-    const fetchArt = async () => {
-      try {
-        const cleanTitle = song.title.replace('~/', '').trim();
-        const res = await fetch(`https://itunes.apple.com/search?term=${encodeURIComponent(cleanTitle)}&entity=song&limit=1`);
-        const data = await res.json();
-        if (isMounted && data.results && data.results.length > 0) {
-           setImgUrl(data.results[0].artworkUrl100.replace('100x100', '300x300'));
-        }
-      } catch (e) {
-      }
+    fetchCachedArtwork(song.title || '').then((url) => {
+      if (isMounted && url) setImgUrl(url);
+    });
+    return () => {
+      isMounted = false;
     };
-    fetchArt();
-    return () => { isMounted = false; };
-  }, [song.title, song.imageUrl]);
+  }, [song.title, song.imageUrl, cleanTitle]);
 
   if (imgUrl) {
-    return <img src={imgUrl} alt={song.title} className="w-full h-full object-cover group-hover:scale-110 transition-transform duration-500" />
+    return <img src={imgUrl} alt={song.title} className="w-full h-full object-cover group-hover:scale-110 transition-transform duration-500" />;
   }
 
-  return <Headphones className="text-white/10 w-10 h-10 group-hover:scale-110 transition-transform duration-500" />
-}
+  return <Headphones className="text-white/25 w-6 h-6 m-auto absolute inset-0 group-hover:scale-110 transition-transform duration-500" />;
+};
 
 
 
@@ -121,33 +172,91 @@ const ScrollScaleItem = React.memo(({
 });
 ScrollScaleItem.displayName = 'ScrollScaleItem';
 
-const SongCarousel = React.memo(({ title, songs, onPlay, scrollContainerRef }: { title: string, songs: any[], onPlay: (song: any) => void, scrollContainerRef: React.RefObject<HTMLDivElement | null> }) => {
+const SongCarousel = React.memo(({
+  title,
+  songs,
+  onPlay,
+  scrollContainerRef,
+  activeSongId,
+  isPlaying,
+  defaultExpanded = false,
+}: {
+  title: string;
+  songs: any[];
+  onPlay: (song: any) => void;
+  scrollContainerRef: React.RefObject<HTMLDivElement | null>;
+  activeSongId?: string | null;
+  isPlaying?: boolean;
+  defaultExpanded?: boolean;
+}) => {
+  const [expanded, setExpanded] = useState(defaultExpanded);
+  const previewLimit = 5;
+  const visibleSongs = expanded ? songs : songs.slice(0, previewLimit);
+
   return (
     <section className="px-6 mt-4">
       <div className="flex items-center justify-between mb-4">
         <h2 className="text-lg font-bold text-white">{title}</h2>
-        <span className="text-xs text-white/60">View all</span>
+        {songs.length > previewLimit && (
+          <button
+            type="button"
+            onClick={() => setExpanded((prev) => !prev)}
+            className="text-xs font-medium text-white/60 hover:text-white transition-colors cursor-pointer"
+          >
+            {expanded ? "Show less" : `View all (${songs.length})`}
+          </button>
+        )}
       </div>
       <div className="flex flex-col gap-3">
-        {songs.map((song, index) => (
-          <ScrollScaleItem
-            key={`list-${title}-${song.id || song._id || index}`}
-            scrollContainerRef={scrollContainerRef}
-            onClick={() => onPlay(song)}
-            className="flex items-center gap-4 p-2 bg-white/[0.08] backdrop-blur-2xl border border-white/10 shadow-[0_8px_24px_rgba(0,0,0,0.2)] rounded-[24px] cursor-pointer group hover:bg-white/[0.12] transition-colors"
-          >
-            <div className="w-12 h-12 shrink-0 rounded-full overflow-hidden shadow-md border border-white/5 relative">
-              <GridAlbumArt song={song} />
-            </div>
-            <div className="flex-1 min-w-0">
-              <h4 className="text-white font-bold text-sm truncate">{song.title}</h4>
-              <p className="text-white/60 text-[10px] truncate mt-0.5">By {song.artist || 'Various Artists'} • 25 Music</p>
-            </div>
-            <button className="w-8 h-8 mr-2 rounded-full bg-white/[0.1] backdrop-blur-xl border border-white/[0.2] shadow-[0_4px_12px_rgba(0,0,0,0.2)] flex items-center justify-center text-white opacity-80 group-hover:opacity-100 group-hover:bg-white/[0.2] transition-all shrink-0">
-              <svg width="12" height="12" viewBox="0 0 24 24" fill="white" stroke="white" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polygon points="5 3 19 12 5 21 5 3"></polygon></svg>
-            </button>
-          </ScrollScaleItem>
-        ))}
+        {visibleSongs.map((song, index) => {
+          const songKey = song.id || song._id || song.title;
+          const isCurrent = Boolean(activeSongId && songKey === activeSongId);
+
+          return (
+            <ScrollScaleItem
+              key={`list-${title}-${song.id || song._id || index}`}
+              scrollContainerRef={scrollContainerRef}
+              onClick={() => onPlay(song)}
+              className={`flex items-center gap-4 p-2 backdrop-blur-2xl border shadow-[0_8px_24px_rgba(0,0,0,0.2)] rounded-[24px] cursor-pointer group transition-colors ${
+                isCurrent
+                  ? "bg-white/[0.15] border-red-500/45 shadow-[0_8px_28px_rgba(239,68,68,0.2)]"
+                  : "bg-white/[0.08] border-white/10 hover:bg-white/[0.12]"
+              }`}
+            >
+              <div className={`w-12 h-12 shrink-0 rounded-full overflow-hidden shadow-md border relative bg-white/5 ${isCurrent ? "border-red-400/50" : "border-white/5"}`}>
+                <GridAlbumArt song={song} />
+              </div>
+              <div className="flex-1 min-w-0">
+                <div className="flex items-center gap-2 min-w-0">
+                  <h4 className={`font-bold text-sm truncate ${isCurrent ? "text-[#ff6b85]" : "text-white"}`}>{song.title}</h4>
+                  {isCurrent && isPlaying && (
+                    <span className="inline-flex items-end gap-[2px] h-3 shrink-0" aria-label="Playing">
+                      <span className="w-[2px] h-2 bg-red-400 rounded-full animate-pulse" />
+                      <span className="w-[2px] h-3 bg-rose-400 rounded-full animate-pulse" />
+                      <span className="w-[2px] h-1.5 bg-red-500 rounded-full animate-pulse" />
+                    </span>
+                  )}
+                </div>
+                <p className="text-white/60 text-[10px] truncate mt-0.5">{getSongSubtitle(song)}</p>
+              </div>
+              <button
+                type="button"
+                aria-label={isCurrent && isPlaying ? `Pause ${song.title}` : `Play ${song.title}`}
+                className={`w-8 h-8 mr-2 rounded-full backdrop-blur-xl border shadow-[0_4px_12px_rgba(0,0,0,0.2)] flex items-center justify-center text-white transition-all shrink-0 ${
+                  isCurrent
+                    ? "bg-red-600/90 border-red-400/50 opacity-100"
+                    : "bg-white/[0.1] border-white/[0.2] opacity-80 group-hover:opacity-100 group-hover:bg-white/[0.2]"
+                }`}
+              >
+                {isCurrent && isPlaying ? (
+                  <svg width="11" height="11" viewBox="0 0 24 24" fill="white"><path d="M6 4h4v16H6V4zm8 0h4v16h-4V4z" /></svg>
+                ) : (
+                  <svg width="12" height="12" viewBox="0 0 24 24" fill="white" stroke="white" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polygon points="5 3 19 12 5 21 5 3"></polygon></svg>
+                )}
+              </button>
+            </ScrollScaleItem>
+          );
+        })}
       </div>
     </section>
   );
@@ -192,6 +301,7 @@ export default function Component() {
   const [isPartyModalOpen, setIsPartyModalOpen] = useState(false);
   const [joinPartyInput, setJoinPartyInput] = useState("");
   const [isContactModalOpen, setIsContactModalOpen] = useState(false);
+  const [isNotificationsOpen, setIsNotificationsOpen] = useState(false);
   const [contactForm, setContactForm] = useState({ name: "", email: "", message: "" });
   const [contactSubmitted, setContactSubmitted] = useState(false);
     const [isAddingSong, setIsAddingSong] = useState(false)
@@ -1135,8 +1245,18 @@ export default function Component() {
   const mainScrollRef = useRef<HTMLDivElement | null>(null);
   const playSongRef = useRef(playSong);
   playSongRef.current = playSong;
+  const currentSongKeyRef = useRef<string | null>(null);
+  currentSongKeyRef.current = currentSongObj ? (currentSongObj.id || currentSongObj._id || currentSongObj.title) : null;
 
   const handleSelectSong = useCallback((song: any) => {
+    const clickedKey = song.id || song._id || song.title;
+    if (currentSongKeyRef.current && clickedKey === currentSongKeyRef.current && audioRef.current) {
+      setIsPlayerExpanded(true);
+      if (audioRef.current.paused) {
+        audioRef.current.play().catch(() => {});
+      }
+      return;
+    }
     playSongRef.current(song);
     setIsPlayerExpanded(true);
   }, []);
@@ -1245,8 +1365,9 @@ export default function Component() {
         return;
       }
       const currentIndex = songs.findIndex(s => s.id === currentSongObj.id)
-      if (currentIndex !== -1 && currentIndex < songs.length - 1) {
-        playSong(songs[currentIndex + 1])
+      if (currentIndex !== -1) {
+        const nextIndex = (currentIndex + 1) % songs.length;
+        playSong(songs[nextIndex]);
       }
     }
   }
@@ -1284,14 +1405,14 @@ export default function Component() {
       if (currentSongObj) {
         navigator.mediaSession.metadata = new MediaMetadata({
           title: currentSongObj.title || 'Unknown Track',
-          artist: 'RhythmX',
+          artist: currentSongObj.artist || 'RhythmX',
           artwork: [
-            { src: '/rhythmx-logo.png', sizes: '512x512', type: 'image/png' }
+            { src: albumArtUrl || '/icon-512x512.png', sizes: '512x512', type: 'image/png' }
           ]
         })
       }
     }
-  }, [currentSongObj, songs])
+  }, [currentSongObj, songs, albumArtUrl])
 
 
   // Sync lyrics with audio time
@@ -1317,28 +1438,10 @@ export default function Component() {
     }
   }, [currentLyricIndex, isLyricsExpanded])
 
-  // Sync lyrics with audio time
-  useEffect(() => {
-    if (lyrics.length > 0 && currentTime > 0) {
-      const idx = lyrics.findIndex((line, i) => {
-        const nextLine = lyrics[i + 1]
-        return currentTime >= line.time && (!nextLine || currentTime < nextLine.time)
-      })
-      if (idx !== -1 && idx !== currentLyricIndex) {
-        setCurrentLyricIndex(idx)
-      }
-    }
-  }, [currentTime, lyrics, currentLyricIndex])
-
-  // Autoscroll lyrics when expanded
-  useEffect(() => {
-    if (isLyricsExpanded && currentLyricIndex !== -1) {
-      const el = document.getElementById(`lyric-${currentLyricIndex}`);
-      if (el) {
-        el.scrollIntoView({ behavior: 'smooth', block: 'center' });
-      }
-    }
-  }, [currentLyricIndex, isLyricsExpanded])
+  const isRepeatRef = useRef(isRepeat);
+  isRepeatRef.current = isRepeat;
+  const skipForwardRef = useRef(skipForward);
+  skipForwardRef.current = skipForward;
 
   // Handle audio events
   useEffect(() => {
@@ -1354,7 +1457,13 @@ export default function Component() {
     }
 
     const handleEnded = () => {
-      setIsPlaying(false)
+      if (isRepeatRef.current && audioRef.current) {
+        audioRef.current.currentTime = 0;
+        audioRef.current.play().catch(() => {});
+        return;
+      }
+      setIsPlaying(false);
+      skipForwardRef.current();
     }
 
     const handleError = (e: any) => {
@@ -1434,7 +1543,7 @@ export default function Component() {
       {/* Home Screen (Only visible if not expanded) */}
       <div
         ref={mainScrollRef}
-        className={`flex-1 overflow-y-auto overflow-x-hidden scroll-smooth pb-32 transition-opacity duration-300 ${isPlayerExpanded ? 'opacity-0 pointer-events-none absolute inset-0' : 'opacity-100 relative z-10'} bg-transparent`}
+        className={`flex-1 overflow-y-auto overflow-x-hidden scroll-smooth pb-40 transition-opacity duration-300 ${isPlayerExpanded ? 'opacity-0 pointer-events-none absolute inset-0' : 'opacity-100 relative z-10'} bg-transparent`}
       >
         
         <main className="py-2 space-y-6 max-w-7xl mx-auto w-full">
@@ -1442,28 +1551,183 @@ export default function Component() {
               <div className="space-y-6">
               
         {/* Top Header (Glass UI) */}
-        <div className="bg-transparent px-6 pt-20 sm:pt-8 pb-2 flex flex-col w-full">
+        <div className="bg-transparent px-6 pt-20 sm:pt-8 pb-2 flex flex-col w-full relative z-30">
           {/* Welcome Row */}
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-3">
-              {user ? <ProfileDropdown /> : <Link href="/signin" className="w-10 h-10 rounded-full bg-white/10 backdrop-blur-md flex items-center justify-center text-white border border-white/20 shadow-lg overflow-hidden"><img src="https://i.pravatar.cc/150?img=68" alt="avatar" className="w-full h-full object-cover opacity-80" /></Link>}
-              <div className="flex flex-col">
-                <span className="text-white/60 text-[10px] uppercase tracking-wider">Welcome Back</span>
-                <span className="text-white text-sm font-bold tracking-wide">{user ? user.displayName || 'William Ione' : 'William Ione'}</span>
+          <div className="flex items-center justify-between gap-3">
+            <div className="flex items-center gap-3 min-w-0">
+              {user ? (
+                <ProfileDropdown />
+              ) : (
+                <Link
+                  href="/signin"
+                  aria-label="Sign in to RhythmX"
+                  className="w-10 h-10 shrink-0 rounded-full bg-white/[0.08] hover:bg-white/[0.16] backdrop-blur-xl flex items-center justify-center text-white/85 border border-white/20 shadow-[0_4px_16px_rgba(0,0,0,0.3)] transition-colors"
+                >
+                  <User className="w-5 h-5" />
+                </Link>
+              )}
+              <div className="flex flex-col min-w-0">
+                <span className="text-white/60 text-[10px] uppercase tracking-wider">
+                  {user ? 'Welcome Back' : 'RhythmX Studio'}
+                </span>
+                <div className="flex items-center gap-2 min-w-0">
+                  <span className="text-white text-sm font-bold tracking-wide truncate">
+                    {user ? (user.displayName || user.email?.split('@')[0] || 'RhythmX Listener') : 'Guest Listener'}
+                  </span>
+                  {!user && (
+                    <Link
+                      href="/signin"
+                      className="text-[10px] font-semibold px-2.5 py-0.5 rounded-full bg-white/[0.1] hover:bg-red-600/80 border border-white/15 text-white/90 transition-colors shrink-0"
+                    >
+                      Sign In
+                    </Link>
+                  )}
+                </div>
               </div>
             </div>
-            <div className="flex items-center gap-3">
+            <div className="flex items-center gap-2.5 relative shrink-0">
               {isAdmin && (
-                <button onClick={() => setIsAddingSong(true)} className="w-10 h-10 rounded-full bg-white/[0.1] backdrop-blur-xl border border-white/[0.15] shadow-[0_4px_12px_rgba(0,0,0,0.2)] hover:bg-white/[0.15] flex items-center justify-center text-white transition-colors">
+                <button
+                  type="button"
+                  onClick={() => setIsAddingSong(true)}
+                  aria-label="Upload song"
+                  className="w-10 h-10 rounded-full bg-white/[0.1] backdrop-blur-xl border border-white/[0.15] shadow-[0_4px_12px_rgba(0,0,0,0.2)] hover:bg-white/[0.15] flex items-center justify-center text-white transition-colors"
+                >
                   <Upload className="w-5 h-5" />
                 </button>
               )}
-              <button className="w-10 h-10 rounded-full bg-white/[0.1] backdrop-blur-xl border border-white/[0.15] shadow-[0_4px_12px_rgba(0,0,0,0.2)] hover:bg-white/[0.15] flex items-center justify-center text-white transition-colors relative">
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"></path><path d="M13.73 21a2 2 0 0 1-3.46 0"></path></svg>
+              <button
+                type="button"
+                onClick={() => {
+                  setIsNotificationsOpen(false);
+                  setActiveTab('liked');
+                }}
+                aria-label="Open liked songs"
+                className="w-10 h-10 rounded-full bg-white/[0.1] backdrop-blur-xl border border-white/[0.15] shadow-[0_4px_12px_rgba(0,0,0,0.2)] hover:bg-white/[0.18] flex items-center justify-center text-white transition-colors relative"
+              >
+                <Heart className={`w-[18px] h-[18px] ${likedSongs.length > 0 ? 'text-[#ff4d6d] fill-[#ff4d6d]' : 'text-white'}`} />
+                {likedSongs.length > 0 && (
+                  <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-red-600 text-[10px] font-bold text-white flex items-center justify-center border border-black/40 shadow">
+                    {likedSongs.length}
+                  </span>
+                )}
               </button>
+              <button
+                type="button"
+                onClick={() => setIsNotificationsOpen((prev) => !prev)}
+                aria-label="Toggle activity notifications"
+                className="w-10 h-10 rounded-full bg-white/[0.1] backdrop-blur-xl border border-white/[0.15] shadow-[0_4px_12px_rgba(0,0,0,0.2)] hover:bg-white/[0.18] flex items-center justify-center text-white transition-colors relative"
+              >
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"></path><path d="M13.73 21a2 2 0 0 1-3.46 0"></path></svg>
+                {(partyId || songs.length > 0) && (
+                  <span className="absolute top-2 right-2.5 w-2 h-2 rounded-full bg-red-500 ring-2 ring-[#290008]" />
+                )}
+              </button>
+
+              {/* Notification Popover */}
+              <AnimatePresence>
+                {isNotificationsOpen && (
+                  <motion.div
+                    initial={{ opacity: 0, y: 8, scale: 0.95 }}
+                    animate={{ opacity: 1, y: 0, scale: 1 }}
+                    exit={{ opacity: 0, y: 8, scale: 0.95 }}
+                    transition={{ duration: 0.18 }}
+                    className="absolute right-0 top-12 w-72 sm:w-80 rounded-2xl bg-[#180207]/95 backdrop-blur-2xl border border-white/15 shadow-[0_16px_48px_rgba(0,0,0,0.65)] p-4 z-50 text-left space-y-3"
+                  >
+                    <div className="flex items-center justify-between border-b border-white/10 pb-2.5">
+                      <span className="text-xs font-bold uppercase tracking-wider text-white/80">Activity</span>
+                      <button
+                        type="button"
+                        onClick={() => setIsNotificationsOpen(false)}
+                        className="text-white/50 hover:text-white transition-colors"
+                      >
+                        <X className="w-4 h-4" />
+                      </button>
+                    </div>
+                    <div className="space-y-2 text-xs">
+                      {partyId && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setIsNotificationsOpen(false);
+                            setIsPartyModalOpen(true);
+                          }}
+                          className="w-full p-2.5 rounded-xl bg-red-600/15 border border-red-500/30 text-left hover:bg-red-600/25 transition-colors"
+                        >
+                          <div className="font-semibold text-white">Live Party Active</div>
+                          <div className="text-white/60 truncate">Tap to manage room & send reactions</div>
+                        </button>
+                      )}
+                      {songs.length > 0 ? (
+                        songs.slice(-3).reverse().map((s, idx) => (
+                          <button
+                            key={s.id || idx}
+                            type="button"
+                            onClick={() => {
+                              setIsNotificationsOpen(false);
+                              handleSelectSong(s);
+                            }}
+                            className="w-full flex items-center gap-2.5 p-2 rounded-xl bg-white/[0.04] hover:bg-white/[0.1] border border-white/[0.06] text-left transition-colors"
+                          >
+                            <div className="w-8 h-8 rounded-full overflow-hidden shrink-0 relative bg-white/10">
+                              <GridAlbumArt song={s} />
+                            </div>
+                            <div className="min-w-0 flex-1">
+                              <div className="font-semibold text-white truncate">{s.title}</div>
+                              <div className="text-[10px] text-white/55 truncate">Available to stream • {getSongSubtitle(s)}</div>
+                            </div>
+                          </button>
+                        ))
+                      ) : (
+                        <p className="text-white/50 text-center py-3">You&apos;re all caught up.</p>
+                      )}
+                    </div>
+                  </motion.div>
+                )}
+              </AnimatePresence>
             </div>
           </div>
         </div>
+
+          {/* Network Error / Retry State */}
+            {!isLoadingSongs && error && (
+              <div className="px-6">
+                <div className="p-6 rounded-[24px] bg-white/[0.06] backdrop-blur-2xl border border-red-500/30 text-center space-y-3">
+                  <AlertCircle className="w-8 h-8 text-red-400 mx-auto" />
+                  <div className="space-y-1">
+                    <h3 className="text-sm font-bold text-white">Unable to load tracks</h3>
+                    <p className="text-xs text-white/60">{error}</p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={fetchSongs}
+                    className="inline-flex items-center gap-2 px-5 py-2 rounded-full bg-gradient-to-r from-red-600 to-rose-500 text-white text-xs font-bold shadow-lg hover:brightness-110 transition-all"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" />
+                    Retry
+                  </button>
+                </div>
+              </div>
+            )}
+
+          {/* Empty Library State */}
+            {!isLoadingSongs && !error && songs.length === 0 && (
+              <div className="px-6">
+                <div className="p-8 rounded-[24px] bg-white/[0.06] backdrop-blur-2xl border border-white/10 text-center space-y-3">
+                  <Database className="w-8 h-8 text-red-400 mx-auto opacity-75" />
+                  <h3 className="text-sm font-bold text-white">No tracks in library yet</h3>
+                  <p className="text-xs text-white/60">Upload your first audio track to unlock visualizers and party sync.</p>
+                  <button
+                    type="button"
+                    onClick={() => setIsAddingSong(true)}
+                    className="inline-flex items-center gap-2 px-5 py-2 rounded-full bg-gradient-to-r from-red-600 to-rose-500 text-white text-xs font-bold shadow-lg hover:brightness-110 transition-all"
+                  >
+                    <PlusCircle className="w-3.5 h-3.5" />
+                    Add Track
+                  </button>
+                </div>
+              </div>
+            )}
 
           {/* Skeleton Loading Rows */}
             {isLoadingSongs && (
@@ -1515,6 +1779,8 @@ export default function Component() {
                   songs={songs} 
                   onPlay={handleSelectSong}
                   scrollContainerRef={mainScrollRef}
+                  activeSongId={currentSongObj ? (currentSongObj.id || currentSongObj._id || currentSongObj.title) : null}
+                  isPlaying={isPlaying}
                 />
                 
                 <SongCarousel 
@@ -1522,6 +1788,8 @@ export default function Component() {
                   songs={recentlyPlayedSongs} 
                   onPlay={handleSelectSong}
                   scrollContainerRef={mainScrollRef}
+                  activeSongId={currentSongObj ? (currentSongObj.id || currentSongObj._id || currentSongObj.title) : null}
+                  isPlaying={isPlaying}
                 />
                 
                 <SongCarousel 
@@ -1529,6 +1797,8 @@ export default function Component() {
                   songs={flightSongs} 
                   onPlay={handleSelectSong}
                   scrollContainerRef={mainScrollRef}
+                  activeSongId={currentSongObj ? (currentSongObj.id || currentSongObj._id || currentSongObj.title) : null}
+                  isPlaying={isPlaying}
                 />
                 
                 <SongCarousel 
@@ -1536,6 +1806,8 @@ export default function Component() {
                   songs={sadSongs} 
                   onPlay={handleSelectSong}
                   scrollContainerRef={mainScrollRef}
+                  activeSongId={currentSongObj ? (currentSongObj.id || currentSongObj._id || currentSongObj.title) : null}
+                  isPlaying={isPlaying}
                 />
 
                 <SongCarousel 
@@ -1543,6 +1815,8 @@ export default function Component() {
                   songs={romanticSongs} 
                   onPlay={handleSelectSong}
                   scrollContainerRef={mainScrollRef}
+                  activeSongId={currentSongObj ? (currentSongObj.id || currentSongObj._id || currentSongObj.title) : null}
+                  isPlaying={isPlaying}
                 />
                 
                 <SongCarousel 
@@ -1550,6 +1824,8 @@ export default function Component() {
                   songs={indiasBestSongs} 
                   onPlay={handleSelectSong}
                   scrollContainerRef={mainScrollRef}
+                  activeSongId={currentSongObj ? (currentSongObj.id || currentSongObj._id || currentSongObj.title) : null}
+                  isPlaying={isPlaying}
                 />
               </>
             )}
@@ -1560,6 +1836,9 @@ export default function Component() {
                 songs={flightSongs}
                 onPlay={handleSelectSong}
                 scrollContainerRef={mainScrollRef}
+                activeSongId={currentSongObj ? (currentSongObj.id || currentSongObj._id || currentSongObj.title) : null}
+                isPlaying={isPlaying}
+                defaultExpanded
               />
             )}
 
@@ -1569,6 +1848,9 @@ export default function Component() {
                 songs={sadSongs}
                 onPlay={handleSelectSong}
                 scrollContainerRef={mainScrollRef}
+                activeSongId={currentSongObj ? (currentSongObj.id || currentSongObj._id || currentSongObj.title) : null}
+                isPlaying={isPlaying}
+                defaultExpanded
               />
             )}
 
@@ -1578,44 +1860,75 @@ export default function Component() {
                 songs={romanticSongs}
                 onPlay={handleSelectSong}
                 scrollContainerRef={mainScrollRef}
+                activeSongId={currentSongObj ? (currentSongObj.id || currentSongObj._id || currentSongObj.title) : null}
+                isPlaying={isPlaying}
+                defaultExpanded
               />
             )}
           </div>
             )}
 
             {activeTab === 'liked' && (
-              <div className="space-y-6 pt-4 max-w-5xl mx-auto w-full">
-                <h2 className="text-2xl sm:text-3xl font-bold text-white mb-6">Liked Songs</h2>
+              <div className="space-y-6 pt-20 sm:pt-8 px-6 max-w-5xl mx-auto w-full">
+                <div className="flex items-center justify-between gap-4">
+                  <div className="flex items-center gap-3">
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab('home')}
+                      className="w-9 h-9 rounded-full bg-white/[0.08] hover:bg-white/[0.16] border border-white/15 flex items-center justify-center text-white transition-colors"
+                      aria-label="Back to Home"
+                    >
+                      <ChevronLeft className="w-4 h-4" />
+                    </button>
+                    <h2 className="text-2xl sm:text-3xl font-bold text-white">Liked Songs</h2>
+                  </div>
+                  <span className="text-xs font-semibold px-3 py-1 rounded-full bg-red-600/20 border border-red-500/30 text-rose-300">
+                    {songs.filter(s => likedSongs.includes(s.id || s.title)).length} tracks
+                  </span>
+                </div>
                 {songs.filter(s => likedSongs.includes(s.id || s.title)).length > 0 ? (
-                  <div className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-5 gap-6">
+                  <div className="flex flex-col gap-3">
                     {songs.filter(s => likedSongs.includes(s.id || s.title)).map((song, idx) => (
                       <ScrollScaleItem
                         key={song.id || song._id || idx}
                         scrollContainerRef={mainScrollRef}
                         onClick={() => handleSelectSong(song)}
-                        className="bg-white/5 hover:bg-white/10 p-3 rounded-lg transition-colors cursor-pointer group"
+                        className="flex items-center gap-4 p-2 bg-white/[0.08] backdrop-blur-2xl border border-white/10 shadow-[0_8px_24px_rgba(0,0,0,0.2)] rounded-[24px] cursor-pointer group hover:bg-white/[0.12] transition-colors"
                       >
-                        <div className="w-full aspect-square rounded-md overflow-hidden mb-3 shadow-lg relative">
-                          {song.imageUrl ? <img src={song.imageUrl} className="w-full h-full object-cover" /> : <div className="w-full h-full bg-white/10 flex items-center justify-center text-white/20 text-xs font-medium">No Image</div>}
-                          <div className="absolute bottom-2 right-2 w-10 h-10 bg-red-600 rounded-full flex items-center justify-center text-white opacity-0 group-hover:opacity-100 transition-all translate-y-2 group-hover:translate-y-0 shadow-xl">
-                            <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>
-                          </div>
+                        <div className="w-12 h-12 shrink-0 rounded-full overflow-hidden shadow-md border border-white/5 relative bg-white/5">
+                          <GridAlbumArt song={song} />
                         </div>
-                        <h4 className="text-white font-bold text-sm truncate">{song.title}</h4>
-                        <p className="text-white/60 text-xs truncate mt-1">{song.artist || 'Unknown Artist'}</p>
+                        <div className="flex-1 min-w-0">
+                          <h4 className="text-white font-bold text-sm truncate">{song.title}</h4>
+                          <p className="text-white/60 text-[10px] truncate mt-0.5">{getSongSubtitle(song)}</p>
+                        </div>
+                        <button
+                          type="button"
+                          className="w-8 h-8 mr-2 rounded-full bg-white/[0.1] backdrop-blur-xl border border-white/[0.2] flex items-center justify-center text-white opacity-80 group-hover:opacity-100 group-hover:bg-white/[0.2] transition-all shrink-0"
+                        >
+                          <svg width="12" height="12" viewBox="0 0 24 24" fill="white" stroke="white" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polygon points="5 3 19 12 5 21 5 3"></polygon></svg>
+                        </button>
                       </ScrollScaleItem>
                     ))}
                   </div>
                 ) : (
-                  <div className="text-center text-white/50 pt-16">
-                    <p>You haven't liked any songs yet.</p>
+                  <div className="text-center text-white/50 pt-16 pb-20 border border-white/10 rounded-[24px] bg-white/[0.05] backdrop-blur-xl">
+                    <Heart className="w-10 h-10 mx-auto mb-3 text-red-400/50" />
+                    <p className="font-medium mb-4">You haven&apos;t liked any songs yet.</p>
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab('home')}
+                      className="px-5 py-2 rounded-full bg-gradient-to-r from-red-600 to-rose-500 text-white text-xs font-bold shadow-lg"
+                    >
+                      Discover Music
+                    </button>
                   </div>
                 )}
               </div>
             )}
             
             {activeTab === 'search' && (
-              <div className="space-y-6 pt-4 max-w-2xl mx-auto w-full">
+              <div className="space-y-6 pt-20 sm:pt-8 px-6 max-w-2xl mx-auto w-full">
                 <div className="max-w-xl mx-auto">
                   <div className="flex items-center w-full bg-white/[0.08] backdrop-blur-2xl border border-white/[0.15] hover:bg-white/[0.12] focus-within:bg-white/[0.15] focus-within:border-white/30 rounded-full px-4 py-3 transition-all shadow-[0_8px_32px_0_rgba(0,0,0,0.3)]">
                     <Search className="w-6 h-6 text-white/50 shrink-0 mr-3" />
@@ -1632,10 +1945,10 @@ export default function Component() {
                 {searchQuery.trim() === "" ? (
                   <div className="text-center text-white/50 pt-10">
                     <Search className="w-12 h-12 mx-auto mb-4 opacity-50" />
-                    <p className="font-medium">Search for songs, artists, or movies</p>
+                    <p className="font-medium">Search for songs, artists, or moods</p>
                   </div>
                 ) : (
-                  <div className="space-y-2">
+                  <div className="space-y-3">
                     <h3 className="text-white font-bold text-lg mb-4">Search Results</h3>
                     {songs.filter(s => s.title.toLowerCase().includes(searchQuery.toLowerCase()) || (s.artist && s.artist.toLowerCase().includes(searchQuery.toLowerCase()))).length > 0 ? (
                       songs.filter(s => s.title.toLowerCase().includes(searchQuery.toLowerCase()) || (s.artist && s.artist.toLowerCase().includes(searchQuery.toLowerCase()))).map((song, idx) => (
@@ -1643,17 +1956,17 @@ export default function Component() {
                           key={song.id || song._id || idx}
                           scrollContainerRef={mainScrollRef}
                           onClick={() => handleSelectSong(song)}
-                          className="flex items-center gap-4 p-2 rounded-lg hover:bg-white/10 transition-colors cursor-pointer group"
+                          className="flex items-center gap-4 p-2 bg-white/[0.08] backdrop-blur-2xl border border-white/10 shadow-[0_8px_24px_rgba(0,0,0,0.2)] rounded-[24px] hover:bg-white/[0.12] transition-colors cursor-pointer group"
                         >
-                          <div className="w-12 h-12 shrink-0 rounded overflow-hidden">
+                          <div className="w-12 h-12 shrink-0 rounded-full overflow-hidden shadow-md border border-white/5 relative bg-white/5">
                             <GridAlbumArt song={song} />
                           </div>
                           <div className="flex-1 min-w-0">
-                            <h4 className="text-white font-medium truncate group-hover:text-red-500 transition-colors">{song.title}</h4>
-                            <p className="text-white/60 text-xs truncate">{song.artist || 'Unknown Artist'}</p>
+                            <h4 className="text-white font-bold text-sm truncate group-hover:text-red-400 transition-colors">{song.title}</h4>
+                            <p className="text-white/60 text-[10px] truncate mt-0.5">{getSongSubtitle(song)}</p>
                           </div>
-                          <div className="w-8 h-8 rounded-full bg-red-600 text-white flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity shrink-0">
-                            <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>
+                          <div className="w-8 h-8 mr-2 rounded-full bg-red-600 text-white flex items-center justify-center opacity-80 group-hover:opacity-100 transition-opacity shrink-0">
+                            <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>
                           </div>
                         </ScrollScaleItem>
                       ))
@@ -1668,45 +1981,60 @@ export default function Component() {
             )}
 
             {activeTab === 'library' && (
-              <div className="space-y-6 pt-4">
+              <div className="space-y-6 pt-20 sm:pt-8 px-6">
                 <div className="flex items-center justify-between">
                   <h2 className="text-2xl font-bold text-white">Your Library</h2>
-                  <button onClick={() => setIsAddingSong(true)} className="flex items-center gap-2 bg-white/10 hover:bg-white/20 text-white px-4 py-2 rounded-full text-sm font-medium transition-colors">
-                    <PlusCircle className="w-4 h-4" />
-                    Add Song
-                  </button>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab('liked')}
+                      className="flex items-center gap-1.5 bg-white/[0.08] hover:bg-white/[0.15] border border-white/10 text-white px-3.5 py-2 rounded-full text-xs font-medium transition-colors"
+                    >
+                      <Heart className="w-3.5 h-3.5 text-[#ff4d6d] fill-[#ff4d6d]" />
+                      Liked ({likedSongs.length})
+                    </button>
+                    <button onClick={() => setIsAddingSong(true)} className="flex items-center gap-2 bg-white/10 hover:bg-white/20 text-white px-4 py-2 rounded-full text-xs sm:text-sm font-medium transition-colors">
+                      <PlusCircle className="w-4 h-4" />
+                      Add Song
+                    </button>
+                  </div>
                 </div>
                 
                 {!user ? (
-                  <div className="text-center text-white/50 pt-16 pb-20 border border-white/5 rounded-xl bg-white/5">
+                  <div className="text-center text-white/50 pt-16 pb-20 border border-white/10 rounded-[24px] bg-white/[0.05] backdrop-blur-xl">
                     <Database className="w-12 h-12 mx-auto mb-4 text-red-500 opacity-50" />
-                    <p className="font-medium mb-4">Log in to view your saved songs</p>
-                    <button onClick={() => setIsAddingSong(true)} className="bg-red-600 text-white px-6 py-2 rounded-full font-medium">Log In</button>
+                    <p className="font-medium mb-4">Sign in to view your uploaded tracks</p>
+                    <Link href="/signin" className="inline-block bg-gradient-to-r from-red-600 to-rose-500 text-white px-6 py-2.5 rounded-full font-semibold text-sm shadow-lg hover:brightness-110 transition-all">Sign In</Link>
                   </div>
                 ) : songs.filter(s => s.uploadedBy === user.uid).length > 0 ? (
-                  <div className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-5 gap-6">
+                  <div className="flex flex-col gap-3">
                     {songs.filter(s => s.uploadedBy === user.uid).map((song, idx) => (
                       <ScrollScaleItem
                         key={song.id || song._id || idx}
                         scrollContainerRef={mainScrollRef}
                         onClick={() => handleSelectSong(song)}
-                        className="bg-white/5 hover:bg-white/10 p-3 rounded-lg transition-colors cursor-pointer group"
+                        className="flex items-center gap-4 p-2 bg-white/[0.08] backdrop-blur-2xl border border-white/10 shadow-[0_8px_24px_rgba(0,0,0,0.2)] rounded-[24px] cursor-pointer group hover:bg-white/[0.12] transition-colors"
                       >
-                        <div className="w-full aspect-square rounded-md overflow-hidden mb-3 shadow-lg relative">
+                        <div className="w-12 h-12 shrink-0 rounded-full overflow-hidden shadow-md border border-white/5 relative bg-white/5">
                           <GridAlbumArt song={song} />
-                          <div className="absolute bottom-2 right-2 w-10 h-10 bg-red-600 rounded-full flex items-center justify-center text-white opacity-0 group-hover:opacity-100 transition-all translate-y-2 group-hover:translate-y-0 shadow-xl">
-                            <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>
-                          </div>
                         </div>
-                        <h4 className="text-white font-bold text-sm truncate">{song.title}</h4>
-                        <p className="text-white/60 text-xs truncate mt-1">{song.artist || 'Unknown Artist'}</p>
+                        <div className="flex-1 min-w-0">
+                          <h4 className="text-white font-bold text-sm truncate">{song.title}</h4>
+                          <p className="text-white/60 text-[10px] truncate mt-0.5">{getSongSubtitle(song)}</p>
+                        </div>
+                        <button
+                          type="button"
+                          className="w-8 h-8 mr-2 rounded-full bg-white/[0.1] backdrop-blur-xl border border-white/[0.2] flex items-center justify-center text-white opacity-80 group-hover:opacity-100 group-hover:bg-white/[0.2] transition-all shrink-0"
+                        >
+                          <svg width="12" height="12" viewBox="0 0 24 24" fill="white" stroke="white" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polygon points="5 3 19 12 5 21 5 3"></polygon></svg>
+                        </button>
                       </ScrollScaleItem>
                     ))}
                   </div>
                 ) : (
-                  <div className="text-center text-white/50 pt-16 pb-20 border border-white/5 rounded-xl bg-white/5">
+                  <div className="text-center text-white/50 pt-16 pb-20 border border-white/10 rounded-[24px] bg-white/[0.05] backdrop-blur-xl">
                     <Database className="w-12 h-12 mx-auto mb-4 text-red-500 opacity-50" />
-                    <p className="font-medium mb-4">You haven't uploaded any songs yet</p>
+                    <p className="font-medium mb-4">You haven&apos;t uploaded any songs yet</p>
                     <button onClick={() => setIsAddingSong(true)} className="bg-white/10 hover:bg-white/20 text-white px-6 py-2 rounded-full font-medium transition-colors">Upload Your First Song</button>
                   </div>
                 )}
@@ -1722,7 +2050,7 @@ export default function Component() {
             initial={{ y: 50, opacity: 0 }}
             animate={{ y: 0, opacity: 1 }}
             exit={{ y: 50, opacity: 0 }}
-            className="fixed bottom-[70px] left-2 right-2 sm:left-1/2 sm:-translate-x-1/2 sm:w-[500px] bg-white/[0.08] backdrop-blur-2xl border border-white/10 shadow-[0_8px_32px_0_rgba(0,0,0,0.4)] rounded-[24px] p-2 flex items-center gap-3 cursor-pointer hover:bg-white/[0.12] transition-colors z-[60]"
+            className="fixed bottom-[88px] sm:bottom-[96px] left-2 right-2 sm:left-1/2 sm:-translate-x-1/2 sm:w-[500px] bg-white/[0.08] backdrop-blur-2xl border border-white/10 shadow-[0_8px_32px_0_rgba(0,0,0,0.4)] rounded-[24px] p-2 flex items-center gap-3 cursor-pointer hover:bg-white/[0.12] transition-colors z-[60]"
             onClick={() => setIsPlayerExpanded(true)}
           >
             {/* Progress Bar (Spotify Style) */}
@@ -1734,14 +2062,14 @@ export default function Component() {
             </div>
 
             {/* Mini Art */}
-            <div className="w-10 h-10 shrink-0 rounded overflow-hidden shadow-md">
+            <div className="w-10 h-10 shrink-0 rounded-full overflow-hidden shadow-md relative bg-white/5 border border-white/10">
               <GridAlbumArt song={currentSongObj} />
             </div>
             
             {/* Mini Info */}
             <div className="flex-1 min-w-0 flex flex-col justify-center">
               <div className="text-[13px] font-bold text-white truncate">{currentSongObj.title}</div>
-              <div className="text-[11px] text-white/70 truncate">{currentSongObj.artist || 'Unknown Artist'}</div>
+              <div className="text-[11px] text-white/70 truncate">{getSongSubtitle(currentSongObj)}</div>
             </div>
 
             {/* Mini Controls */}
@@ -1761,7 +2089,7 @@ export default function Component() {
                 className="shrink-0 backdrop-blur-md"
               />
               <button 
-                onClick={() => isPlaying ? audioRef.current?.pause() : audioRef.current?.play()}
+                onClick={togglePlayback}
                 className="w-8 h-8 flex items-center justify-center hover:scale-105 transition-transform"
               >
                 {isPlaying ? (
@@ -1795,11 +2123,6 @@ export default function Component() {
          />
       </div>
       
-      {/* SCROLLBAR STYLES */}
-      <style>{`
-        .hide-scrollbar::-webkit-scrollbar { display: none; }
-        .hide-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
-      `}</style>
       {/* EXPANDED PLAYER (Visualizer) */}
       <div 
         className={`fixed inset-0 z-50 overflow-y-auto overflow-x-hidden hide-scrollbar transition-transform duration-500 ease-[cubic-bezier(0.32,0.72,0,1)] ${isPlayerExpanded ? 'translate-y-0' : 'translate-y-full'}`}
@@ -1951,14 +2274,11 @@ export default function Component() {
                   <button onClick={() => setIsShuffle(!isShuffle)} className={`p-2.5 rounded-full transition-all ${isShuffle ? 'text-red-500 bg-red-600/10' : 'text-white/40 hover:text-white/80 hover:bg-white/5'}`}>
                     <Shuffle className="w-4 h-4 sm:w-5 sm:h-5" />
                   </button>
-                  <button onClick={() => {
-                    const idx = songs.findIndex(s => s.id === currentSongObj?.id);
-                    if(idx > 0) playSong(songs[idx-1]);
-                  }} className="p-2.5 text-white/70 hover:text-white hover:bg-white/5 rounded-full transition-all">
+                  <button onClick={skipBackward} className="p-2.5 text-white/70 hover:text-white hover:bg-white/5 rounded-full transition-all">
                     <SkipBack className="w-5 h-5 sm:w-6 sm:h-6" />
                   </button>
                   <button 
-                    onClick={() => isPlaying ? audioRef.current?.pause() : audioRef.current?.play()}
+                    onClick={togglePlayback}
                     className="w-12 h-12 sm:w-14 sm:h-14 bg-white text-black rounded-full flex items-center justify-center hover:scale-105 transition-all shadow-[0_0_20px_rgba(255,255,255,0.3)] hover:shadow-[0_0_30px_rgba(255,255,255,0.5)]"
                   >
                     {isPlaying ? (
@@ -1967,10 +2287,7 @@ export default function Component() {
                       <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor" className="ml-1"><path d="M8 5v14l11-7z"/></svg>
                     )}
                   </button>
-                  <button onClick={() => {
-                    const idx = songs.findIndex(s => s.id === currentSongObj?.id);
-                    if(idx < songs.length - 1) playSong(songs[idx+1]);
-                  }} className="p-2.5 text-white/70 hover:text-white hover:bg-white/5 rounded-full transition-all">
+                  <button onClick={skipForward} className="p-2.5 text-white/70 hover:text-white hover:bg-white/5 rounded-full transition-all">
                     <SkipForward className="w-5 h-5 sm:w-6 sm:h-6" />
                   </button>
                   <button onClick={() => setIsRepeat(!isRepeat)} className={`p-2.5 rounded-full transition-all ${isRepeat ? 'text-red-500 bg-red-600/10' : 'text-white/40 hover:text-white/80 hover:bg-white/5'}`}>
@@ -2148,7 +2465,7 @@ export default function Component() {
                   <p className="text-white/60 mb-6 text-sm">Please log in or sign up first to upload and store music in the RhythmX library.</p>
                   <div className="flex gap-4 w-full">
                     <button type="button" onClick={() => setIsAddingSong(false)} className="flex-1 py-3 px-4 bg-white/5 hover:bg-white/10 text-white rounded-lg transition-colors text-sm font-medium">Cancel</button>
-                    <Link href="/signin" className="flex-1 py-3 px-4 bg-[#C084FC] hover:bg-[#A855F7] text-white rounded-lg transition-colors text-sm font-medium text-center shadow-[0_0_15px_rgba(192,132,252,0.3)]">Sign In</Link>
+                    <Link href="/signin" className="flex-1 py-3 px-4 bg-gradient-to-r from-red-600 to-rose-500 hover:brightness-110 text-white rounded-lg transition-all text-sm font-semibold text-center shadow-[0_0_18px_rgba(239,68,68,0.35)]">Sign In</Link>
                   </div>
                 </div>
               ) : (
@@ -2346,7 +2663,7 @@ export default function Component() {
                       <button 
                         type="submit"
                         disabled={!selectedFile || isBuffering || uploadProgress > 0}
-                        className="flex-1 py-3 px-4 bg-[#C084FC] hover:bg-[#A855F7] text-white rounded-lg transition-colors text-sm font-medium shadow-[0_0_15px_rgba(192,132,252,0.3)] disabled:opacity-50"
+                        className="flex-1 py-3 px-4 bg-gradient-to-r from-red-600 to-rose-500 hover:brightness-110 text-white rounded-lg transition-all text-sm font-semibold shadow-[0_0_18px_rgba(239,68,68,0.35)] disabled:opacity-50"
                       >
                         {uploadProgress > 0 ? `Uploading (${uploadProgress}%)...` : isBuffering ? "Processing..." : "Add to Library"}
                       </button>
