@@ -1,7 +1,7 @@
 "use client";
 import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
-import AnimatedForm from '@/components/ui/animated-form';
+import ListenerShowcase3D from '@/components/ui/listener-showcase-3d';
 import { Button } from '@/components/ui/button';
 import { Header } from '@/components/ui/header';
 import { Footer } from '@/components/ui/footer';
@@ -84,21 +84,16 @@ export default function SignUpPage() {
         <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[720px] h-[720px] bg-red-600/15 rounded-full blur-[130px] pointer-events-none" />
 
         <div className="w-full max-w-[1000px] grid lg:grid-cols-2 gap-12 lg:gap-20 items-center z-10">
-          {/* Left Column: Animated Form Component */}
+          {/* Left Column: Interactive 3D Headphone Listener Showcase */}
           <div className="hidden lg:flex flex-col items-start justify-center p-0 lg:pr-8 order-2 lg:order-1">
-            <div className="mb-10 text-left space-y-4 max-w-md">
+            <div className="mb-8 text-left space-y-4 max-w-md">
               <h2 className="text-4xl font-bold text-white leading-tight">Create your sonic profile</h2>
               <p className="text-white/65 text-base">
                 Join a community of audio enthusiasts and keep your favorites synced across every session.
               </p>
             </div>
 
-            <div className="relative w-full max-w-[400px]">
-              <div className="absolute -inset-4 bg-gradient-to-l from-red-600/25 to-transparent blur-3xl rounded-full opacity-60" />
-              <div className="relative shadow-[0_0_50px_rgba(220,38,38,0.2)] rounded-2xl transform hover:scale-[1.02] transition-transform duration-500 scale-105 origin-left">
-                <AnimatedForm delay={7000} name={name.trim() || 'Alex Morgan'} />
-              </div>
-            </div>
+            <ListenerShowcase3D />
           </div>
 
           {/* Right Column: Sign Up Form */}
