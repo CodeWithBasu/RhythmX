@@ -1,6 +1,7 @@
 "use client";
 import React, { useRef, useState, useEffect } from "react";
 import { motion } from "framer-motion";
+import GlassSurface from "@/components/ui/glass-surface";
 
 export interface TabItem {
   id: string;
@@ -39,40 +40,55 @@ export const SlideTabs = ({
   }, [activeId, tabs]);
 
   return (
-    <ul
-      onMouseLeave={() => {
-        const activeIndex = tabs.findIndex((t) => t.id === activeId);
-        const selectedTab = tabsRef.current[activeIndex !== -1 ? activeIndex : 0];
-        if (selectedTab) {
-          const { width } = selectedTab.getBoundingClientRect();
-          setPosition({
-            left: selectedTab.offsetLeft,
-            width,
-            opacity: 1,
-          });
-        }
-      }}
-      className="relative mx-auto flex w-fit items-center rounded-full border border-white/10 bg-white/[0.08] backdrop-blur-3xl border border-white/10 shadow-[0_10px_40px_rgba(0,0,0,0.5)] p-1.5 shadow-2xl"
+    <GlassSurface
+      width="fit-content"
+      height="auto"
+      borderRadius={36}
+      distortionScale={-180}
+      displace={0.5}
+      backgroundOpacity={0.1}
+      saturation={1.2}
+      brightness={50}
+      opacity={0.93}
+      blur={11}
+      style={{ colorScheme: "dark" }}
+      className="mx-auto max-w-full [&>div:last-child]:!p-0"
     >
-      {tabs.map((tab, i) => (
-        <Tab
-          key={tab.id}
-          ref={(el: HTMLLIElement | null) => {
-            tabsRef.current[i] = el;
-          }}
-          setPosition={setPosition}
-          onClick={() => onChange(tab.id)}
-          isActive={activeId === tab.id}
-        >
-          <div className="flex items-center justify-center gap-2">
-            {tab.icon}
-            <span className="text-xs sm:text-sm font-medium">{tab.label}</span>
-          </div>
-        </Tab>
-      ))}
+      <ul
+        onMouseLeave={() => {
+          const activeIndex = tabs.findIndex((t) => t.id === activeId);
+          const selectedTab = tabsRef.current[activeIndex !== -1 ? activeIndex : 0];
+          if (selectedTab) {
+            const { width } = selectedTab.getBoundingClientRect();
+            setPosition({
+              left: selectedTab.offsetLeft,
+              width,
+              opacity: 1,
+            });
+          }
+        }}
+        className="relative flex w-fit items-center rounded-full p-1.5"
+      >
+        {tabs.map((tab, i) => (
+          <Tab
+            key={tab.id}
+            ref={(el: HTMLLIElement | null) => {
+              tabsRef.current[i] = el;
+            }}
+            setPosition={setPosition}
+            onClick={() => onChange(tab.id)}
+            isActive={activeId === tab.id}
+          >
+            <div className="flex items-center justify-center gap-1.5 sm:gap-2 whitespace-nowrap">
+              {tab.icon}
+              <span className="text-xs sm:text-sm font-medium">{tab.label}</span>
+            </div>
+          </Tab>
+        ))}
 
-      <Cursor position={position} />
-    </ul>
+        <Cursor position={position} />
+      </ul>
+    </GlassSurface>
   );
 };
 
@@ -98,7 +114,7 @@ const Tab = React.forwardRef<
           opacity: 1,
         });
       }}
-      className={`relative z-10 block cursor-pointer px-4 py-2 sm:px-5 sm:py-2.5 transition-colors ${
+      className={`relative z-10 block cursor-pointer px-3.5 py-2 sm:px-5 sm:py-2.5 transition-colors ${
         isActive ? "text-white" : "text-white/60 hover:text-white/90"
       }`}
     >
