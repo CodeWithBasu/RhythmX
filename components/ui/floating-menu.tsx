@@ -33,7 +33,7 @@ function MenuTileButton({
   const pendingLeaveRef = useRef(false);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const chars = label.split("");
-  const lockDuration = 24 * chars.length + 240;
+  const lockDuration = 22 * chars.length + 220;
 
   useEffect(() => {
     return () => {
@@ -70,14 +70,14 @@ function MenuTileButton({
       onClick={onClick}
       onMouseEnter={handleEnter}
       onMouseLeave={handleLeave}
-      initial={{ opacity: 0, scale: 0.92 }}
-      animate={{ opacity: 1, scale: 1 }}
-      transition={{ duration: 0.25, delay: 0.03 * index, ease }}
-      whileTap={{ scale: 0.95 }}
-      className={`h-[32px] px-2.5 sm:px-3.5 rounded-full flex items-center justify-center border uppercase text-[10.5px] sm:text-[11px] font-semibold tracking-[0.06em] transition-colors cursor-pointer select-none whitespace-nowrap ${
+      initial={{ opacity: 0, y: -2 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ duration: 0.22, delay: 0.025 * index, ease }}
+      whileTap={{ scale: 0.94 }}
+      className={`h-[28px] px-2.5 sm:px-3 rounded-full flex items-center justify-center uppercase text-[10px] sm:text-[10.5px] font-medium tracking-[0.09em] transition-all duration-200 cursor-pointer select-none whitespace-nowrap ${
         active
-          ? "bg-gradient-to-r from-red-600/90 to-rose-500/85 border-red-400/50 text-white shadow-[0_0_14px_rgba(239,68,68,0.4)]"
-          : "bg-white/[0.05] hover:bg-white/[0.13] border-white/[0.08] hover:border-white/25 text-white/75 hover:text-white"
+          ? "bg-white/[0.14] text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.22),0_0_12px_rgba(239,68,68,0.28)] ring-1 ring-white/20"
+          : "bg-transparent hover:bg-white/[0.07] text-white/60 hover:text-white"
       }`}
     >
       <div className="flex justify-center items-center overflow-hidden" style={{ height: "1.2em" }}>
@@ -91,8 +91,8 @@ function MenuTileButton({
               className="flex flex-col"
               style={{
                 transitionProperty: "transform",
-                transitionDuration: hovered ? "520ms" : "0ms",
-                transitionDelay: hovered ? `${20 * i}ms` : "0ms",
+                transitionDuration: hovered ? "480ms" : "0ms",
+                transitionDelay: hovered ? `${18 * i}ms` : "0ms",
                 transform: hovered ? "translateY(-50%)" : "translateY(0%)",
                 transitionTimingFunction: "cubic-bezier(0.22, 1, 0.36, 1)",
               }}
@@ -145,10 +145,10 @@ export default function FloatingMenu({
 
   const isCompact = viewportWidth < 640;
   const openWidth = isCompact
-    ? Math.max(296, viewportWidth - 24)
-    : Math.min(680, viewportWidth - 40);
+    ? Math.max(280, viewportWidth - 28)
+    : Math.min(548, viewportWidth - 40);
   const rows = isCompact ? Math.ceil(menuItems.length / 3) : 1;
-  const openHeight = isCompact ? 38 + rows * 38 + 8 : 44;
+  const openHeight = isCompact ? 32 + rows * 32 + 8 : 38;
 
   useEffect(() => {
     if (hidden && isOpen) setIsOpen(false);
@@ -174,50 +174,49 @@ export default function FloatingMenu({
       ref={containerRef}
       className="fixed top-4 sm:top-5 left-1/2 z-[70]"
       style={{ x: "-50%", pointerEvents: hidden ? "none" : "auto" }}
-      initial={{ opacity: 0, y: -14 }}
+      initial={{ opacity: 0, y: -12 }}
       animate={{
         opacity: hidden ? 0 : 1,
-        y: hidden ? -72 : 0,
+        y: hidden ? -64 : 0,
       }}
-      transition={{ duration: 0.35, ease }}
+      transition={{ duration: 0.3, ease }}
     >
       <motion.div
-        className="relative overflow-hidden flex flex-col justify-center backdrop-blur-2xl"
+        className="relative overflow-hidden flex flex-col justify-center backdrop-blur-3xl"
         onClick={() => {
           if (!isOpen) setIsOpen(true);
         }}
         style={{
           fontFamily: "'Aeonik TRIAL', 'Inter', sans-serif",
-          letterSpacing: "-0.01em",
           cursor: isOpen ? "default" : "pointer",
           boxShadow:
-            "inset 0 1px 0 rgba(255,255,255,0.14), 0 10px 32px rgba(0,0,0,0.45)",
+            "inset 0 1px 0 rgba(255,255,255,0.16), 0 8px 28px rgba(0,0,0,0.38)",
         }}
         animate={{
-          width: isOpen ? openWidth : 130,
-          height: isOpen ? openHeight : 36,
-          borderRadius: isOpen && isCompact ? 20 : 999,
+          width: isOpen ? openWidth : 108,
+          height: isOpen ? openHeight : 32,
+          borderRadius: isOpen && isCompact ? 18 : 999,
           scale: 1,
         }}
-        whileHover={isOpen ? undefined : { scale: 1.04 }}
+        whileHover={isOpen ? undefined : { scale: 1.03 }}
         transition={{
-          duration: 0.48,
+          duration: 0.42,
           ease,
-          scale: { duration: 0.2, ease },
+          scale: { duration: 0.18, ease },
         }}
       >
-        {/* Sleek glass base layer */}
+        {/* Ultra-minimal clear frosted glass layer */}
         <motion.div
           className="absolute inset-0 pointer-events-none"
           animate={{
             backgroundColor: isOpen
-              ? "rgba(22, 2, 7, 0.78)"
-              : "rgba(255, 255, 255, 0.07)",
+              ? "rgba(18, 2, 6, 0.56)"
+              : "rgba(255, 255, 255, 0.05)",
             borderColor: isOpen
-              ? "rgba(255, 255, 255, 0.16)"
-              : "rgba(255, 255, 255, 0.14)",
+              ? "rgba(255, 255, 255, 0.15)"
+              : "rgba(255, 255, 255, 0.12)",
           }}
-          transition={{ duration: 0.25, ease }}
+          transition={{ duration: 0.22, ease }}
           style={{
             borderWidth: 1,
             borderStyle: "solid",
@@ -225,19 +224,18 @@ export default function FloatingMenu({
           }}
         />
 
-        {/* Subtle crimson sheen */}
+        {/* Delicate red tint edge */}
         <motion.div
           className="absolute inset-0 pointer-events-none"
           animate={{ opacity: isOpen ? 1 : 0 }}
-          transition={{ duration: 0.35, ease }}
+          transition={{ duration: 0.3, ease }}
           style={{
             borderRadius: "inherit",
             background:
-              "radial-gradient(ellipse at 50% 0%, rgba(220, 38, 38, 0.22) 0%, transparent 70%)",
+              "linear-gradient(180deg, rgba(239, 68, 68, 0.12) 0%, transparent 100%)",
           }}
         />
 
-        {/* Closed Pill Trigger (Desktop & Mobile) */}
         <AnimatePresence initial={false} mode="popLayout">
           {!isOpen ? (
             <motion.button
@@ -252,41 +250,40 @@ export default function FloatingMenu({
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
-              transition={{ duration: 0.15 }}
-              className="relative z-10 flex items-center justify-between w-full h-[36px] px-4 cursor-pointer bg-transparent border-0 outline-none"
+              transition={{ duration: 0.12 }}
+              className="relative z-10 flex items-center justify-between w-full h-[32px] px-3.5 cursor-pointer bg-transparent border-0 outline-none"
             >
-              <span className="text-[12px] sm:text-[13px] font-medium leading-none text-white/90 truncate pr-2">
+              <span className="text-[11px] font-medium tracking-[0.04em] leading-none text-white/85 truncate pr-2">
                 {title}
               </span>
-              <div className="flex flex-col gap-[3.5px] items-end shrink-0">
-                <span className="block w-3.5 h-[1.5px] rounded-full bg-white/90" />
-                <span className="block w-2.5 h-[1.5px] rounded-full bg-white/70" />
+              <div className="flex flex-col gap-[3px] items-end shrink-0">
+                <span className="block w-3 h-[1.25px] rounded-full bg-white/85" />
+                <span className="block w-2 h-[1.25px] rounded-full bg-white/60" />
               </div>
             </motion.button>
           ) : isCompact ? (
-            /* Mobile Open: Slim header + 3x2 rounded pill tiles */
             <motion.div
               key="mobile-open"
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
-              transition={{ duration: 0.2 }}
+              transition={{ duration: 0.18 }}
               className="relative z-10 flex flex-col w-full"
             >
-              <div className="flex items-center justify-between px-4 h-[34px]">
-                <span className="text-[12px] font-medium text-white/75 tracking-wide">
+              <div className="flex items-center justify-between px-3.5 h-[30px]">
+                <span className="text-[10.5px] font-medium text-white/60 uppercase tracking-[0.1em]">
                   {title}
                 </span>
                 <button
                   type="button"
                   onClick={() => setIsOpen(false)}
                   aria-label="Close navigation menu"
-                  className="w-6 h-6 rounded-full bg-white/[0.08] hover:bg-white/[0.18] flex items-center justify-center text-white/80 hover:text-white transition-colors"
+                  className="w-5 h-5 rounded-full hover:bg-white/10 flex items-center justify-center text-white/55 hover:text-white transition-colors"
                 >
-                  <span className="text-xs leading-none">✕</span>
+                  <span className="text-[10px] leading-none">✕</span>
                 </button>
               </div>
-              <div className="grid grid-cols-3 gap-1.5 px-2.5 pb-2.5">
+              <div className="grid grid-cols-3 gap-1 px-2 pb-2">
                 {menuItems.map((item, idx) => (
                   <MenuTileButton
                     key={item.label}
@@ -302,16 +299,15 @@ export default function FloatingMenu({
               </div>
             </motion.div>
           ) : (
-            /* Desktop Open: Single ultra-sleek horizontal pill row */
             <motion.div
               key="desktop-open"
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
-              transition={{ duration: 0.2 }}
-              className="relative z-10 flex items-center justify-between gap-1.5 px-2 w-full h-[44px]"
+              transition={{ duration: 0.18 }}
+              className="relative z-10 flex items-center gap-1 px-1.5 w-full h-[38px]"
             >
-              <div className="flex items-center gap-1.5 flex-1 justify-center">
+              <div className="flex items-center gap-0.5 flex-1 justify-center">
                 {menuItems.map((item, idx) => (
                   <MenuTileButton
                     key={item.label}
@@ -325,13 +321,14 @@ export default function FloatingMenu({
                   />
                 ))}
               </div>
+              <div className="w-px h-3.5 bg-white/15 shrink-0" />
               <button
                 type="button"
                 onClick={() => setIsOpen(false)}
                 aria-label="Close navigation menu"
-                className="w-[30px] h-[30px] shrink-0 rounded-full bg-white/[0.06] hover:bg-white/[0.16] border border-white/[0.08] flex items-center justify-center text-white/70 hover:text-white transition-colors mr-0.5 cursor-pointer"
+                className="w-6 h-6 shrink-0 rounded-full hover:bg-white/10 flex items-center justify-center text-white/50 hover:text-white transition-colors mr-0.5 cursor-pointer"
               >
-                <span className="text-[11px] leading-none">✕</span>
+                <span className="text-[10px] leading-none">✕</span>
               </button>
             </motion.div>
           )}
