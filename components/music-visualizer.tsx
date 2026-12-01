@@ -6,6 +6,7 @@ import { motion, AnimatePresence } from "framer-motion"
 import { Upload, Home, Search, Library, PlusCircle, Database, Share2, Users, SkipBack, SkipForward, Shuffle, Repeat, Headphones, Github, Linkedin, Globe, ChevronDown, User, ChevronLeft, ChevronRight } from "lucide-react"
 import Link from "next/link"
 import { ProfileDropdown } from "@/components/ui/profile-dropdown";
+import PulseHeart from "@/components/ui/pulse-heart";
 import { useAuth } from "@/contexts/AuthContext";
 import ElasticSlider from "@/components/ui/elastic-slider"
 import TextType from "@/components/ui/TextType"
@@ -161,7 +162,7 @@ const getSongColor = (title: string) => {
 
 export default function Component() {
 
-  const { user } = useAuth();
+  const { user, loading: authLoading } = useAuth();
   const device = useDevice()
   // 64 bars on mobile is the sweet spot—wider than before, but not edge-to-edge
   const activeBars = device === 'mobile' ? 48 : device === 'tablet' ? 64 : 80;
@@ -189,7 +190,24 @@ export default function Component() {
     const [isAddingSong, setIsAddingSong] = useState(false)
     const [isLyricsExpanded, setIsLyricsExpanded] = useState(false)
     const [likedSongs, setLikedSongs] = useState<string[]>([])
-    
+    const [songLikeCounts, setSongLikeCounts] = useState<Record<string, number>>({})
+
+    const getOrCreateGuestId = useCallback(() => {
+      if (typeof window === 'undefined') return '';
+      try {
+        let guestId = localStorage.getItem('rhythmx_guest_id');
+        if (!guestId || !/^[a-zA-Z0-9_-]{8,64}$/.test(guestId)) {
+          guestId = typeof crypto !== 'undefined' && crypto.randomUUID
+            ? crypto.randomUUID()
+            : `guest_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
+          localStorage.setItem('rhythmx_guest_id', guestId);
+        }
+        return guestId;
+      } catch {
+        return '';
+      }
+    }, []);
+
     useEffect(() => {
       try {
         const saved = localStorage.getItem('rhythmx_liked_songs')
@@ -197,16 +215,110 @@ export default function Component() {
       } catch (e) {}
     }, [])
 
-    const toggleLike = (songId: string, e?: React.MouseEvent) => {
-      if (e) e.stopPropagation()
-      if (!songId) return
+    useEffect(() => {
+      if (authLoading) return;
+      let cancelled = false;
+
+      const syncLikesFromBackend = async () => {
+        try {
+          const headers: Record<string, string> = {};
+          if (user) {
+            const token = await user.getIdToken();
+            if (token) headers['Authorization'] = `Bearer ${token}`;
+          }
+          const guestId = getOrCreateGuestId();
+          const query = guestId ? `?guestId=${encodeURIComponent(guestId)}` : '';
+          const res = await fetch(`${API_BASE}/api/songs/like${query}`, {
+            headers,
+            cache: 'no-store',
+          });
+          if (!res.ok) return;
+          const data = await res.json();
+          if (cancelled) return;
+
+          if (Array.isArray(data.likedIds)) {
+            setLikedSongs(data.likedIds);
+            try {
+              localStorage.setItem('rhythmx_liked_songs', JSON.stringify(data.likedIds));
+            } catch (e) {}
+          }
+          if (data.counts && typeof data.counts === 'object') {
+            setSongLikeCounts(prev => ({ ...prev, ...data.counts }));
+          }
+        } catch (err) {
+          console.error('Failed to load liked songs from backend:', err);
+        }
+      };
+
+      syncLikesFromBackend();
+      return () => {
+        cancelled = true;
+      };
+    }, [user, authLoading, getOrCreateGuestId]);
+
+    const handleSongLike = useCallback(async (songObj: any, nextLiked: boolean, nextCount: number) => {
+      const songKey = songObj?.id || songObj?.title;
+      if (!songKey) return;
+
+      const prevLiked = likedSongs.includes(songKey);
+      const prevCount = songLikeCounts[songKey] ?? songObj?.likesCount ?? 0;
+
       setLikedSongs(prev => {
-        const isLiked = prev.includes(songId)
-        const next = isLiked ? prev.filter(id => id !== songId) : [...prev, songId]
-        localStorage.setItem('rhythmx_liked_songs', JSON.stringify(next))
-        return next
-      })
-    }
+        const next = nextLiked
+          ? (prev.includes(songKey) ? prev : [...prev, songKey])
+          : prev.filter(id => id !== songKey);
+        try {
+          localStorage.setItem('rhythmx_liked_songs', JSON.stringify(next));
+        } catch (e) {}
+        return next;
+      });
+      setSongLikeCounts(prev => ({ ...prev, [songKey]: Math.max(0, nextCount) }));
+
+      const mongoId = songObj?.id;
+      if (!mongoId || !/^[a-fA-F0-9]{24}$/.test(mongoId)) return;
+
+      try {
+        const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+        if (user) {
+          const token = await user.getIdToken();
+          if (token) headers['Authorization'] = `Bearer ${token}`;
+        }
+        const guestId = getOrCreateGuestId();
+        const res = await fetch(`${API_BASE}/api/songs/like`, {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({ songId: mongoId, liked: nextLiked, guestId }),
+        });
+
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = await res.json();
+
+        setLikedSongs(prev => {
+          const next = data.liked
+            ? (prev.includes(songKey) ? prev : [...prev, songKey])
+            : prev.filter(id => id !== songKey);
+          try {
+            localStorage.setItem('rhythmx_liked_songs', JSON.stringify(next));
+          } catch (e) {}
+          return next;
+        });
+        if (typeof data.likesCount === 'number') {
+          setSongLikeCounts(prev => ({ ...prev, [songKey]: data.likesCount }));
+        }
+      } catch (err) {
+        console.error('Failed to update song like:', err);
+        setLikedSongs(prev => {
+          const reverted = prevLiked
+            ? (prev.includes(songKey) ? prev : [...prev, songKey])
+            : prev.filter(id => id !== songKey);
+          try {
+            localStorage.setItem('rhythmx_liked_songs', JSON.stringify(reverted));
+          } catch (e) {}
+          return reverted;
+        });
+        setSongLikeCounts(prev => ({ ...prev, [songKey]: prevCount }));
+      }
+    }, [user, likedSongs, songLikeCounts, getOrCreateGuestId]);
   const [isBuffering, setIsBuffering] = useState(false)
   const [syncOffset, setSyncOffset] = useState(0)
   const [dragActive, setDragActive] = useState(false)
@@ -650,6 +762,11 @@ export default function Component() {
       })
       .then(data => {
         setSongs(data)
+        const counts: Record<string, number> = {}
+        data.forEach((s: any) => {
+          if (s?.id) counts[s.id] = typeof s.likesCount === 'number' ? s.likesCount : 0
+        })
+        setSongLikeCounts(prev => ({ ...counts, ...prev }))
         setError(null)
       })
       .catch(err => {
@@ -1511,10 +1628,21 @@ export default function Component() {
             </div>
 
             {/* Mini Controls */}
-            <div className="flex items-center gap-3 pr-2 shrink-0 text-white" onClick={(e) => e.stopPropagation()}>
-              <button onClick={(e) => toggleLike(currentSongObj.id || currentSongObj.title, e)} className={`hover:scale-110 transition-transform ${likedSongs.includes(currentSongObj.id || currentSongObj.title) ? 'text-red-500' : 'text-white'}`}>
-                  <svg width="20" height="20" viewBox="0 0 24 24" fill={likedSongs.includes(currentSongObj.id || currentSongObj.title) ? "currentColor" : "none"} stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"></path></svg>
-                </button>
+            <div className="flex items-center gap-2 pr-1 shrink-0 text-white" onClick={(e) => e.stopPropagation()}>
+              <PulseHeart
+                key={`mini-like-${currentSongObj.id || currentSongObj.title}`}
+                liked={likedSongs.includes(currentSongObj.id || currentSongObj.title)}
+                count={songLikeCounts[currentSongObj.id || currentSongObj.title] ?? currentSongObj.likesCount ?? 0}
+                onChange={(nextLiked, nextCount) => handleSongLike(currentSongObj, nextLiked, nextCount)}
+                showCount
+                size={18}
+                corner={24}
+                likedColor="#ff4d6d"
+                idleColor="rgba(255, 255, 255, 0.72)"
+                pillColor="rgba(255, 255, 255, 0.1)"
+                textColor="#ffffff"
+                className="shrink-0 backdrop-blur-md"
+              />
               <button 
                 onClick={() => isPlaying ? audioRef.current?.pause() : audioRef.current?.play()}
                 className="w-8 h-8 flex items-center justify-center hover:scale-105 transition-transform"
@@ -1659,12 +1787,20 @@ export default function Component() {
                   </div>
                   
                   {currentSongObj && (
-                      <button 
-                        onClick={(e) => toggleLike(currentSongObj.id || currentSongObj.title, e)}
-                        className={`p-3 rounded-full hover:bg-white/10 transition-all shrink-0 ${likedSongs.includes(currentSongObj.id || currentSongObj.title) ? 'text-red-500' : 'text-white/60 hover:text-white'}`}
-                      >
-                        <svg width="28" height="28" viewBox="0 0 24 24" fill={likedSongs.includes(currentSongObj.id || currentSongObj.title) ? "currentColor" : "none"} stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"></path></svg>
-                      </button>
+                    <PulseHeart
+                      key={`exp-like-${currentSongObj.id || currentSongObj.title}`}
+                      liked={likedSongs.includes(currentSongObj.id || currentSongObj.title)}
+                      count={songLikeCounts[currentSongObj.id || currentSongObj.title] ?? currentSongObj.likesCount ?? 0}
+                      onChange={(nextLiked, nextCount) => handleSongLike(currentSongObj, nextLiked, nextCount)}
+                      showCount
+                      size={24}
+                      corner={28}
+                      likedColor="#ff4d6d"
+                      idleColor="rgba(255, 255, 255, 0.75)"
+                      pillColor="rgba(255, 255, 255, 0.08)"
+                      textColor="#ffffff"
+                      className="shrink-0 backdrop-blur-xl"
+                    />
                   )}
                   </div>
               </div>
