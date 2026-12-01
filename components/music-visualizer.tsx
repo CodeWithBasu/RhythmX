@@ -2178,7 +2178,7 @@ export default function Component() {
       </div>
 
       {/* BOTTOM NAVIGATION BAR */}
-      <div className={`fixed bottom-4 sm:bottom-6 left-4 right-4 sm:left-0 sm:right-0 z-[45] flex justify-center transition-all duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] ${isPlayerExpanded ? 'translate-y-[160%] opacity-0 pointer-events-none' : 'translate-y-0 opacity-100'}`}>
+      <div className={`fixed bottom-4 sm:bottom-6 left-4 right-4 sm:left-0 sm:right-0 z-[45] flex justify-center transition-all duration-700 ease-[cubic-bezier(0.22,1,0.36,1)] ${isPlayerExpanded ? 'translate-y-[160%] opacity-0 pointer-events-none' : 'translate-y-0 opacity-100'}`}>
          <SlideTabs 
            activeId={activeTab}
            onChange={(id) => {
@@ -2202,15 +2202,15 @@ export default function Component() {
         {!isPlayerExpanded && hasAudio && currentSongObj && (
           <motion.div
             key="mini-player"
-            initial={{ opacity: 0, scale: 0.97 }}
+            initial={{ opacity: 0, scale: 0.96 }}
             animate={{
               opacity: 1,
               scale: 1,
-              transition: { duration: 0.22, delay: 0.1, ease: [0.22, 1, 0.36, 1] },
+              transition: { duration: 0.42, delay: 0.24, ease: [0.22, 1, 0.36, 1] },
             }}
             exit={{
               opacity: 0,
-              transition: { duration: 0.18, delay: 0.08, ease: [0.22, 1, 0.36, 1] },
+              transition: { duration: 0.28, delay: 0.14, ease: [0.22, 1, 0.36, 1] },
             }}
             style={{ willChange: "transform, opacity" }}
             className="fixed bottom-[88px] sm:bottom-[96px] inset-x-0 mx-auto w-[min(calc(100vw-24px),540px)] h-[66px] bg-[#1a0207]/90 hover:bg-[#24030b]/95 backdrop-blur-xl border border-white/15 shadow-[0_14px_40px_rgba(0,0,0,0.55)] rounded-[24px] px-3 flex items-center gap-3 cursor-pointer z-[55]"
@@ -2277,26 +2277,26 @@ export default function Component() {
         )}
       </AnimatePresence>
 
-      {/* EXPANDED PLAYER (Seamless Pixel-Matched Tile <-> Full-Screen Clip Morph) */}
+      {/* EXPANDED PLAYER (Slow, Seamless Pixel-Matched Tile <-> Full-Screen Clip Morph) */}
       <AnimatePresence>
         {isPlayerExpanded && (
           <motion.div
             key="expanded-player"
-            initial={{ clipPath: miniTileClip, opacity: 0.78 }}
+            initial={{ clipPath: miniTileClip, opacity: 0.85 }}
             animate={{
               clipPath: "inset(0px 0px 0px 0px round 0px)",
               opacity: 1,
               transition: {
-                clipPath: { duration: 0.42, ease: [0.22, 1, 0.36, 1] },
-                opacity: { duration: 0.2 },
+                clipPath: { duration: 0.72, ease: [0.16, 1, 0.3, 1] },
+                opacity: { duration: 0.32, ease: [0.22, 1, 0.36, 1] },
               },
             }}
             exit={{
               clipPath: miniTileClip,
               opacity: 0,
               transition: {
-                clipPath: { duration: 0.36, ease: [0.32, 0.72, 0, 1] },
-                opacity: { duration: 0.18, delay: 0.16 },
+                clipPath: { duration: 0.68, ease: [0.22, 1, 0.36, 1] },
+                opacity: { duration: 0.28, delay: 0.38, ease: [0.22, 1, 0.36, 1] },
               },
             }}
             className="fixed inset-0 z-[65] overflow-hidden"
@@ -2305,7 +2305,20 @@ export default function Component() {
               background: `radial-gradient(circle at 50% 30%, #9c091e 0%, #3d020d 60%, #0d0002 100%)`
             }}
           >
-            <div className="h-full w-full overflow-y-auto overflow-x-hidden hide-scrollbar">
+            <motion.div
+              initial={{ opacity: 0, scale: 0.97 }}
+              animate={{
+                opacity: 1,
+                scale: 1,
+                transition: { duration: 0.52, delay: 0.14, ease: [0.22, 1, 0.36, 1] },
+              }}
+              exit={{
+                opacity: 0,
+                scale: 0.96,
+                transition: { duration: 0.34, ease: [0.22, 1, 0.36, 1] },
+              }}
+              className="h-full w-full overflow-y-auto overflow-x-hidden hide-scrollbar"
+            >
               <div className="flex flex-col min-h-screen w-full relative">
                 {/* Collapse Button */}
                 <div className="absolute top-0 left-0 right-0 z-[60] flex items-center justify-between px-4 py-6 bg-gradient-to-b from-black/80 to-transparent">
@@ -2634,7 +2647,7 @@ export default function Component() {
 
           </div>
         )}
-            </div>
+            </motion.div>
           </motion.div>
         )}
       </AnimatePresence>
