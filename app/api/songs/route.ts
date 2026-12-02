@@ -47,7 +47,7 @@ export async function POST(request: Request) {
 
     // 2. Process the valid request
     const body = await request.json()
-    const { title, artist, url, language, duration, imageUrl } = body
+    const { title, artist, mood, url, language, duration, imageUrl } = body
 
     if (!title || !url) {
       return new NextResponse(JSON.stringify({ error: 'Title and URL are required' }), { status: 400 })
@@ -59,10 +59,11 @@ export async function POST(request: Request) {
     const newSong = {
       title: String(title).trim(),
       artist: typeof artist === 'string' && artist.trim() ? artist.trim() : 'Unknown Artist',
+      mood: typeof mood === 'string' && mood.trim() && mood.trim().toLowerCase() !== 'auto' ? mood.trim() : null,
       url,
       imageUrl: imageUrl || null,
-      language: language || 'Unknown',
-      duration: duration || 0,
+      language: typeof language === 'string' && language.trim() ? language.trim() : 'Unknown',
+      duration: Math.max(0, Number(duration) || 0),
       createdAt: new Date(),
       uploadedBy: decodedToken.uid, // Track who uploaded the song
       uploadedByEmail: decodedToken.email,
