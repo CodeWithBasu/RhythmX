@@ -137,7 +137,7 @@ export default function FloatingMenu({
   const menuItems: FloatingMenuItem[] = items ?? [
     { label: "All Songs" },
     { label: "Flight" },
-    { label: "Partys" },
+    { label: "Party" },
     { label: "Sad" },
     { label: "Romantic" },
     { label: "Contact" },
@@ -168,11 +168,16 @@ export default function FloatingMenu({
         setIsOpen(false);
       }
     };
+    const keyHandler = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setIsOpen(false);
+    };
     document.addEventListener("mousedown", handler);
     document.addEventListener("touchstart", handler);
+    window.addEventListener("keydown", keyHandler);
     return () => {
       document.removeEventListener("mousedown", handler);
       document.removeEventListener("touchstart", handler);
+      window.removeEventListener("keydown", keyHandler);
     };
   }, [isOpen]);
 
@@ -216,13 +221,12 @@ export default function FloatingMenu({
           width="100%"
           height="100%"
           borderRadius={isOpen ? 26 : 22}
-          distortionScale={-180}
-          displace={0.5}
-          backgroundOpacity={isOpen ? 0.16 : 0.1}
-          saturation={1.25}
-          brightness={50}
-          opacity={0.93}
-          blur={11}
+          refraction={false}
+          backgroundOpacity={isOpen ? 0.34 : 0.24}
+          saturation={1.08}
+          brightness={48}
+          opacity={0.96}
+          blur={18}
           style={{ colorScheme: "dark" }}
           className="w-full h-full [&>div:last-child]:!p-0"
         >
