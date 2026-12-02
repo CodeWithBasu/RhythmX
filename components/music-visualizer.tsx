@@ -4,7 +4,7 @@ import { SlideTabs } from "@/components/ui/slide-tabs";
 import GlassSurface from "@/components/ui/glass-surface";
 import React, { useState, useEffect, useRef, useMemo, useCallback } from "react"
 import { motion, AnimatePresence } from "framer-motion"
-import { Upload, Home, Search, Library, PlusCircle, Database, Share2, Users, SkipBack, SkipForward, Shuffle, Repeat, Headphones, Github, Linkedin, Globe, ChevronDown, ChevronUp, User, ChevronLeft, ChevronRight, X, Mail, Send, Check, Heart, AlertCircle, RotateCcw, Sparkles, Clock } from "lucide-react"
+import { Upload, Home, Search, Library, PlusCircle, Database, Share2, Users, SkipBack, SkipForward, Shuffle, Repeat, Headphones, Github, Linkedin, Globe, ChevronDown, ChevronUp, User, ChevronLeft, ChevronRight, X, Mail, Send, Check, Heart, AlertCircle, RotateCcw, Sparkles, Clock, FolderOpen, ListMusic, Disc3 } from "lucide-react"
 import Link from "next/link"
 import { ProfileDropdown } from "@/components/ui/profile-dropdown";
 import PulseHeart from "@/components/ui/pulse-heart";
@@ -345,6 +345,7 @@ export default function Component() {
       window.removeEventListener('focus', loadSettingsFromStorage);
       window.removeEventListener('storage', loadSettingsFromStorage);
       if (fadeIntervalRef.current) clearInterval(fadeIntervalRef.current);
+      localObjectUrlsRef.current.forEach((url) => URL.revokeObjectURL(url));
     };
   }, []);
     const [isAddingSong, setIsAddingSong] = useState(false)
@@ -353,6 +354,9 @@ export default function Component() {
     const [songLikeCounts, setSongLikeCounts] = useState<Record<string, number>>({})
     const [recentHistoryKeys, setRecentHistoryKeys] = useState<string[]>([])
     const [recentSearchTerms, setRecentSearchTerms] = useState<string[]>([])
+    const [libraryFilter, setLibraryFilter] = useState<'all' | 'uploads' | 'liked' | 'recent' | 'local'>('all')
+    const [localTracks, setLocalTracks] = useState<any[]>([])
+    const localObjectUrlsRef = useRef<string[]>([])
     const searchInputRef = useRef<HTMLInputElement | null>(null)
     const [miniTileClip, setMiniTileClip] = useState("inset(78% 12px 96px 12px round 24px)")
 
@@ -986,20 +990,65 @@ export default function Component() {
     }
   }
 
+  const loadLocalAudioFiles = useCallback(async (fileList: FileList | File[]) => {
+    const audioFiles = Array.from(fileList).filter(
+      (f) => f.type.startsWith('audio/') || /\.(mp3|wav|ogg|m4a|flac|aac)$/i.test(f.name)
+    );
+
+    if (audioFiles.length === 0) {
+      toast.error("Please choose valid audio files (.mp3, .wav, .m4a, .flac).");
+      return;
+    }
+
+    const createdTracks = await Promise.all(
+      audioFiles.map(
+        (file, idx) =>
+          new Promise<any>((resolve) => {
+            const audioUrl = URL.createObjectURL(file);
+            localObjectUrlsRef.current.push(audioUrl);
+            const fallbackTitle = file.name.replace(/\.[^/.]+$/, "");
+            const probe = new Audio();
+            probe.src = audioUrl;
+
+            const finalize = (durationSec: number) => {
+              resolve({
+                id: `local-${Date.now()}-${idx}-${Math.random().toString(36).slice(2, 6)}`,
+                title: fallbackTitle,
+                artist: "Local Audio File",
+                language: "Offline",
+                duration: durationSec,
+                url: audioUrl,
+                imageUrl: null,
+                isLocal: true,
+              });
+            };
+
+            probe.onloadedmetadata = () => {
+              const dur = Number.isFinite(probe.duration) ? Math.floor(probe.duration) : 0;
+              finalize(dur);
+            };
+            probe.onerror = () => finalize(0);
+          })
+      )
+    );
+
+    setLocalTracks((prev) => [...createdTracks, ...prev]);
+    setLibraryFilter('local');
+    toast.success(
+      createdTracks.length === 1
+        ? `Playing "${createdTracks[0].title}" from your device`
+        : `Loaded ${createdTracks.length} audio tracks into Offline Studio`
+    );
+    playSongRef.current(createdTracks[0]);
+  }, []);
+
   const handleDrop = (e: React.DragEvent) => {
     e.preventDefault()
     e.stopPropagation()
     setDragActive(false)
-    
-    if (e.dataTransfer.files && e.dataTransfer.files[0]) {
-      const file = e.dataTransfer.files[0]
-      if (file.type.startsWith('audio/')) {
-        setSelectedFile(file)
-        setNewSongMeta({
-          ...newSongMeta,
-          title: file.name.replace(/\.[^/.]+$/, "")
-        })
-      }
+
+    if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
+      loadLocalAudioFiles(e.dataTransfer.files);
     }
   }
 
@@ -1237,40 +1286,10 @@ export default function Component() {
   }, [is8DMode, isPlaying]);
 
   const handleFileUpload = async (event: React.ChangeEvent<HTMLInputElement>) => {
-    const file = event.target.files?.[0]
-    if (!file) return
-
-    if (!file.type.startsWith("audio/")) {
-      toast.error("Please select a valid audio file.")
-      return
-    }
-
-    try {
-      const audioUrl = URL.createObjectURL(file)
-
-      if (audioRef.current) {
-        // Stop current playback
-        if (isPlaying) {
-          audioRef.current.pause()
-          setIsPlaying(false)
-        }
-
-        // Set new source
-        audioRef.current.src = audioUrl
-        audioRef.current.load()
-
-        setCurrentTrack(`~/ ${file.name.replace(/\.[^/.]+$/, "")}`)
-        setHasAudio(true)
-
-        // Trigger initial animation
-        setShowInitialAnimation(true)
-        setTimeout(() => setShowInitialAnimation(false), 2000)
-
-        console.log("Audio file loaded:", file.name)
-      }
-    } catch (error) {
-      console.error("Error loading audio file:", error)
-    }
+    const files = event.target.files
+    if (!files || files.length === 0) return
+    await loadLocalAudioFiles(files)
+    event.target.value = ''
   }
 
   const playSong = async (song: any) => {
@@ -2485,63 +2504,414 @@ export default function Component() {
 
             {activeTab === 'library' && (() => {
               const userUploads = user ? songs.filter(s => s.uploadedBy === user.uid) : [];
+              const likedList = songs.filter(s => likedSongs.includes(s.id || s.title));
+              const recentHistorySet = new Set(recentHistoryKeys);
+              const recentList = recentHistoryKeys.length > 0
+                ? recentlyPlayedSongs.filter(s => recentHistorySet.has(s.id || s._id || s.title))
+                : [];
+
+              const seenKeys = new Set<string>();
+              const allPersonalPool: any[] = [];
+              [...localTracks, ...userUploads, ...likedList, ...recentList].forEach((s) => {
+                const k = s.id || s._id || s.title;
+                if (k && !seenKeys.has(k)) {
+                  seenKeys.add(k);
+                  allPersonalPool.push(s);
+                }
+              });
+
+              const displayedLibrarySongs =
+                libraryFilter === 'uploads'
+                  ? userUploads
+                  : libraryFilter === 'liked'
+                  ? likedList
+                  : libraryFilter === 'recent'
+                  ? recentList
+                  : libraryFilter === 'local'
+                  ? localTracks
+                  : allPersonalPool.length > 0
+                  ? allPersonalPool
+                  : songs.slice(0, 8);
+
+              const totalDurationMin = Math.max(
+                0,
+                Math.round(
+                  allPersonalPool.reduce((acc, s) => acc + (typeof s.duration === 'number' ? s.duration : 0), 0) / 60
+                )
+              );
+
+              const libraryFilterTabs: { id: 'all' | 'uploads' | 'liked' | 'recent' | 'local'; label: string; count: number }[] = [
+                { id: 'all', label: 'All Studio', count: allPersonalPool.length },
+                { id: 'liked', label: 'Liked', count: likedList.length },
+                { id: 'recent', label: 'Recent', count: recentList.length },
+                { id: 'uploads', label: 'Uploads', count: userUploads.length },
+                { id: 'local', label: 'Offline', count: localTracks.length },
+              ];
+
               return (
-                <div className="space-y-6 pt-20 sm:pt-20 px-6 max-w-5xl mx-auto w-full">
+                <div className="space-y-7 pt-20 sm:pt-20 px-6 max-w-5xl mx-auto w-full">
+                  {/* Hidden Multi-File Input for Local Audio Studio */}
+                  <input
+                    ref={localFileRef}
+                    type="file"
+                    accept="audio/*"
+                    multiple
+                    onChange={handleFileUpload}
+                    className="hidden"
+                  />
+
+                  {/* Hero Header */}
                   <div className="flex flex-wrap items-center justify-between gap-4">
-                    <div className="flex items-center gap-3">
+                    <div className="flex items-center gap-3.5">
                       <button
                         type="button"
                         onClick={() => setActiveTab('home')}
-                        className="w-9 h-9 rounded-full bg-white/[0.08] hover:bg-white/[0.16] border border-white/15 flex items-center justify-center text-white transition-colors"
+                        className="w-10 h-10 rounded-full bg-white/[0.08] hover:bg-white/[0.16] border border-white/15 flex items-center justify-center text-white transition-colors shrink-0"
                         aria-label="Back to Home"
                       >
                         <ChevronLeft className="w-4 h-4" />
                       </button>
-                      <h2 className="text-2xl sm:text-3xl font-bold text-white">Your Library</h2>
+                      <div>
+                        <div className="flex items-center gap-2.5">
+                          <h2 className="text-2xl sm:text-3xl font-bold text-white tracking-tight">Your Library</h2>
+                          {allPersonalPool.length > 0 && (
+                            <span className="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-white/[0.08] border border-white/15 text-white/75">
+                              {allPersonalPool.length} tracks • {totalDurationMin}m
+                            </span>
+                          )}
+                        </div>
+                        <p className="text-xs text-white/55 mt-0.5">
+                          Favorites, offline audio studio, uploads &amp; followed artists
+                        </p>
+                      </div>
                     </div>
-                    <div className="flex items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={() => setActiveTab('liked')}
-                        className="flex items-center gap-1.5 bg-white/[0.08] hover:bg-white/[0.15] border border-white/10 text-white px-3.5 py-2 rounded-full text-xs font-medium transition-colors"
-                      >
-                        <Heart className="w-3.5 h-3.5 text-[#ff4d6d] fill-[#ff4d6d]" />
-                        Liked ({likedSongs.length})
-                      </button>
+
+                    <div className="flex flex-wrap items-center gap-2">
+                      {(allPersonalPool.length > 0 || songs.length > 0) && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const pool = allPersonalPool.length > 0 ? allPersonalPool : songs;
+                            setIsShuffle(true);
+                            handleSelectSong(pool[Math.floor(Math.random() * pool.length)]);
+                          }}
+                          className="flex items-center gap-1.5 bg-white/[0.08] hover:bg-white/[0.16] border border-white/15 text-white px-4 py-2 rounded-full text-xs font-semibold transition-colors"
+                        >
+                          <Shuffle className="w-3.5 h-3.5 text-rose-300" />
+                          Shuffle Studio
+                        </button>
+                      )}
                       <button
                         type="button"
                         onClick={() => setIsAddingSong(true)}
-                        className="flex items-center gap-2 bg-gradient-to-r from-red-600 to-rose-500 hover:brightness-110 text-white px-4 py-2 rounded-full text-xs sm:text-sm font-semibold shadow-lg transition-all"
+                        className="flex items-center gap-1.5 bg-gradient-to-r from-red-600 to-rose-500 hover:brightness-110 text-white px-4 py-2 rounded-full text-xs sm:text-sm font-semibold shadow-[0_8px_24px_rgba(220,38,38,0.35)] transition-all"
                       >
                         <PlusCircle className="w-4 h-4" />
                         Add Song
                       </button>
                     </div>
                   </div>
-                  
-                  {!user ? (
-                    <div className="text-center text-white/55 pt-16 pb-20 border border-white/10 rounded-[24px] bg-white/[0.05] backdrop-blur-xl">
-                      <Database className="w-12 h-12 mx-auto mb-4 text-red-500 opacity-60" />
-                      <p className="font-medium mb-4">Sign in to view and manage your uploaded tracks</p>
-                      <Link href="/signin" className="inline-block bg-gradient-to-r from-red-600 to-rose-500 text-white px-6 py-2.5 rounded-full font-semibold text-sm shadow-lg hover:brightness-110 transition-all">Sign In</Link>
+
+                  {/* Interactive 4-Card Bento Collection Grid */}
+                  <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
+                    <div
+                      onClick={() => setLibraryFilter('liked')}
+                      className={`group relative overflow-hidden rounded-3xl p-4 sm:p-5 border cursor-pointer transition-all hover:scale-[1.02] ${
+                        libraryFilter === 'liked'
+                          ? 'bg-gradient-to-br from-rose-600/35 to-red-950/60 border-rose-400/50 shadow-[0_12px_32px_rgba(244,63,94,0.25)]'
+                          : 'bg-gradient-to-br from-rose-600/20 to-white/[0.04] border-white/12 hover:border-rose-400/35'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between mb-3">
+                        <div className="w-10 h-10 rounded-2xl bg-rose-500/20 border border-rose-400/30 flex items-center justify-center">
+                          <Heart className="w-5 h-5 text-[#ff4d6d] fill-[#ff4d6d]" />
+                        </div>
+                        {likedList.length > 0 && (
+                          <button
+                            type="button"
+                            aria-label="Play liked songs"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              handleSelectSong(likedList[0]);
+                            }}
+                            className="w-8 h-8 rounded-full bg-white/15 hover:bg-rose-500 text-white flex items-center justify-center opacity-0 group-hover:opacity-100 transition-all shadow-md"
+                          >
+                            <svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor" className="ml-0.5"><path d="M8 5v14l11-7z"/></svg>
+                          </button>
+                        )}
+                      </div>
+                      <h3 className="font-bold text-sm sm:text-base text-white">Liked Favorites</h3>
+                      <p className="text-xs text-white/60 mt-0.5">{likedList.length} saved {likedList.length === 1 ? 'track' : 'tracks'}</p>
                     </div>
-                  ) : isLoadingSongs ? (
-                    <div className="flex flex-col gap-3">
-                      {Array.from({ length: 4 }).map((_, i) => (
-                        <div key={i} className="h-16 rounded-[24px] bg-white/[0.06] animate-pulse border border-white/10" />
-                      ))}
+
+                    <div
+                      onClick={() => setLibraryFilter('uploads')}
+                      className={`group relative overflow-hidden rounded-3xl p-4 sm:p-5 border cursor-pointer transition-all hover:scale-[1.02] ${
+                        libraryFilter === 'uploads'
+                          ? 'bg-gradient-to-br from-red-600/35 to-red-950/60 border-red-400/50 shadow-[0_12px_32px_rgba(220,38,38,0.25)]'
+                          : 'bg-white/[0.06] backdrop-blur-xl border-white/12 hover:bg-white/[0.1]'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between mb-3">
+                        <div className="w-10 h-10 rounded-2xl bg-red-500/20 border border-red-400/30 flex items-center justify-center">
+                          <Database className="w-5 h-5 text-red-300" />
+                        </div>
+                        <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-white/10 text-white/75">
+                          {user ? 'Cloud' : 'Sign In'}
+                        </span>
+                      </div>
+                      <h3 className="font-bold text-sm sm:text-base text-white">Cloud Uploads</h3>
+                      <p className="text-xs text-white/60 mt-0.5">{userUploads.length} uploaded {userUploads.length === 1 ? 'track' : 'tracks'}</p>
                     </div>
-                  ) : userUploads.length > 0 ? (
-                    <div className="flex flex-col gap-3">
-                      {userUploads.map((song, idx) => renderTrackRow(song, idx, 'library', { showLike: true }))}
+
+                    <div
+                      onClick={() => {
+                        if (localTracks.length === 0) {
+                          localFileRef.current?.click();
+                        } else {
+                          setLibraryFilter('local');
+                        }
+                      }}
+                      className={`group relative overflow-hidden rounded-3xl p-4 sm:p-5 border cursor-pointer transition-all hover:scale-[1.02] ${
+                        libraryFilter === 'local'
+                          ? 'bg-gradient-to-br from-amber-500/25 to-red-950/60 border-amber-400/45 shadow-[0_12px_32px_rgba(245,158,11,0.2)]'
+                          : 'bg-white/[0.06] backdrop-blur-xl border-white/12 hover:bg-white/[0.1]'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between mb-3">
+                        <div className="w-10 h-10 rounded-2xl bg-amber-500/20 border border-amber-400/30 flex items-center justify-center">
+                          <Disc3 className={`w-5 h-5 text-amber-300 ${isPlaying && currentSongObj?.isLocal ? 'animate-spin' : ''}`} />
+                        </div>
+                        <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-white/10 text-white/75">
+                          Offline
+                        </span>
+                      </div>
+                      <h3 className="font-bold text-sm sm:text-base text-white">Local Studio</h3>
+                      <p className="text-xs text-white/60 mt-0.5">{localTracks.length} loaded files</p>
                     </div>
-                  ) : (
-                    <div className="text-center text-white/55 pt-16 pb-20 border border-white/10 rounded-[24px] bg-white/[0.05] backdrop-blur-xl">
-                      <Database className="w-12 h-12 mx-auto mb-4 text-red-500 opacity-60" />
-                      <p className="font-medium mb-4">You haven&apos;t uploaded any songs yet</p>
-                      <button onClick={() => setIsAddingSong(true)} className="bg-white/10 hover:bg-white/20 text-white px-6 py-2.5 rounded-full font-medium transition-colors">Upload Your First Song</button>
+
+                    <div
+                      onClick={() => setLibraryFilter('recent')}
+                      className={`group relative overflow-hidden rounded-3xl p-4 sm:p-5 border cursor-pointer transition-all hover:scale-[1.02] ${
+                        libraryFilter === 'recent'
+                          ? 'bg-gradient-to-br from-rose-500/30 to-red-950/60 border-rose-400/50 shadow-[0_12px_32px_rgba(220,38,38,0.2)]'
+                          : 'bg-white/[0.06] backdrop-blur-xl border-white/12 hover:bg-white/[0.1]'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between mb-3">
+                        <div className="w-10 h-10 rounded-2xl bg-white/10 border border-white/20 flex items-center justify-center">
+                          <ListMusic className="w-5 h-5 text-rose-200" />
+                        </div>
+                        <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-white/10 text-white/75">
+                          History
+                        </span>
+                      </div>
+                      <h3 className="font-bold text-sm sm:text-base text-white">Recent Queue</h3>
+                      <p className="text-xs text-white/60 mt-0.5">{recentList.length} played {recentList.length === 1 ? 'track' : 'tracks'}</p>
                     </div>
+                  </div>
+
+                  {/* Interactive Offline Drag & Drop Audio Zone */}
+                  <div
+                    onDragEnter={handleDrag}
+                    onDragOver={handleDrag}
+                    onDragLeave={handleDrag}
+                    onDrop={handleDrop}
+                    className={`rounded-3xl p-4 sm:p-5 border border-dashed transition-all flex flex-col sm:flex-row items-center justify-between gap-4 ${
+                      dragActive
+                        ? 'bg-red-600/20 border-rose-400 shadow-[0_0_30px_rgba(244,63,94,0.3)] scale-[1.01]'
+                        : 'bg-white/[0.05] backdrop-blur-xl border-white/20 hover:border-white/35'
+                    }`}
+                  >
+                    <div className="flex items-center gap-3.5 text-center sm:text-left">
+                      <div className="w-11 h-11 rounded-2xl bg-red-600/20 border border-red-500/30 flex items-center justify-center text-rose-300 shrink-0 mx-auto sm:mx-0">
+                        <FolderOpen className="w-5 h-5" />
+                      </div>
+                      <div>
+                        <h3 className="text-sm font-bold text-white">
+                          {dragActive ? 'Drop your audio tracks to play now' : 'Instant Offline Audio Studio'}
+                        </h3>
+                        <p className="text-xs text-white/60 mt-0.5">
+                          Drag &amp; drop MP3, WAV, or FLAC files here to test in the 8D visualizer right away
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-2 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => localFileRef.current?.click()}
+                        className="px-4 py-2 rounded-full bg-white/[0.1] hover:bg-white/[0.2] border border-white/15 text-xs font-semibold text-white transition-colors"
+                      >
+                        Browse Device
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setIsAddingSong(true)}
+                        className="px-4 py-2 rounded-full bg-gradient-to-r from-red-600 to-rose-500 hover:brightness-110 text-xs font-semibold text-white shadow-md transition-all"
+                      >
+                        Save to Cloud
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Followed / Suggested Artists Strip */}
+                  {(followedArtists.length > 0 || topSearchArtists.length > 0) && (
+                    <section className="space-y-3">
+                      <div className="flex items-center justify-between">
+                        <h3 className="text-xs font-bold text-white/75 uppercase tracking-wider flex items-center gap-2">
+                          <Headphones className="w-4 h-4 text-rose-300" />
+                          {followedArtists.length > 0 ? `Following (${followedArtists.length})` : 'Follow Artists from Library'}
+                        </h3>
+                      </div>
+
+                      {followedArtists.length > 0 ? (
+                        <div className="flex flex-wrap gap-2">
+                          {followedArtists.map((artist) => (
+                            <div
+                              key={artist}
+                              className="inline-flex items-center gap-2 pl-2 pr-1.5 py-1.5 rounded-full bg-white/[0.08] hover:bg-white/[0.14] border border-white/15 text-xs text-white transition-colors"
+                            >
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setActiveTab('search');
+                                  setSearchQuery(artist);
+                                  mainScrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
+                                }}
+                                className="inline-flex items-center gap-2 font-semibold"
+                              >
+                                <span className="w-6 h-6 rounded-full bg-gradient-to-br from-red-500 to-rose-600 text-[11px] font-bold flex items-center justify-center uppercase">
+                                  {artist.charAt(0)}
+                                </span>
+                                <span>{artist}</span>
+                              </button>
+                              <button
+                                type="button"
+                                aria-label={`Unfollow ${artist}`}
+                                onClick={() => toggleFollowArtist(artist)}
+                                className="p-1 rounded-full text-white/45 hover:text-white hover:bg-white/10 transition-colors"
+                              >
+                                <X className="w-3 h-3" />
+                              </button>
+                            </div>
+                          ))}
+                        </div>
+                      ) : (
+                        <div className="flex flex-wrap gap-2">
+                          {topSearchArtists.map((artist) => (
+                            <button
+                              key={artist.name}
+                              type="button"
+                              onClick={() => toggleFollowArtist(artist.name)}
+                              className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-white/[0.06] hover:bg-white/[0.14] border border-white/12 text-xs text-white/85 transition-colors"
+                            >
+                              <span className="font-semibold">+ Follow {artist.name}</span>
+                              <span className="text-[10px] text-white/45">{artist.count}</span>
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                    </section>
                   )}
+
+                  {/* Filter Segmented Bar & Tracks List */}
+                  <section className="space-y-4">
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                      <div className="inline-flex items-center gap-1 p-1 rounded-full bg-white/[0.06] border border-white/10 overflow-x-auto max-w-full hide-scrollbar">
+                        {libraryFilterTabs.map((tab) => {
+                          const isActive = libraryFilter === tab.id;
+                          return (
+                            <button
+                              key={tab.id}
+                              type="button"
+                              onClick={() => setLibraryFilter(tab.id)}
+                              className={`px-3.5 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap transition-all ${
+                                isActive
+                                  ? 'bg-gradient-to-r from-red-600 to-rose-500 text-white shadow'
+                                  : 'text-white/65 hover:text-white hover:bg-white/[0.06]'
+                              }`}
+                            >
+                              {tab.label} ({tab.count})
+                            </button>
+                          );
+                        })}
+                      </div>
+
+                      {libraryFilter === 'all' && allPersonalPool.length === 0 && songs.length > 0 && (
+                        <span className="text-xs text-white/50">Showing studio highlights from community library</span>
+                      )}
+                    </div>
+
+                    {isLoadingSongs ? (
+                      <div className="flex flex-col gap-3">
+                        {Array.from({ length: 4 }).map((_, i) => (
+                          <div key={i} className="h-16 rounded-[24px] bg-white/[0.06] animate-pulse border border-white/10" />
+                        ))}
+                      </div>
+                    ) : libraryFilter === 'uploads' && !user ? (
+                      <div className="text-center text-white/55 py-12 px-6 border border-white/10 rounded-[24px] bg-white/[0.05] backdrop-blur-xl">
+                        <Database className="w-10 h-10 mx-auto mb-3 text-red-400/70" />
+                        <p className="font-medium mb-4">Sign in to view and manage your cloud-uploaded tracks</p>
+                        <Link href="/signin" className="inline-block bg-gradient-to-r from-red-600 to-rose-500 text-white px-6 py-2.5 rounded-full font-semibold text-sm shadow-lg hover:brightness-110 transition-all">Sign In</Link>
+                      </div>
+                    ) : displayedLibrarySongs.length > 0 ? (
+                      <div className="flex flex-col gap-3">
+                        {displayedLibrarySongs.map((song, idx) =>
+                          renderTrackRow(song, idx, `library-${libraryFilter}`, { showLike: !song.isLocal })
+                        )}
+                      </div>
+                    ) : (
+                      <div className="text-center text-white/55 py-12 px-6 border border-white/10 rounded-[24px] bg-white/[0.05] backdrop-blur-xl space-y-4">
+                        <Disc3 className="w-10 h-10 mx-auto text-rose-400/60" />
+                        <div>
+                          <p className="font-semibold text-white">
+                            {libraryFilter === 'uploads'
+                              ? "You haven't uploaded any cloud tracks yet"
+                              : libraryFilter === 'liked'
+                              ? "You haven't liked any tracks yet"
+                              : libraryFilter === 'recent'
+                              ? "No tracks played in this session yet"
+                              : "No local files loaded yet"}
+                          </p>
+                          <p className="text-xs text-white/55 mt-1">
+                            {libraryFilter === 'local'
+                              ? 'Drop an audio file above or browse from your device.'
+                              : libraryFilter === 'uploads'
+                              ? 'Upload a song to share and access it from anywhere.'
+                              : 'Tap any song from Home or Search to build your collection.'}
+                          </p>
+                        </div>
+                        <div className="flex items-center justify-center gap-3">
+                          {libraryFilter === 'local' ? (
+                            <button
+                              type="button"
+                              onClick={() => localFileRef.current?.click()}
+                              className="px-5 py-2 rounded-full bg-gradient-to-r from-red-600 to-rose-500 text-white text-xs font-bold shadow-lg hover:brightness-110 transition-all"
+                            >
+                              Choose Audio File
+                            </button>
+                          ) : libraryFilter === 'uploads' ? (
+                            <button
+                              type="button"
+                              onClick={() => setIsAddingSong(true)}
+                              className="px-5 py-2 rounded-full bg-gradient-to-r from-red-600 to-rose-500 text-white text-xs font-bold shadow-lg hover:brightness-110 transition-all"
+                            >
+                              Upload Track
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => setActiveTab('search')}
+                              className="px-5 py-2 rounded-full bg-white/[0.1] hover:bg-white/[0.2] text-white text-xs font-bold transition-colors"
+                            >
+                              Explore Music
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    )}
+                  </section>
                 </div>
               );
             })()}
@@ -2690,20 +3060,22 @@ export default function Component() {
 
                 {/* Mini Controls */}
                 <div className="flex items-center gap-1.5 pr-0.5 shrink-0 text-white" onClick={(e) => e.stopPropagation()}>
-                  <PulseHeart
-                    key={`mini-like-${currentSongObj.id || currentSongObj.title}`}
-                    liked={likedSongs.includes(currentSongObj.id || currentSongObj.title)}
-                    count={songLikeCounts[currentSongObj.id || currentSongObj.title] ?? currentSongObj.likesCount ?? 0}
-                    onChange={(nextLiked, nextCount) => handleSongLike(currentSongObj, nextLiked, nextCount)}
-                    showCount
-                    size={18}
-                    corner={24}
-                    likedColor="#ff4d6d"
-                    idleColor="rgba(255, 255, 255, 0.72)"
-                    pillColor="rgba(255, 255, 255, 0.1)"
-                    textColor="#ffffff"
-                    className="shrink-0 backdrop-blur-md"
-                  />
+                  {!currentSongObj.isLocal && (
+                    <PulseHeart
+                      key={`mini-like-${currentSongObj.id || currentSongObj.title}`}
+                      liked={likedSongs.includes(currentSongObj.id || currentSongObj.title)}
+                      count={songLikeCounts[currentSongObj.id || currentSongObj.title] ?? currentSongObj.likesCount ?? 0}
+                      onChange={(nextLiked, nextCount) => handleSongLike(currentSongObj, nextLiked, nextCount)}
+                      showCount
+                      size={18}
+                      corner={24}
+                      likedColor="#ff4d6d"
+                      idleColor="rgba(255, 255, 255, 0.72)"
+                      pillColor="rgba(255, 255, 255, 0.1)"
+                      textColor="#ffffff"
+                      className="shrink-0 backdrop-blur-md"
+                    />
+                  )}
                   <button
                     type="button"
                     onClick={togglePlayback}
@@ -2867,7 +3239,7 @@ export default function Component() {
                           )}
                         </div>
                         
-                        {currentSongObj && (
+                        {currentSongObj && !currentSongObj.isLocal && (
                           <PulseHeart
                             key={`exp-like-${currentSongObj.id || currentSongObj.title}`}
                             liked={likedSongs.includes(currentSongObj.id || currentSongObj.title)}
@@ -3083,20 +3455,39 @@ export default function Component() {
             <div className={`bg-[#181818] rounded-2xl p-6 shadow-2xl mb-8 transition-opacity duration-500 ${isLyricsExpanded ? 'hidden' : 'block'}`}>
                <h3 className="text-white font-bold text-lg mb-4">Explore {currentSongObj?.artist || 'Artist'}</h3>
                <div className="flex gap-4 overflow-x-auto pb-4 snap-x hide-scrollbar">
-                  <div className="w-32 shrink-0 snap-start">
-                     <div className="w-full aspect-square bg-white/10 rounded-lg overflow-hidden relative">
-                       {albumArtUrl && <img src={albumArtUrl} className="w-full h-full object-cover" />}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const artistQuery = currentSongObj?.artist && currentSongObj.artist !== 'Unknown Artist' ? currentSongObj.artist : '';
+                      setIsPlayerExpanded(false);
+                      setActiveTab('search');
+                      setSearchQuery(artistQuery);
+                      mainScrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
+                    }}
+                    className="w-32 shrink-0 snap-start text-left group cursor-pointer"
+                  >
+                     <div className="w-full aspect-square bg-white/10 rounded-lg overflow-hidden relative group-hover:scale-[1.03] transition-transform">
+                       {albumArtUrl && <img src={albumArtUrl} alt={currentSongObj?.artist || 'Artist'} className="w-full h-full object-cover" />}
                        <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/20 to-transparent" />
                        <span className="absolute bottom-2 left-2 right-2 font-bold text-white text-sm line-clamp-2">Songs by {currentSongObj?.artist || 'Artist'}</span>
                      </div>
-                  </div>
-                  <div className="w-32 shrink-0 snap-start">
-                     <div className="w-full aspect-square bg-white/10 rounded-lg overflow-hidden relative">
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsPlayerExpanded(false);
+                      setActiveTab('search');
+                      setSearchQuery('');
+                      mainScrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
+                    }}
+                    className="w-32 shrink-0 snap-start text-left group cursor-pointer"
+                  >
+                     <div className="w-full aspect-square bg-white/10 rounded-lg overflow-hidden relative group-hover:scale-[1.03] transition-transform">
                        <div className="absolute inset-0 bg-gradient-to-br from-red-600/50 to-pink-500/50" />
-                       {albumArtUrl && <img src={albumArtUrl} className="w-full h-full object-cover mix-blend-overlay opacity-50" />}
+                       {albumArtUrl && <img src={albumArtUrl} alt="Discover similar artists" className="w-full h-full object-cover mix-blend-overlay opacity-50" />}
                        <span className="absolute bottom-2 left-2 right-2 font-bold text-white text-sm line-clamp-2">Similar Artists</span>
                      </div>
-                  </div>
+                  </button>
                </div>
             </div>
 
