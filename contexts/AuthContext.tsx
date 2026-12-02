@@ -1,7 +1,7 @@
 "use client";
 
 import React, { createContext, useContext, useEffect, useState } from 'react';
-import { onAuthStateChanged, User, signInWithPopup, signInWithRedirect, signOut, signInWithCredential, GoogleAuthProvider } from 'firebase/auth';
+import { onAuthStateChanged, User, signInWithPopup, signInWithRedirect, getRedirectResult, signOut, signInWithCredential, GoogleAuthProvider } from 'firebase/auth';
 import { auth, googleProvider } from '@/lib/firebase';
 import { Capacitor } from '@capacitor/core';
 import { FirebaseAuthentication } from '@capacitor-firebase/authentication';
@@ -25,6 +25,9 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
+    getRedirectResult(auth).catch((err) => {
+      console.warn("Google redirect sign-in failed:", err);
+    });
     const unsubscribe = onAuthStateChanged(auth, (currentUser) => {
       setUser(currentUser);
       setLoading(false);
@@ -35,20 +38,25 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
   const signInWithGoogle = async () => {
     try {
       if (Capacitor.isNativePlatform()) {
-        // Use Native Android/iOS Google Sign In
         const result = await FirebaseAuthentication.signInWithGoogle();
-        if (result.credential?.idToken) {
-          const credential = GoogleAuthProvider.credential(result.credential.idToken);
-          await signInWithCredential(auth, credential);
+        if (!result.credential?.idToken) {
+          throw new Error("Native Google sign-in did not return an ID token.");
         }
+        const credential = GoogleAuthProvider.credential(result.credential.idToken);
+        await signInWithCredential(auth, credential);
       } else {
-        // Use Web Popup Google Sign In
         try {
           await signInWithPopup(auth, googleProvider);
         } catch (popupError: any) {
-          console.warn("Popup blocked or closed, falling back to redirect...", popupError);
-          // If the browser blocks the popup or closes it instantly, fallback to full page redirect
-          await signInWithRedirect(auth, googleProvider);
+          const code = popupError?.code;
+          if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
+            throw popupError;
+          }
+          if (code === 'auth/popup-blocked') {
+            await signInWithRedirect(auth, googleProvider);
+            return;
+          }
+          throw popupError;
         }
       }
     } catch (error) {
