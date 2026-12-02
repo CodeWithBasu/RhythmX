@@ -1,6 +1,5 @@
 "use client"
 
-import { ThemeProvider } from "./theme-provider"
 import { Toaster } from "@/components/ui/sonner"
 
 /**
@@ -8,7 +7,7 @@ import { Toaster } from "@/components/ui/sonner"
  */
 export default function Providers({ children }: { children: React.ReactNode }) {
   return (
-    <ThemeProvider attribute="class" defaultTheme="dark" enableSystem>
+    <>
       {children}
       <Toaster
         theme="dark"
@@ -25,6 +24,6 @@ export default function Providers({ children }: { children: React.ReactNode }) {
           },
         }}
       />
-    </ThemeProvider>
+    </>
   )
 }
