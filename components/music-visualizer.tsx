@@ -4,14 +4,12 @@ import { SlideTabs } from "@/components/ui/slide-tabs";
 import GlassSurface from "@/components/ui/glass-surface";
 import React, { useState, useEffect, useRef, useMemo, useCallback } from "react"
 import { motion, AnimatePresence } from "framer-motion"
-import { Upload, Home, Search, Library, PlusCircle, Database, Share2, Users, SkipBack, SkipForward, Shuffle, Repeat, Headphones, Github, Linkedin, Globe, ChevronDown, ChevronUp, User, ChevronLeft, ChevronRight, X, Mail, Send, Check, Heart, AlertCircle, RotateCcw, Sparkles, Clock, FolderOpen, ListMusic, Disc3, Play, Pause, FileAudio, ImagePlus, Trash2 } from "lucide-react"
+import { Upload, Home, Search, Library, PlusCircle, Database, Share2, Users, SkipBack, SkipForward, Shuffle, Repeat, Headphones, Github, Linkedin, Globe, ChevronDown, ChevronUp, User, ChevronLeft, ChevronRight, X, Mail, Send, Check, Heart, AlertCircle, RotateCcw, Sparkles, Clock, FolderOpen, ListMusic, Disc3, Play, Pause, FileAudio, ImagePlus, Trash2, Pencil, Volume2, VolumeX } from "lucide-react"
 import Link from "next/link"
 import { ProfileDropdown } from "@/components/ui/profile-dropdown";
 import PulseHeart from "@/components/ui/pulse-heart";
 import FloatingMenu, { type FloatingMenuItem } from "@/components/ui/floating-menu";
 import { useAuth } from "@/contexts/AuthContext";
-import ElasticSlider from "@/components/ui/elastic-slider"
-import TextType from "@/components/ui/TextType"
 import { useDevice } from "@/hooks/use-device"
 import { getPusherClient } from "@/lib/pusher-client"
 import { toast } from "sonner"
@@ -289,13 +287,14 @@ export default function Component() {
   const [isPlaying, setIsPlaying] = useState(false)
   const audioDataRef = useRef<number[]>(new Array(80).fill(0.01))
   const [currentTrack, setCurrentTrack] = useState<string>("~/ 2 Million")
-  const [hasAudio, setHasAudio] = useState(true) // Ahora true por defecto
+  const [hasAudio, setHasAudio] = useState(true)
   const [isInitialized, setIsInitialized] = useState(false)
-  const [isLooping, setIsLooping] = useState(false)
-  const [showInitialAnimation, setShowInitialAnimation] = useState(false)
   const [currentTime, setCurrentTime] = useState(0)
   const [duration, setDuration] = useState(0)
   const [songs, setSongs] = useState<any[]>([])
+  const [playQueue, setPlayQueue] = useState<any[]>([])
+  const [audioError, setAudioError] = useState<string | null>(null)
+  const [isMuted, setIsMuted] = useState(false)
   const [isLoadingSongs, setIsLoadingSongs] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [activeTab, setActiveTab] = useState("home");
@@ -304,13 +303,21 @@ export default function Component() {
   const [joinPartyInput, setJoinPartyInput] = useState("");
   const [isContactModalOpen, setIsContactModalOpen] = useState(false);
   const [isNotificationsOpen, setIsNotificationsOpen] = useState(false);
+  const [notificationsRead, setNotificationsRead] = useState(false);
+  const notifContainerRef = useRef<HTMLDivElement | null>(null);
   const [contactForm, setContactForm] = useState({ name: "", email: "", message: "" });
   const [contactSubmitted, setContactSubmitted] = useState(false);
   const [contactSubmitting, setContactSubmitting] = useState(false);
   const [contactError, setContactError] = useState<string | null>(null);
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [followedArtists, setFollowedArtists] = useState<string[]>([]);
+  const [editingTrack, setEditingTrack] = useState<any | null>(null);
+  const [editTrackForm, setEditTrackForm] = useState({ title: '', artist: '', language: 'English', mood: 'Auto' });
+  const [savingTrackEdit, setSavingTrackEdit] = useState(false);
+  const [deletingTrack, setDeletingTrack] = useState<any | null>(null);
+  const [deletingTrackBusy, setDeletingTrackBusy] = useState(false);
   const hardwareAccelRef = useRef(true);
+  const streamingQualityRef = useRef('High Quality');
   const crossfadeSecRef = useRef(3);
   const autoShowLyricsRef = useRef(false);
   const fadeIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
@@ -320,6 +327,14 @@ export default function Component() {
       try {
         const hw = localStorage.getItem('rhythmx_hardware_accel');
         if (hw !== null) hardwareAccelRef.current = hw === 'true';
+
+        const sq = localStorage.getItem('rhythmx_streaming_quality');
+        if (sq) {
+          streamingQualityRef.current = sq;
+          if (audioRef.current) {
+            audioRef.current.preload = sq === 'Data Saver' ? 'metadata' : 'auto';
+          }
+        }
 
         const sl = localStorage.getItem('rhythmx_show_lyrics');
         if (sl !== null) autoShowLyricsRef.current = sl === 'true';
@@ -510,10 +525,13 @@ export default function Component() {
           return reverted;
         });
         setSongLikeCounts(prev => ({ ...prev, [songKey]: prevCount }));
+        toast.error('Could not update like. Please try again.');
       }
     }, [user, likedSongs, songLikeCounts, getOrCreateGuestId]);
   const [isBuffering, setIsBuffering] = useState(false)
   const [syncOffset, setSyncOffset] = useState(0)
+  const syncOffsetRef = useRef(0)
+  syncOffsetRef.current = syncOffset
   const [dragActive, setDragActive] = useState(false)
     const lyricsBgColor = getSongColor(currentTrack)
   const [newSongMeta, setNewSongMeta] = useState({ title: '', artist: '', url: '', imageUrl: '', language: 'English', mood: 'Auto' })
@@ -566,6 +584,8 @@ export default function Component() {
   }, []);
 
   const [partyId, setPartyId] = useState<string | null>(null)
+  const [partyHostKey, setPartyHostKey] = useState<string | null>(null)
+  const [partyJoining, setPartyJoining] = useState(false)
   const [isHost, setIsHost] = useState(false)
   const [currentSongObj, setCurrentSongObj] = useState<any>(null)
   const [hasJoinedMobile, setHasJoinedMobile] = useState(false)
@@ -573,10 +593,10 @@ export default function Component() {
   // Real-Time Social Reactions
   const sharedChannelRef = useRef<any>(null);
   const [reactions, setReactions] = useState<{id: string, emoji: string, x: number}[]>([]);
-  
+
   const addReaction = (emoji: string) => {
     const id = Date.now().toString() + Math.random().toString();
-    const x = Math.random() * 80 + 10; // Random X from 10vw to 90vw
+    const x = Math.random() * 80 + 10;
     setReactions(prev => [...prev, { id, emoji, x }]);
     setTimeout(() => setReactions(prev => prev.filter(r => r.id !== id)), 2500);
   };
@@ -590,14 +610,21 @@ export default function Component() {
 
   useEffect(() => {
     if (typeof window !== 'undefined') {
-      const params = new URLSearchParams(window.location.search)
-      const pId = params.get('party')
-      if (pId) {
-        setPartyId(pId)
-        setIsHost(false)
+      const params = new URLSearchParams(window.location.search);
+      const pId = params.get('party');
+      if (pId === 'open') {
+        setIsPartyModalOpen(true);
+        params.delete('party');
+        const nextUrl = new URL(window.location.href);
+        nextUrl.search = params.toString();
+        window.history.replaceState({}, '', nextUrl.toString());
+      } else if (pId && /^[0-9a-fA-F]{24}$/.test(pId)) {
+        setPartyId(pId);
+        setIsHost(false);
+        setIsPartyModalOpen(true);
       }
     }
-  }, [])
+  }, []);
 
   const currentSongObjRef = useRef(currentSongObj);
   useEffect(() => { currentSongObjRef.current = currentSongObj; }, [currentSongObj]);
@@ -605,21 +632,95 @@ export default function Component() {
   const isInitializedRef = useRef(isInitialized);
   useEffect(() => { isInitializedRef.current = isInitialized; }, [isInitialized]);
 
+  const leaveOrEndParty = useCallback(async (notify = true) => {
+    const currentRoom = partyId;
+    const currentHostKey = partyHostKey;
+    const wasHost = isHost;
+
+    if (sharedChannelRef.current) {
+      sharedChannelRef.current.unbind_all();
+      sharedChannelRef.current = null;
+    }
+    setPartyId(null);
+    setPartyHostKey(null);
+    setIsHost(false);
+    setHasJoinedMobile(false);
+
+    if (typeof window !== 'undefined') {
+      const url = new URL(window.location.href);
+      url.searchParams.delete('party');
+      window.history.replaceState({}, '', url.toString());
+    }
+
+    if (wasHost && currentRoom && currentHostKey) {
+      fetch(`${API_BASE}/api/party?id=${currentRoom}`, {
+        method: 'DELETE',
+        headers: { 'x-party-key': currentHostKey },
+      }).catch(() => {});
+    }
+    if (notify) {
+      toast.info(wasHost ? 'Party Sync ended.' : 'Left Party Sync room.');
+    }
+  }, [partyId, partyHostKey, isHost]);
+
+  const joinPartyRoom = async (rawInput: string) => {
+    const raw = rawInput.trim();
+    if (!raw || partyJoining) return;
+    let extractedId = raw;
+    try {
+      const parsed = new URL(raw);
+      extractedId = parsed.searchParams.get('party') || raw;
+    } catch {}
+
+    if (!/^[0-9a-fA-F]{24}$/.test(extractedId)) {
+      toast.error('Please enter a valid Party Sync ID or invite link.');
+      return;
+    }
+
+    setPartyJoining(true);
+    try {
+      const res = await fetch(`${API_BASE}/api/party?id=${extractedId}`);
+      const data = await res.json().catch(() => null);
+      if (!res.ok || !data) {
+        toast.error(data?.error || 'Party room not found or has ended.');
+        return;
+      }
+      setPartyId(extractedId);
+      setPartyHostKey(null);
+      setIsHost(false);
+      setHasJoinedMobile(true);
+      setJoinPartyInput('');
+      const url = new URL(window.location.href);
+      url.searchParams.set('party', extractedId);
+      window.history.replaceState({}, '', url.toString());
+      toast.success('Connected to Party Sync!');
+    } catch {
+      toast.error('Unable to reach Party Sync server.');
+    } finally {
+      setPartyJoining(false);
+    }
+  };
+
   // Party Guest Sync via Pusher
   useEffect(() => {
     if (!partyId || isHost || !hasJoinedMobile) return;
-    
-    // Initial fetch to get current state before websocket connects
+    let active = true;
+
     const fetchInitial = async () => {
       const startFetch = Date.now();
       try {
         const res = await fetch(`${API_BASE}/api/party?id=${partyId}`);
-        if (res.ok) {
-          const data = await res.json();
-          processSyncEvent(data, (Date.now() - startFetch) / 2000);
+        if (!res.ok) {
+          if (active && res.status === 404) {
+            toast.error('Party room no longer exists or has ended.');
+            leaveOrEndParty(false);
+          }
+          return;
         }
+        const data = await res.json();
+        if (active) processSyncEvent(data, (Date.now() - startFetch) / 2000);
       } catch (e) {
-        console.error("Initial sync error", e);
+        console.error('Initial sync error', e);
       }
     };
     fetchInitial();
@@ -628,21 +729,27 @@ export default function Component() {
     const channelName = `private-party-${partyId}`;
     let channel = pusher.channel(channelName);
     if (!channel) {
-       channel = pusher.subscribe(channelName);
+      channel = pusher.subscribe(channelName);
     }
 
     channel.bind('client-sync', (data: any) => {
-      // Direct client-to-client transmission bypasses API delays perfectly. Use 50ms default transmission latency.
       processSyncEvent(data, 0.05);
     });
-
+    channel.bind('sync', (data: any) => {
+      processSyncEvent(data, 0.05);
+    });
     channel.bind('client-reaction', (data: any) => {
       addReaction(data.emoji);
+    });
+    channel.bind('party-ended', () => {
+      toast.info('Host ended this Party Sync room.');
+      leaveOrEndParty(false);
     });
 
     sharedChannelRef.current = channel;
 
     return () => {
+      active = false;
       channel.unbind_all();
       pusher.unsubscribe(channelName);
     };
@@ -654,7 +761,7 @@ export default function Component() {
     if (audioRef.current && !isHost && partyId) {
       const diff = syncOffset - prevSyncOffsetRef.current;
       if (diff !== 0) {
-        audioRef.current.currentTime += diff;
+        audioRef.current.currentTime = Math.max(0, audioRef.current.currentTime + diff);
         prevSyncOffsetRef.current = syncOffset;
       }
     }
@@ -662,62 +769,76 @@ export default function Component() {
 
   const processSyncEvent = async (data: any, latency = 0) => {
     const hasNewSong = data.song && (!currentSongObjRef.current || currentSongObjRef.current.id !== data.song.id);
-    
+
     let timeSinceUpdate = 0;
     if (data.serverTime && data.updatedAt) {
       timeSinceUpdate = (data.serverTime - data.updatedAt) / 1000;
+    } else if (data.clientTime) {
+      timeSinceUpdate = (Date.now() - data.clientTime) / 1000;
     }
-    // Apply manual user sync adjustment offset to eliminate hardware/bluetooth latency
-    const expectedTime = data.isPlaying ? data.currentTime + Math.max(0, timeSinceUpdate) + latency + syncOffset : data.currentTime;
+    const offset = syncOffsetRef.current;
+    const expectedTime = data.isPlaying
+      ? Math.max(0, (data.currentTime || 0) + Math.max(0, Math.min(30, timeSinceUpdate)) + latency + offset)
+      : Math.max(0, data.currentTime || 0);
 
     if (hasNewSong) {
       setCurrentSongObj(data.song);
-      
+      setAlbumArtUrl(data.song.imageUrl || null);
+
       let songUrl = data.song.url;
       if (!songUrl) {
         songUrl = `${API_BASE}/api/songs/${data.song.id}/stream`;
       }
       if (audioRef.current) {
-        audioRef.current.src = songUrl;
-        audioRef.current.load();
-        audioRef.current.currentTime = expectedTime;
+        const audio = audioRef.current;
+        audio.src = songUrl;
+        audio.load();
         setIsBuffering(true);
-        
-        if (audioContextRef.current?.state === "suspended") {
-           await audioContextRef.current.resume();
+        setAudioError(null);
+
+        const applyInitialSeekAndPlay = async () => {
+          try {
+            audio.currentTime = expectedTime;
+          } catch {}
+          if (audioContextRef.current?.state === 'suspended') {
+            await audioContextRef.current.resume().catch(() => {});
+          }
+          if (!isInitializedRef.current) {
+            await initializeAudioContext();
+          }
+          if (data.isPlaying) {
+            audio.play().catch(() => {});
+            setIsPlaying(true);
+          }
+        };
+
+        if (audio.readyState >= 1) {
+          await applyInitialSeekAndPlay();
+        } else {
+          const onMeta = () => {
+            audio.removeEventListener('loadedmetadata', onMeta);
+            void applyInitialSeekAndPlay();
+          };
+          audio.addEventListener('loadedmetadata', onMeta);
         }
-        if (!isInitializedRef.current) {
-           await initializeAudioContext();
-        }
-        
-        if (data.isPlaying) {
-           const p = audioRef.current.play();
-           if (p !== undefined) p.catch(() => {});
-           setIsPlaying(true);
-        }
+
         setCurrentTrack(`~/ ${data.song.title}`);
         setHasAudio(true);
       }
     } else if (audioRef.current) {
-       const drift = expectedTime - audioRef.current.currentTime;
-       
-       // Higher drift threshold (1.5s) prevents normal network connection jitter from causing microscopic stutters and lagginess every second.
-       // Only scrub jumps (like Host seeking) will trigger this snap!
-       if (Math.abs(drift) > 1.5) {
-          audioRef.current.currentTime = expectedTime;
-       }
-       
-       // Sync state
-       if (data.isPlaying && audioRef.current.paused) {
-          // Absolute synchronization snap upon Resume Action!
-          audioRef.current.currentTime = expectedTime;
-          const p = audioRef.current.play();
-          if (p !== undefined) p.catch(() => {});
-          setIsPlaying(true);
-       } else if (!data.isPlaying && !audioRef.current.paused) {
-          audioRef.current.pause();
-          setIsPlaying(false);
-       }
+      const drift = expectedTime - audioRef.current.currentTime;
+      if (Math.abs(drift) > 1.5) {
+        audioRef.current.currentTime = expectedTime;
+      }
+
+      if (data.isPlaying && audioRef.current.paused) {
+        audioRef.current.currentTime = expectedTime;
+        audioRef.current.play().catch(() => {});
+        setIsPlaying(true);
+      } else if (!data.isPlaying && !audioRef.current.paused) {
+        audioRef.current.pause();
+        setIsPlaying(false);
+      }
     }
   };
 
@@ -727,13 +848,12 @@ export default function Component() {
 
   useEffect(() => {
     if (!partyId || !isHost || !audioRef.current || !currentSongObj) return;
-    
-    // Connect Host to private channel for Client Events
+
     const pusher = getPusherClient();
     const channelName = `private-party-${partyId}`;
     let channel = pusher.channel(channelName);
     if (!channel) {
-       channel = pusher.subscribe(channelName);
+      channel = pusher.subscribe(channelName);
     }
     channelRef.current = channel;
     sharedChannelRef.current = channel;
@@ -742,40 +862,40 @@ export default function Component() {
       addReaction(data.emoji);
     });
 
-    // Broadcast function
     const broadcast = async () => {
       if (!audioRef.current) return;
-      
+      const now = Date.now();
       const payload = {
         id: partyId,
+        hostKey: partyHostKey,
         song: currentSongObj,
         currentTime: audioRef.current.currentTime,
         isPlaying: !audioRef.current.paused,
-        clientTime: Date.now()
+        clientTime: now,
+        updatedAt: now,
+        serverTime: now,
       };
 
-      // 1. Instantly ping all guests without waiting for server response!
       channelRef.current?.trigger('client-sync', payload);
 
-      // 2. Async save to database
       try {
         await fetch(`${API_BASE}/api/party`, {
           method: 'PUT',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(payload)
+          headers: {
+            'Content-Type': 'application/json',
+            ...(partyHostKey ? { 'x-party-key': partyHostKey } : {}),
+          },
+          body: JSON.stringify(payload),
         });
       } catch (e) {
-        console.error("Failed to host sync", e);
+        console.error('Failed to host sync', e);
       }
     };
 
-    // 1. Send constant baseline syncs slightly faster (every 1 second instead of 2 seconds)
     const interval = setInterval(broadcast, 1000);
-    
-    // 2. Send INSTANT sync pulses exactly when Host interacts (Play, Pause, Scrubbing)
     const handleAction = () => {
-       if (pendingSyncRef.current) clearTimeout(pendingSyncRef.current);
-       pendingSyncRef.current = setTimeout(broadcast, 10);
+      if (pendingSyncRef.current) clearTimeout(pendingSyncRef.current);
+      pendingSyncRef.current = setTimeout(broadcast, 10);
     };
 
     const audioEl = audioRef.current;
@@ -784,7 +904,7 @@ export default function Component() {
       audioEl.addEventListener('pause', handleAction);
       audioEl.addEventListener('seeked', handleAction);
     }
-    
+
     return () => {
       clearInterval(interval);
       if (pendingSyncRef.current) clearTimeout(pendingSyncRef.current);
@@ -795,22 +915,27 @@ export default function Component() {
       }
       pusher.unsubscribe(channelName);
     };
-  }, [partyId, isHost, currentSongObj]);
+  }, [partyId, partyHostKey, isHost, currentSongObj]);
 
   const startParty = async () => {
     if (partyId) {
       const url = new URL(window.location.href);
       url.searchParams.set('party', partyId);
       navigator.clipboard?.writeText(url.toString()).catch(() => {});
-      toast.success("Party link copied to clipboard! Share it with friends.");
+      toast.success('Party link copied to clipboard! Share it with friends.');
       return;
     }
-    
+
     if (!currentSongObj) {
-      toast.info("Select and play a song first to start a Party Sync room.");
+      toast.info('Select and play a song first to start a Party Sync room.');
       return;
     }
-    
+
+    if (currentSongObj.isLocal || String(currentSongObj.url || '').startsWith('blob:')) {
+      toast.error('Local offline files cannot be shared in Party Sync. Publish or choose a cloud track first.');
+      return;
+    }
+
     try {
       const res = await fetch(`${API_BASE}/api/party`, {
         method: 'POST',
@@ -818,24 +943,27 @@ export default function Component() {
         body: JSON.stringify({
           song: currentSongObj,
           currentTime: audioRef.current?.currentTime || 0,
-          isPlaying: audioRef.current ? !audioRef.current.paused : false
-        })
+          isPlaying: audioRef.current ? !audioRef.current.paused : false,
+        }),
       });
-      if (!res.ok) throw new Error('Party request failed');
-      const data = await res.json();
+      const data = await res.json().catch(() => null);
+      if (!res.ok || !data?.id) {
+        throw new Error(data?.error || 'Party request failed');
+      }
       setPartyId(data.id);
+      setPartyHostKey(data.hostKey || null);
       setIsHost(true);
-      
+
       const url = new URL(window.location.href);
       url.searchParams.set('party', data.id);
       window.history.pushState({}, '', url.toString());
-      
+
       navigator.clipboard?.writeText(url.toString()).catch(() => {});
-      toast.success("Party started and invite link copied!");
-    } catch {
-      toast.error("Failed to start party. Please check your connection and try again.");
+      toast.success('Party started and invite link copied!');
+    } catch (err: any) {
+      toast.error(err?.message || 'Failed to start party. Please check your connection and try again.');
     }
-  }
+  };
 
   // Synced Lyrics State
   interface LyricLine {
@@ -846,120 +974,125 @@ export default function Component() {
   const [currentLyricIndex, setCurrentLyricIndex] = useState<number>(-1)
   const [isFetchingLyrics, setIsFetchingLyrics] = useState(false)
 
-  // Parse standard .lrc file format into our array structure
+  // Parse standard .lrc file format (supports multiple timestamps per line and sorts chronologically)
   const parseLRC = (lrcString: string): LyricLine[] => {
-    const lines = lrcString.split('\n')
-    const parsedLyrics: LyricLine[] = []
-    
-    // Regex matches [mm:ss.xx]
-    const timeRegex = /\[(\d{2}):(\d{2})\.(\d{2,3})\]/
+    const lines = lrcString.split('\n');
+    const parsedLyrics: LyricLine[] = [];
+    const tagRegex = /\[(\d{1,3}):(\d{2})(?:[.:](\d{1,3}))?\]/g;
 
-    lines.forEach(line => {
-      const match = timeRegex.exec(line)
-      if (match) {
-        const minutes = parseInt(match[1], 10)
-        const seconds = parseInt(match[2], 10)
-        const milliseconds = parseInt(match[3], 10)
-        
-        const timeInSeconds = minutes * 60 + seconds + (milliseconds / (match[3].length === 2 ? 100 : 1000))
-        const text = line.replace(timeRegex, '').trim()
-        
-        if (text) {
-          parsedLyrics.push({ time: timeInSeconds, text })
-        }
+    lines.forEach((line) => {
+      const timestamps: number[] = [];
+      let match: RegExpExecArray | null;
+      tagRegex.lastIndex = 0;
+      while ((match = tagRegex.exec(line)) !== null) {
+        const minutes = parseInt(match[1], 10);
+        const seconds = parseInt(match[2], 10);
+        const fracRaw = match[3] || '0';
+        const frac = parseInt(fracRaw, 10) / (fracRaw.length === 2 ? 100 : fracRaw.length === 3 ? 1000 : 10);
+        timestamps.push(minutes * 60 + seconds + frac);
       }
-    })
-    
-    return parsedLyrics
-  }
+      if (timestamps.length === 0) return;
+      const text = line.replace(tagRegex, '').trim();
+      if (!text) return;
+      timestamps.forEach((time) => parsedLyrics.push({ time, text }));
+    });
 
-  // Fetch true synced lyrics from LRCLIB
-  const fetchSyncedLyrics = async (songTitleRaw: string) => {
+    parsedLyrics.sort((a, b) => a.time - b.time);
+    return parsedLyrics;
+  };
+
+  // Fetch synced lyrics from LRCLIB with abort protection against rapid track switches
+  const fetchSyncedLyrics = async (songTitleRaw: string, signal?: AbortSignal, trackObj?: any) => {
     try {
-      setIsFetchingLyrics(true)
-      setLyrics([])
-      setCurrentLyricIndex(-1)
-      
-      // Clean up title (remove "The Weeknd" part from "Starboy (The Weeknd)" if possible)
-      // For LRCLIB, usually just throwing the full string works well on their search endpoint
-      let searchTitle = songTitleRaw.replace('~/', '').trim()
-      
-      const res = await fetch(`https://lrclib.net/api/search?q=${encodeURIComponent(searchTitle)}`)
-      if (!res.ok) {
-        console.warn("LRCLIB API returned status:", res.status)
-        setIsFetchingLyrics(false)
-        return
+      setIsFetchingLyrics(true);
+      setLyrics([]);
+      setCurrentLyricIndex(-1);
+
+      const cleanTitle = songTitleRaw.replace('~/', '').trim();
+      const artistHint = trackObj?.artist && trackObj.artist !== 'Unknown Artist' && trackObj.artist !== 'Local Audio File'
+        ? ` ${trackObj.artist}`
+        : '';
+      const query = `${cleanTitle}${artistHint}`.trim();
+
+      const res = await fetch(`https://lrclib.net/api/search?q=${encodeURIComponent(query)}`, { signal });
+      if (!res.ok || signal?.aborted) {
+        return;
       }
-      
-      const data = await res.json()
-      
-      if (data && data.length > 0) {
-        // Find best match with synced lyrics
-        const bestSynced = data.find((d: any) => d.syncedLyrics)
-        // Find best match with plain lyrics
-        const bestPlain = data.find((d: any) => d.plainLyrics)
+
+      const data = await res.json();
+      if (signal?.aborted) return;
+
+      if (Array.isArray(data) && data.length > 0) {
+        const bestSynced = data.find((d: any) => d.syncedLyrics);
+        const bestPlain = data.find((d: any) => d.plainLyrics);
 
         if (bestSynced) {
-          const parsed = parseLRC(bestSynced.syncedLyrics)
-          setLyrics(parsed)
-          if (autoShowLyricsRef.current && parsed.length > 0) setIsLyricsExpanded(true)
-          console.log("Successfully loaded synced lyrics from LRCLIB!")
+          const parsed = parseLRC(bestSynced.syncedLyrics);
+          setLyrics(parsed);
+          if (autoShowLyricsRef.current && parsed.length > 0) setIsLyricsExpanded(true);
         } else if (bestPlain) {
-          console.log("No synced lyrics found. Falling back to plain lyrics...")
           const rawLines = bestPlain.plainLyrics
             .split('\n')
             .map((l: string) => l.trim())
-            .filter((l: string) => l.length > 0)
-          
-          // Estimate duration (fallback to 3 minutes if API doesn't provide it)
-          const songDuration = bestPlain.duration || 180 
-          
-          // Generate pseudo-synced timestamps evenly distributed across the track
+            .filter((l: string) => l.length > 0);
+          const songDuration = trackObj?.duration > 0 ? trackObj.duration : (bestPlain.duration || 180);
           const parsed: LyricLine[] = rawLines.map((text: string, index: number) => ({
             time: (index / Math.max(rawLines.length, 1)) * songDuration,
-            text
-          }))
-          setLyrics(parsed)
-          if (autoShowLyricsRef.current && parsed.length > 0) setIsLyricsExpanded(true)
-        } else {
-          console.log("No lyrics found for this track.")
+            text,
+          }));
+          setLyrics(parsed);
+          if (autoShowLyricsRef.current && parsed.length > 0) setIsLyricsExpanded(true);
         }
-      } else {
-        console.log("No lyrics found for this track.")
+      } else if (autoShowLyricsRef.current) {
+        setIsLyricsExpanded(false);
       }
-    } catch (error) {
-      console.error("Failed to fetch lyrics:", error)
+    } catch (error: any) {
+      if (error?.name !== 'AbortError') {
+        console.error('Failed to fetch lyrics:', error);
+      }
     } finally {
-      setIsFetchingLyrics(false)
+      if (!signal?.aborted) {
+        setIsFetchingLyrics(false);
+      }
     }
-  }
+  };
 
-  // Fetch Album Art
-  const fetchAlbumArt = async (title: string) => {
+  // Fetch Album Art fallback when track lacks embedded/saved artwork
+  const fetchAlbumArt = async (title: string, signal?: AbortSignal) => {
     try {
       const cleanTitle = title.replace('~/', '').trim();
-      const res = await fetch(`https://itunes.apple.com/search?term=${encodeURIComponent(cleanTitle)}&entity=song&limit=1`);
+      const res = await fetch(
+        `https://itunes.apple.com/search?term=${encodeURIComponent(cleanTitle)}&entity=song&limit=1`,
+        { signal }
+      );
       const data = await res.json();
+      if (signal?.aborted) return;
       if (data.results && data.results.length > 0) {
-        // Get high-res version of the artwork
         const highResUrl = data.results[0].artworkUrl100.replace('100x100', '600x600');
         setAlbumArtUrl(highResUrl);
       } else {
         setAlbumArtUrl(null);
       }
-    } catch (e) {
-      console.error('Failed to fetch album art', e);
-      setAlbumArtUrl(null);
+    } catch (e: any) {
+      if (e?.name !== 'AbortError') {
+        console.error('Failed to fetch album art', e);
+        setAlbumArtUrl(null);
+      }
     }
-  }
+  };
 
-  // Listen for track changes to refetch lyrics and album art
+  // Listen for track changes to refetch lyrics and missing album art cleanly
   useEffect(() => {
-    if (currentTrack && currentTrack !== "~/ 2 Million") {
-      fetchSyncedLyrics(currentTrack)
-      fetchAlbumArt(currentTrack)
+    if (!currentTrack || currentTrack === '~/ 2 Million') return;
+    const controller = new AbortController();
+    fetchSyncedLyrics(currentTrack, controller.signal, currentSongObjRef.current);
+    if (!currentSongObjRef.current?.imageUrl && streamingQualityRef.current !== 'Data Saver') {
+      fetchAlbumArt(currentTrack, controller.signal);
+    } else if (currentSongObjRef.current?.imageUrl) {
+      setAlbumArtUrl(currentSongObjRef.current.imageUrl);
     }
-  }, [currentTrack])
+    return () => controller.abort();
+  }, [currentTrack]);
 
 
 
@@ -998,46 +1131,87 @@ export default function Component() {
     }
   }
 
+  const extractFileMetadata = useCallback((file: File): Promise<{ title?: string; artist?: string; imageUrl?: string | null }> => {
+    return new Promise((resolve) => {
+      try {
+        const jsmediatags = require('jsmediatags/dist/jsmediatags.min.js');
+        if (!jsmediatags) {
+          resolve({});
+          return;
+        }
+        jsmediatags.read(file, {
+          onSuccess: (tag: any) => {
+            const tags = tag?.tags || {};
+            const title = typeof tags.title === 'string' && tags.title.trim() ? tags.title.trim() : undefined;
+            const artist = typeof tags.artist === 'string' && tags.artist.trim() ? tags.artist.trim() : undefined;
+            let imageUrl: string | null = null;
+            const picture = tags.picture;
+            if (picture?.data) {
+              let binary = '';
+              for (let i = 0; i < picture.data.length; i++) {
+                binary += String.fromCharCode(picture.data[i]);
+              }
+              imageUrl = `data:${picture.format};base64,${btoa(binary)}`;
+            }
+            resolve({ title, artist, imageUrl });
+          },
+          onError: () => resolve({}),
+        });
+      } catch {
+        resolve({});
+      }
+    });
+  }, []);
+
   const loadLocalAudioFiles = useCallback(async (fileList: FileList | File[]) => {
     const audioFiles = Array.from(fileList).filter(
       (f) => f.type.startsWith('audio/') || /\.(mp3|wav|ogg|m4a|flac|aac)$/i.test(f.name)
     );
 
     if (audioFiles.length === 0) {
-      toast.error("Please choose valid audio files (.mp3, .wav, .m4a, .flac).");
+      toast.error('Please choose valid audio files (.mp3, .wav, .m4a, .flac).');
       return;
     }
 
     const createdTracks = await Promise.all(
-      audioFiles.map(
-        (file, idx) =>
-          new Promise<any>((resolve) => {
-            const audioUrl = URL.createObjectURL(file);
-            localObjectUrlsRef.current.push(audioUrl);
-            const fallbackTitle = file.name.replace(/\.[^/.]+$/, "");
+      audioFiles.map(async (file, idx) => {
+        const audioUrl = URL.createObjectURL(file);
+        localObjectUrlsRef.current.push(audioUrl);
+        const fallbackTitle = file.name.replace(/\.[^/.]+$/, '');
+
+        const [durationSec, meta] = await Promise.all([
+          new Promise<number>((resolve) => {
             const probe = new Audio();
-            probe.src = audioUrl;
-
-            const finalize = (durationSec: number) => {
-              resolve({
-                id: `local-${Date.now()}-${idx}-${Math.random().toString(36).slice(2, 6)}`,
-                title: fallbackTitle,
-                artist: "Local Audio File",
-                language: "Offline",
-                duration: durationSec,
-                url: audioUrl,
-                imageUrl: null,
-                isLocal: true,
-              });
+            let settled = false;
+            const done = (sec: number) => {
+              if (settled) return;
+              settled = true;
+              clearTimeout(timer);
+              probe.onloadedmetadata = null;
+              probe.onerror = null;
+              resolve(sec);
             };
-
+            const timer = window.setTimeout(() => done(0), 5000);
             probe.onloadedmetadata = () => {
-              const dur = Number.isFinite(probe.duration) ? Math.floor(probe.duration) : 0;
-              finalize(dur);
+              done(Number.isFinite(probe.duration) ? Math.floor(probe.duration) : 0);
             };
-            probe.onerror = () => finalize(0);
-          })
-      )
+            probe.onerror = () => done(0);
+            probe.src = audioUrl;
+          }),
+          extractFileMetadata(file),
+        ]);
+
+        return {
+          id: `local-${Date.now()}-${idx}-${Math.random().toString(36).slice(2, 6)}`,
+          title: meta.title || fallbackTitle,
+          artist: meta.artist || 'Local Audio File',
+          language: 'Offline',
+          duration: durationSec,
+          url: audioUrl,
+          imageUrl: meta.imageUrl || null,
+          isLocal: true,
+        };
+      })
     );
 
     setLocalTracks((prev) => [...createdTracks, ...prev]);
@@ -1048,105 +1222,118 @@ export default function Component() {
         : `Loaded ${createdTracks.length} audio tracks into Offline Studio`
     );
     playSongRef.current(createdTracks[0]);
+  }, [extractFileMetadata]);
+
+  const removeLocalTrack = useCallback((track: any) => {
+    if (!track?.url) return;
+    setLocalTracks((prev) => prev.filter((t) => t.id !== track.id));
+    try {
+      URL.revokeObjectURL(track.url);
+    } catch {}
+    localObjectUrlsRef.current = localObjectUrlsRef.current.filter((u) => u !== track.url);
+    if (currentSongObjRef.current?.id === track.id && audioRef.current) {
+      audioRef.current.pause();
+      audioRef.current.removeAttribute('src');
+      audioRef.current.load();
+      setIsPlaying(false);
+      setCurrentSongObj(null);
+      setCurrentTime(0);
+      setDuration(0);
+    }
+    toast.info(`Removed "${track.title}" from Offline Studio.`);
   }, []);
 
   const handleDrop = (e: React.DragEvent) => {
-    e.preventDefault()
-    e.stopPropagation()
-    setDragActive(false)
+    e.preventDefault();
+    e.stopPropagation();
+    setDragActive(false);
 
     if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
       loadLocalAudioFiles(e.dataTransfer.files);
     }
-  }
+  };
 
   // Audio refs
-  const audioRef = useRef<HTMLAudioElement>(null)
-  const audioContextRef = useRef<AudioContext | null>(null)
-  const analyserRef = useRef<AnalyserNode | null>(null)
-  const sourceRef = useRef<MediaElementAudioSourceNode | null>(null)
-  const pannerRef = useRef<StereoPannerNode | null>(null)
-  const fileInputRef = useRef<HTMLInputElement>(null)
+  const audioRef = useRef<HTMLAudioElement>(null);
+  const audioContextRef = useRef<AudioContext | null>(null);
+  const analyserRef = useRef<AnalyserNode | null>(null);
+  const sourceRef = useRef<MediaElementAudioSourceNode | null>(null);
+  const pannerRef = useRef<StereoPannerNode | null>(null);
+  const gainNodeRef = useRef<GainNode | null>(null);
+  const visualizerBarsRef = useRef<(HTMLDivElement | null)[]>([]);
+  const freqDataBufferRef = useRef<Uint8Array<ArrayBuffer> | null>(null);
 
-  // Cargar audio por defecto al montar el componente
   useEffect(() => {
     if (audioRef.current && !audioRef.current.src) {
-      // Usar la URL raw de GitHub para el archivo MP3
-      audioRef.current.src = "https://raw.githubusercontent.com/Railly/drive/main/2_Million.mp3"
-      audioRef.current.load()
+      audioRef.current.preload = streamingQualityRef.current === 'Data Saver' ? 'metadata' : 'auto';
+      audioRef.current.src = 'https://raw.githubusercontent.com/Railly/drive/main/2_Million.mp3';
+      audioRef.current.load();
     }
-  }, [])
+  }, []);
 
   const initializeAudioContext = async () => {
-    if (!audioRef.current || isInitialized) return
+    if (!audioRef.current || isInitialized) return;
 
     try {
-      console.log("Initializing audio context...")
+      const Ctx = window.AudioContext || (window as any).webkitAudioContext;
+      audioContextRef.current = new Ctx();
 
-      // Create audio context
-      audioContextRef.current = new (window.AudioContext || (window as any).webkitAudioContext)()
-
-      // Resume if suspended
-      if (audioContextRef.current.state === "suspended") {
-        await audioContextRef.current.resume()
+      if (audioContextRef.current.state === 'suspended') {
+        await audioContextRef.current.resume();
       }
 
-      // Create analyser
-      analyserRef.current = audioContextRef.current.createAnalyser()
-      analyserRef.current.fftSize = 1024
-      analyserRef.current.smoothingTimeConstant = 0.2
+      analyserRef.current = audioContextRef.current.createAnalyser();
+      analyserRef.current.fftSize = 1024;
+      analyserRef.current.smoothingTimeConstant = 0.2;
 
-      // Create source - only if it doesn't exist
       if (!sourceRef.current) {
-        sourceRef.current = audioContextRef.current.createMediaElementSource(audioRef.current)
-        pannerRef.current = audioContextRef.current.createStereoPanner()
-        
-        // Connect: source -> analyser -> panner -> destination
-        sourceRef.current.connect(analyserRef.current)
-        analyserRef.current.connect(pannerRef.current)
-        pannerRef.current.connect(audioContextRef.current.destination)
+        sourceRef.current = audioContextRef.current.createMediaElementSource(audioRef.current);
+        pannerRef.current = audioContextRef.current.createStereoPanner();
+        gainNodeRef.current = audioContextRef.current.createGain();
+        gainNodeRef.current.gain.value = isMuted ? 0 : 1;
+
+        sourceRef.current.connect(analyserRef.current);
+        analyserRef.current.connect(pannerRef.current);
+        pannerRef.current.connect(gainNodeRef.current);
+        gainNodeRef.current.connect(audioContextRef.current.destination);
       }
 
-      setIsInitialized(true)
-      console.log("Audio context initialized successfully")
+      setIsInitialized(true);
     } catch (error) {
-      console.error("Error initializing audio context:", error)
+      console.error('Error initializing audio context:', error);
     }
-  }
+  };
 
-  // Función para suavizar datos (efecto ola)
   const smoothData = (data: number[]) => {
-    const smoothed = [...data]
-
-    // Aplicar suavizado entre barras vecinas para efecto ola
+    const smoothed = [...data];
     for (let i = 1; i < smoothed.length - 1; i++) {
-      smoothed[i] = (data[i - 1] + data[i] * 2 + data[i + 1]) / 4
+      smoothed[i] = (data[i - 1] + data[i] * 2 + data[i + 1]) / 4;
     }
+    return smoothed;
+  };
 
-    return smoothed
-  }
-
-  // Función para actualizar datos con efecto OLA - AMBOS LADOS SINTÉTICOS
   const updateAudioData = () => {
-    if (!analyserRef.current) return
+    if (!analyserRef.current) return;
 
-    const bufferLength = analyserRef.current.frequencyBinCount
-    const dataArray = new Uint8Array(bufferLength)
-
-    analyserRef.current.getByteFrequencyData(dataArray)
-
-    const bars = barsRef.current
-    const halfBars = Math.floor(bars / 2)
-    const rawData = []
-    const usefulFreqRange = Math.floor(bufferLength * 0.3)
-
-    // Calcular nivel general de audio para threshold
-    let totalEnergy = 0
-    for (let i = 0; i < usefulFreqRange; i++) {
-      totalEnergy += dataArray[i]
+    const bufferLength = analyserRef.current.frequencyBinCount;
+    if (!freqDataBufferRef.current || freqDataBufferRef.current.length !== bufferLength) {
+      freqDataBufferRef.current = new Uint8Array(bufferLength);
     }
-    const averageEnergy = totalEnergy / usefulFreqRange
-    const energyThreshold = 50 // Mantener alto
+    const dataArray = freqDataBufferRef.current;
+    analyserRef.current.getByteFrequencyData(dataArray);
+
+    const bars = barsRef.current;
+    const halfBars = Math.floor(bars / 2);
+    const rawData: number[] = [];
+    const usefulFreqRange = Math.max(1, Math.floor(bufferLength * 0.3));
+    const nowTs = Date.now();
+
+    let totalEnergy = 0;
+    for (let i = 0; i < usefulFreqRange; i++) {
+      totalEnergy += dataArray[i];
+    }
+    const averageEnergy = totalEnergy / usefulFreqRange;
+    const energyThreshold = 50;
 
     for (let i = 0; i < bars; i++) {
       let value = 0
@@ -1156,17 +1343,15 @@ export default function Component() {
         const freqIndex = Math.floor((i / halfBars) * usefulFreqRange)
         const baseValue = dataArray[freqIndex] || 0
 
-        // Añadir variación sintética al lado izquierdo también
-        const timeOffset = Date.now() * 0.006 + i * 0.12 // Diferentes parámetros que el derecho
+        const timeOffset = nowTs * 0.006 + i * 0.12
         const synthetic = Math.sin(timeOffset) * 0.25 + Math.cos(timeOffset * 1.5) * 0.15
-        value = baseValue * (0.8 + synthetic) // Ligeramente diferente al derecho
+        value = baseValue * (0.8 + synthetic)
       } else {
-        // Lado derecho: crear datos sintéticos basados en el lado izquierdo
         const mirrorIndex = (bars - 1) - i
         const baseIndex = Math.floor((mirrorIndex / halfBars) * usefulFreqRange)
         const baseValue = dataArray[baseIndex] || 0
 
-        const timeOffset = Date.now() * 0.008 + i * 0.15
+        const timeOffset = nowTs * 0.008 + i * 0.15
         const synthetic = Math.sin(timeOffset) * 0.3 + Math.cos(timeOffset * 1.2) * 0.2
         value = baseValue * (0.7 + synthetic)
       }
@@ -1230,22 +1415,21 @@ export default function Component() {
     
     // Direct DOM manipulation for maximum performance
     for (let i = 0; i < bars; i++) {
-        const el = document.getElementById(`visualizer-bar-${i}`)
-        if (el) {
-            const height = extraSmoothed[i] || 0
-            const colors = getBarColors(i, bars, height, isPlayingRef.current, themeRef.current)
-            el.style.height = `${height * 100}%`
-            el.style.opacity = height > 0 ? "1" : "0"
-            el.style.backgroundColor = colors.bg
-            el.style.boxShadow =
-              isPlayingRef.current && hardwareAccelRef.current
-                ? `0 0 ${Math.floor(height * 6)}px ${colors.glow}`
-                : 'none'
-        }
+      const el = visualizerBarsRef.current[i];
+      if (el) {
+        const height = extraSmoothed[i] || 0;
+        const colors = getBarColors(i, bars, height, isPlayingRef.current, themeRef.current);
+        el.style.transform = `scaleY(${Math.max(0.02, height)})`;
+        el.style.opacity = height > 0 ? '1' : '0';
+        el.style.backgroundColor = colors.bg;
+        el.style.boxShadow =
+          isPlayingRef.current && hardwareAccelRef.current
+            ? `0 0 ${Math.floor(height * 6)}px ${colors.glow}`
+            : 'none';
+      }
     }
-  }
+  };
 
-  // useEffect para manejar el loop de visualización
   useEffect(() => {
     let animationFrame: number;
     let lastTime = 0;
@@ -1260,49 +1444,68 @@ export default function Component() {
     };
 
     if (isPlaying && isPlayerExpanded) {
-      setIsLooping(true);
       animationFrame = requestAnimationFrame(loop);
-    } else {
-      setIsLooping(false);
     }
 
     return () => {
-      if (animationFrame) {
-        cancelAnimationFrame(animationFrame);
-      }
+      if (animationFrame) cancelAnimationFrame(animationFrame);
     };
   }, [isPlaying, isInitialized, isPlayerExpanded]);
 
-  // 8D Audio Animation Loop
+  // 8D Audio Animation Loop (stops cleanly when paused)
   useEffect(() => {
-    let animationFrame: number;
+    let animationFrame = 0;
     const animate8D = () => {
-      if (is8DMode && pannerRef.current && isPlaying) {
-        const time = Date.now() / 1500;
-        pannerRef.current.pan.value = Math.sin(time) * 0.8;
-      } else if (pannerRef.current) {
-        pannerRef.current.pan.value = 0;
-      }
+      if (!is8DMode || !pannerRef.current || !isPlaying) return;
+      pannerRef.current.pan.value = Math.sin(performance.now() / 1500) * 0.8;
       animationFrame = requestAnimationFrame(animate8D);
     };
-    if (is8DMode) {
-      animate8D();
+
+    if (is8DMode && isPlaying) {
+      animationFrame = requestAnimationFrame(animate8D);
     } else if (pannerRef.current) {
       pannerRef.current.pan.value = 0;
     }
-    return () => cancelAnimationFrame(animationFrame);
+
+    return () => {
+      if (animationFrame) cancelAnimationFrame(animationFrame);
+    };
   }, [is8DMode, isPlaying]);
 
   const handleFileUpload = async (event: React.ChangeEvent<HTMLInputElement>) => {
-    const files = event.target.files
-    if (!files || files.length === 0) return
-    await loadLocalAudioFiles(files)
-    event.target.value = ''
-  }
+    const files = event.target.files;
+    if (!files || files.length === 0) return;
+    await loadLocalAudioFiles(files);
+    event.target.value = '';
+  };
+
+  const toggleMute = useCallback(() => {
+    setIsMuted((prev) => {
+      const next = !prev;
+      if (gainNodeRef.current && audioContextRef.current) {
+        gainNodeRef.current.gain.setValueAtTime(next ? 0 : 1, audioContextRef.current.currentTime);
+      }
+      if (audioRef.current) {
+        audioRef.current.muted = next;
+      }
+      return next;
+    });
+  }, []);
+
+  const addToQueue = useCallback((song: any) => {
+    if (!song) return;
+    setPlayQueue((prev) => [...prev, song]);
+    toast.success(`Added "${song.title}" to Up Next queue`);
+  }, []);
+
+  const removeFromQueue = useCallback((idx: number) => {
+    setPlayQueue((prev) => prev.filter((_, i) => i !== idx));
+  }, []);
 
   const playSong = async (song: any) => {
     setCurrentSongObj(song);
     setAlbumArtUrl(song.imageUrl || null);
+    setAudioError(null);
     const playedKey = song?.id || song?._id || song?.title;
     if (playedKey) {
       setRecentHistoryKeys((prev) => {
@@ -1314,81 +1517,87 @@ export default function Component() {
       });
     }
     if (audioRef.current) {
-      let songUrl = song.url
+      let songUrl = song.url;
       if (!songUrl) {
-        setIsBuffering(true)
-        songUrl = `${API_BASE}/api/songs/${song.id}/stream`
+        setIsBuffering(true);
+        songUrl = `${API_BASE}/api/songs/${song.id}/stream`;
       }
 
-      // Update track info
-      audioRef.current.src = songUrl
-      audioRef.current.load()
-      setCurrentTrack(`~/ ${song.title}`)
-      setHasAudio(true)
-      
-      // Reset visualizer state for new song
-      setShowInitialAnimation(true)
-      setTimeout(() => setShowInitialAnimation(false), 2000)
+      audioRef.current.preload = streamingQualityRef.current === 'Data Saver' ? 'metadata' : 'auto';
+      audioRef.current.src = songUrl;
+      audioRef.current.load();
+      setCurrentTrack(`~/ ${song.title}`);
+      setHasAudio(true);
 
       try {
-        // Ensure context is initialized
         if (!isInitialized) {
-          await initializeAudioContext()
+          await initializeAudioContext();
         }
-        
-        // Ensure context is running
-        if (audioContextRef.current?.state === "suspended") {
-          await audioContextRef.current.resume()
+        if (audioContextRef.current?.state === 'suspended') {
+          await audioContextRef.current.resume();
         }
 
-        // Start playing with optional smooth fade-in from settings
         if (fadeIntervalRef.current) {
-          clearInterval(fadeIntervalRef.current)
-          fadeIntervalRef.current = null
+          clearInterval(fadeIntervalRef.current);
+          fadeIntervalRef.current = null;
         }
 
-        const fadeSec = crossfadeSecRef.current
-        if (fadeSec > 0 && audioRef.current) {
-          audioRef.current.volume = 0.08
-        } else if (audioRef.current) {
-          audioRef.current.volume = 1
+        const fadeSec = crossfadeSecRef.current;
+        const targetVol = isMuted ? 0 : 1;
+
+        if (gainNodeRef.current && audioContextRef.current) {
+          const ctxTime = audioContextRef.current.currentTime;
+          gainNodeRef.current.gain.cancelScheduledValues(ctxTime);
+          if (fadeSec > 0 && targetVol > 0) {
+            gainNodeRef.current.gain.setValueAtTime(0.05, ctxTime);
+            gainNodeRef.current.gain.linearRampToValueAtTime(targetVol, ctxTime + fadeSec);
+          } else {
+            gainNodeRef.current.gain.setValueAtTime(targetVol, ctxTime);
+          }
+          audioRef.current.volume = 1;
+        } else if (fadeSec > 0) {
+          audioRef.current.volume = 0.08;
+        } else {
+          audioRef.current.volume = 1;
         }
 
-        const playPromise = audioRef.current.play()
+        const playPromise = audioRef.current.play();
         if (playPromise !== undefined) {
-          playPromise.then(() => {
-            setIsPlaying(true)
-            if (fadeSec > 0 && audioRef.current) {
-              const durationMs = Math.min(fadeSec, 5) * 1000
-              const stepMs = 50
-              const steps = Math.max(1, Math.round(durationMs / stepMs))
-              let step = 0
-              fadeIntervalRef.current = setInterval(() => {
-                step += 1
-                if (!audioRef.current || step >= steps) {
-                  if (audioRef.current) audioRef.current.volume = 1
-                  if (fadeIntervalRef.current) {
-                    clearInterval(fadeIntervalRef.current)
-                    fadeIntervalRef.current = null
+          playPromise
+            .then(() => {
+              setIsPlaying(true);
+              if (!gainNodeRef.current && fadeSec > 0 && audioRef.current) {
+                const durationMs = fadeSec * 1000;
+                const stepMs = 50;
+                const steps = Math.max(1, Math.round(durationMs / stepMs));
+                let step = 0;
+                fadeIntervalRef.current = setInterval(() => {
+                  step += 1;
+                  if (!audioRef.current || step >= steps) {
+                    if (audioRef.current) audioRef.current.volume = 1;
+                    if (fadeIntervalRef.current) {
+                      clearInterval(fadeIntervalRef.current);
+                      fadeIntervalRef.current = null;
+                    }
+                    return;
                   }
-                  return
-                }
-                audioRef.current.volume = Math.min(1, 0.08 + (0.92 * step) / steps)
-              }, stepMs)
-            }
-          }).catch(error => {
-            if (error.name !== 'AbortError') {
-              console.error("Error auto-playing song:", error)
-            }
-            setIsPlaying(false)
-          })
+                  audioRef.current.volume = Math.min(1, 0.08 + (0.92 * step) / steps);
+                }, stepMs);
+              }
+            })
+            .catch((error) => {
+              if (error.name !== 'AbortError') {
+                console.error('Error auto-playing song:', error);
+              }
+              setIsPlaying(false);
+            });
         }
       } catch (error) {
-        console.error("Error auto-playing song setup:", error)
-        setIsPlaying(false)
+        console.error('Error auto-playing song setup:', error);
+        setIsPlaying(false);
       }
     }
-  }
+  };
 
   const mainScrollRef = useRef<HTMLDivElement | null>(null);
   const playSongRef = useRef(playSong);
@@ -1874,7 +2083,7 @@ export default function Component() {
       onClick: () => selectCategory("flight"),
     },
     {
-      label: "Partys",
+      label: "Party",
       active: isPartyModalOpen || Boolean(partyId),
       onClick: () => setIsPartyModalOpen(true),
     },
@@ -1898,136 +2107,212 @@ export default function Component() {
     },
   ], [activeTab, activeCategory, isPartyModalOpen, partyId, isContactModalOpen, selectCategory]);
 
-  const togglePlayback = async () => {
-    if (!audioRef.current) return
+  const mainNavTabs = useMemo(() => [
+    { id: 'home', label: 'Home', icon: <Home className="w-4 h-4 sm:w-5 sm:h-5" /> },
+    { id: 'search', label: 'Search', icon: <Search className="w-4 h-4 sm:w-5 sm:h-5" /> },
+    { id: 'library', label: 'Library', icon: <Library className="w-4 h-4 sm:w-5 sm:h-5" /> },
+    { id: 'create', label: 'Create', icon: <PlusCircle className="w-4 h-4 sm:w-5 sm:h-5" /> },
+  ], []);
+
+  const getActiveTrackPool = useCallback(() => {
+    if (currentSongObj?.isLocal && localTracks.length > 0) {
+      return localTracks;
+    }
+    if (activeTab === 'home') {
+      if (activeCategory === 'sad' && sadSongs.length > 0) return sadSongs;
+      if (activeCategory === 'flight' && flightSongs.length > 0) return flightSongs;
+      if (activeCategory === 'romantic' && romanticSongs.length > 0) return romanticSongs;
+    }
+    if (activeTab === 'library' && libraryFilter === 'liked') {
+      const liked = songs.filter((s) => likedSongs.includes(s.id || s._id || s.title));
+      if (liked.length > 0) return liked;
+    }
+    return songs.length > 0 ? songs : localTracks;
+  }, [currentSongObj, localTracks, activeTab, activeCategory, sadSongs, flightSongs, romanticSongs, libraryFilter, songs, likedSongs]);
+
+  const togglePlayback = useCallback(async () => {
+    if (!audioRef.current) return;
+    setAudioError(null);
 
     try {
       if (!isInitialized) {
-        await initializeAudioContext()
+        await initializeAudioContext();
       }
 
-      if (audioContextRef.current?.state === "suspended") {
-        await audioContextRef.current.resume()
+      if (audioContextRef.current?.state === 'suspended') {
+        await audioContextRef.current.resume();
       }
 
       if (audioRef.current.paused) {
-        const playPromise = audioRef.current.play()
+        const playPromise = audioRef.current.play();
         if (playPromise !== undefined) {
-          playPromise.then(() => {
-            console.log("Playing")
-          }).catch(error => {
-            if (error.name !== 'AbortError') {
-              console.error("Error toggling playback:", error)
+          playPromise.catch((err) => {
+            if (err?.name !== 'AbortError') {
+              console.error('Error toggling playback:', err);
             }
-          })
+          });
         }
       } else {
-        audioRef.current.pause()
-        console.log("Paused")
+        if (fadeIntervalRef.current) {
+          clearInterval(fadeIntervalRef.current);
+          fadeIntervalRef.current = null;
+        }
+        if (audioRef.current) audioRef.current.volume = 1;
+        audioRef.current.pause();
       }
     } catch (error) {
-      console.error("Error toggling playback state:", error)
+      console.error('Error toggling playback state:', error);
     }
-  }
+  }, [isInitialized]);
 
-  const skipForward = () => {
-    if (currentSongObj && songs.length > 0) {
-      if (isShuffle) {
-        const randomIndex = Math.floor(Math.random() * songs.length);
-        playSong(songs[randomIndex]);
-        return;
-      }
-      const currentIndex = songs.findIndex(s => s.id === currentSongObj.id)
-      if (currentIndex !== -1) {
-        const nextIndex = (currentIndex + 1) % songs.length;
-        playSong(songs[nextIndex]);
-      }
+  const skipForward = useCallback(() => {
+    if (playQueue.length > 0) {
+      const [nextQueued, ...rest] = playQueue;
+      setPlayQueue(rest);
+      playSongRef.current(nextQueued);
+      return;
     }
-  }
 
-  const skipBackward = () => {
-    if (currentSongObj && songs.length > 0) {
-      if (isShuffle) {
-        const randomIndex = Math.floor(Math.random() * songs.length);
-        playSong(songs[randomIndex]);
-        return;
-      }
-      const currentIndex = songs.findIndex(s => s.id === currentSongObj.id)
-      if (currentIndex > 0) {
-        playSong(songs[currentIndex - 1])
-      } else if (audioRef.current) {
-        audioRef.current.currentTime = 0
-      }
+    const pool = getActiveTrackPool();
+    if (pool.length === 0) return;
+
+    if (isShuffle && pool.length > 1) {
+      const currentKey = currentSongKeyRef.current;
+      const candidates = pool.filter((s) => (s.id || s._id || s.title) !== currentKey);
+      const pick = candidates[Math.floor(Math.random() * candidates.length)] || pool[0];
+      playSongRef.current(pick);
+      return;
+    }
+
+    const currentKey = currentSongKeyRef.current;
+    const currentIndex = pool.findIndex((s) => (s.id || s._id || s.title) === currentKey);
+    const nextIndex = currentIndex !== -1 ? (currentIndex + 1) % pool.length : 0;
+    playSongRef.current(pool[nextIndex]);
+  }, [playQueue, getActiveTrackPool, isShuffle]);
+
+  const skipBackward = useCallback(() => {
+    if (audioRef.current && audioRef.current.currentTime > 3) {
+      audioRef.current.currentTime = 0;
+      return;
+    }
+
+    const pool = getActiveTrackPool();
+    if (pool.length === 0) {
+      if (audioRef.current) audioRef.current.currentTime = 0;
+      return;
+    }
+
+    if (isShuffle && pool.length > 1) {
+      const pick = pool[Math.floor(Math.random() * pool.length)];
+      playSongRef.current(pick);
+      return;
+    }
+
+    const currentKey = currentSongKeyRef.current;
+    const currentIndex = pool.findIndex((s) => (s.id || s._id || s.title) === currentKey);
+    if (currentIndex > 0) {
+      playSongRef.current(pool[currentIndex - 1]);
+    } else if (pool.length > 1) {
+      playSongRef.current(pool[pool.length - 1]);
     } else if (audioRef.current) {
-      audioRef.current.currentTime = 0
+      audioRef.current.currentTime = 0;
     }
-  }
+  }, [getActiveTrackPool, isShuffle]);
+
+  const skipForwardRef = useRef(skipForward);
+  skipForwardRef.current = skipForward;
+  const skipBackwardRef = useRef(skipBackward);
+  skipBackwardRef.current = skipBackward;
+  const togglePlaybackRef = useRef(togglePlayback);
+  togglePlaybackRef.current = togglePlayback;
 
   // Hardware Media Controls (Earbuds, Bluetooth, Lockscreen)
   useEffect(() => {
-    if ('mediaSession' in navigator) {
-      navigator.mediaSession.setActionHandler('previoustrack', () => skipBackward())
-      navigator.mediaSession.setActionHandler('nexttrack', () => skipForward())
-      navigator.mediaSession.setActionHandler('play', () => {
-        if (audioRef.current) audioRef.current.play()
-      })
-      navigator.mediaSession.setActionHandler('pause', () => {
-        if (audioRef.current) audioRef.current.pause()
-      })
+    if (typeof navigator === 'undefined' || !('mediaSession' in navigator)) return;
 
-      if (currentSongObj) {
-        navigator.mediaSession.metadata = new MediaMetadata({
-          title: currentSongObj.title || 'Unknown Track',
-          artist: currentSongObj.artist || 'RhythmX',
-          artwork: [
-            { src: albumArtUrl || '/icon-512x512.png', sizes: '512x512', type: 'image/png' }
-          ]
-        })
-      }
+    navigator.mediaSession.setActionHandler('previoustrack', () => skipBackwardRef.current());
+    navigator.mediaSession.setActionHandler('nexttrack', () => skipForwardRef.current());
+    navigator.mediaSession.setActionHandler('play', () => togglePlaybackRef.current());
+    navigator.mediaSession.setActionHandler('pause', () => {
+      if (audioRef.current && !audioRef.current.paused) togglePlaybackRef.current();
+    });
+    navigator.mediaSession.setActionHandler('seekbackward', (details) => {
+      if (!audioRef.current) return;
+      audioRef.current.currentTime = Math.max(0, audioRef.current.currentTime - (details.seekOffset || 10));
+    });
+    navigator.mediaSession.setActionHandler('seekforward', (details) => {
+      if (!audioRef.current) return;
+      const maxDur = Number.isFinite(audioRef.current.duration) ? audioRef.current.duration : Infinity;
+      audioRef.current.currentTime = Math.min(maxDur, audioRef.current.currentTime + (details.seekOffset || 10));
+    });
+    navigator.mediaSession.setActionHandler('seekto', (details) => {
+      if (!audioRef.current || typeof details.seekTime !== 'number') return;
+      audioRef.current.currentTime = Math.max(0, details.seekTime);
+    });
+
+    if (currentSongObj) {
+      navigator.mediaSession.metadata = new MediaMetadata({
+        title: currentSongObj.title || 'Unknown Track',
+        artist: currentSongObj.artist || 'RhythmX',
+        artwork: [
+          { src: albumArtUrl || '/icon-512x512.png', sizes: '512x512', type: 'image/png' },
+        ],
+      });
     }
-  }, [currentSongObj, songs, albumArtUrl])
+  }, [currentSongObj, albumArtUrl, isShuffle]);
 
-
-  // Sync lyrics with audio time
   useEffect(() => {
-    if (lyrics.length > 0 && currentTime > 0) {
-      const idx = lyrics.findIndex((line, i) => {
-        const nextLine = lyrics[i + 1]
-        return currentTime >= line.time && (!nextLine || currentTime < nextLine.time)
-      })
-      if (idx !== -1 && idx !== currentLyricIndex) {
-        setCurrentLyricIndex(idx)
-      }
+    if (typeof navigator === 'undefined' || !('mediaSession' in navigator)) return;
+    navigator.mediaSession.playbackState = isPlaying ? 'playing' : 'paused';
+    if ('setPositionState' in navigator.mediaSession && Number.isFinite(duration) && duration > 0) {
+      try {
+        navigator.mediaSession.setPositionState({
+          duration,
+          playbackRate: 1,
+          position: Math.min(Math.max(0, currentTime), duration),
+        });
+      } catch {}
     }
-  }, [currentTime, lyrics, currentLyricIndex])
+  }, [isPlaying, duration, currentTime]);
 
-  // Autoscroll lyrics when expanded
+  // Sync lyrics with audio time (resets cleanly if scrubbed before first timestamp)
   useEffect(() => {
-    if (isLyricsExpanded && currentLyricIndex !== -1) {
-      const el = document.getElementById(`lyric-${currentLyricIndex}`);
-      if (el) {
-        el.scrollIntoView({ behavior: 'smooth', block: 'center' });
-      }
+    if (lyrics.length === 0) return;
+    const idx = lyrics.findIndex((line, i) => {
+      const nextLine = lyrics[i + 1];
+      return currentTime >= line.time && (!nextLine || currentTime < nextLine.time);
+    });
+    if (idx !== currentLyricIndex) {
+      setCurrentLyricIndex(idx);
     }
-  }, [currentLyricIndex, isLyricsExpanded])
+  }, [currentTime, lyrics, currentLyricIndex]);
+
+  // Autoscroll inside lyrics container only (prevents jumping entire expanded player)
+  useEffect(() => {
+    if (!isLyricsExpanded || currentLyricIndex === -1) return;
+    const el = document.getElementById(`lyric-${currentLyricIndex}`);
+    const container = el?.parentElement;
+    if (el && container) {
+      const targetTop = el.offsetTop - container.clientHeight / 2 + el.clientHeight / 2;
+      container.scrollTo({ top: Math.max(0, targetTop), behavior: 'smooth' });
+    }
+  }, [currentLyricIndex, isLyricsExpanded]);
 
   const isRepeatRef = useRef(isRepeat);
   isRepeatRef.current = isRepeat;
-  const skipForwardRef = useRef(skipForward);
-  skipForwardRef.current = skipForward;
 
   // Handle audio events
   useEffect(() => {
-    const audio = audioRef.current
-    if (!audio) return
+    const audio = audioRef.current;
+    if (!audio) return;
 
     const handleCanPlay = () => {
-      console.log("Audio can play")
-      setIsBuffering(false)
+      setIsBuffering(false);
+      setAudioError(null);
       if (!isInitialized) {
-        initializeAudioContext()
+        initializeAudioContext();
       }
-    }
+    };
 
     const handleEnded = () => {
       if (isRepeatRef.current && audioRef.current) {
@@ -2037,47 +2322,61 @@ export default function Component() {
       }
       setIsPlaying(false);
       skipForwardRef.current();
-    }
+    };
 
     const handleError = (e: any) => {
-      console.error("Audio error event:", e)
-      setIsPlaying(false)
-      setIsBuffering(false)
-      if (e.target.error) {
-        switch (e.target.error.code) {
+      console.error('Audio error event:', e);
+      setIsPlaying(false);
+      setIsBuffering(false);
+      let msg = 'An unexpected audio playback error occurred.';
+      const errCode = e?.target?.error?.code;
+      if (errCode) {
+        switch (errCode) {
           case e.target.error.MEDIA_ERR_ABORTED:
-            console.log("Audio playback aborted.")
-            break
+            return;
           case e.target.error.MEDIA_ERR_NETWORK:
-            toast.error("Network error caused the audio stream to fail.")
-            break
+            msg = 'Network error caused the audio stream to fail.';
+            break;
           case e.target.error.MEDIA_ERR_DECODE:
-            toast.error("The audio file appears corrupted or unsupported.")
-            break
+            msg = 'The audio file appears corrupted or unsupported.';
+            break;
           case e.target.error.MEDIA_ERR_SRC_NOT_SUPPORTED:
-            toast.error("Audio format not supported or stream URL is unavailable.")
-            break
-          default:
-            toast.error("An unexpected audio playback error occurred.")
-            break
+            msg = 'Audio format not supported or stream URL is unavailable.';
+            break;
         }
-      } else {
-        toast.error("An unexpected audio playback error occurred.")
       }
-    }
+      setAudioError(msg);
+      toast.error(msg);
+    };
 
-    audio.addEventListener("canplaythrough", handleCanPlay)
-    audio.addEventListener("ended", handleEnded)
-    audio.addEventListener("error", handleError)
+    audio.addEventListener('canplaythrough', handleCanPlay);
+    audio.addEventListener('ended', handleEnded);
+    audio.addEventListener('error', handleError);
 
     return () => {
-      audio.removeEventListener("canplaythrough", handleCanPlay)
-      audio.removeEventListener("ended", handleEnded)
-      audio.removeEventListener("error", handleError)
-    }
-  }, [hasAudio, isInitialized])
+      audio.removeEventListener('canplaythrough', handleCanPlay);
+      audio.removeEventListener('ended', handleEnded);
+      audio.removeEventListener('error', handleError);
+    };
+  }, [hasAudio, isInitialized]);
 
-  // Global keyboard shortcuts (Escape to dismiss/minimize, / to focus Search)
+  // Close notifications popover when clicking outside
+  useEffect(() => {
+    if (!isNotificationsOpen) return;
+    const handler = (e: MouseEvent | TouchEvent) => {
+      if (notifContainerRef.current && !notifContainerRef.current.contains(e.target as Node)) {
+        setIsNotificationsOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handler);
+    document.addEventListener('touchstart', handler);
+    return () => {
+      document.removeEventListener('mousedown', handler);
+      document.removeEventListener('touchstart', handler);
+    };
+  }, [isNotificationsOpen]);
+
+  // Global keyboard shortcuts (Escape, Space, Arrows, /, m)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
@@ -2088,6 +2387,8 @@ export default function Component() {
         target?.isContentEditable;
 
       if (e.key === 'Escape') {
+        if (editingTrack) { setEditingTrack(null); return; }
+        if (deletingTrack) { setDeletingTrack(null); return; }
         if (isPartyModalOpen) { setIsPartyModalOpen(false); return; }
         if (isContactModalOpen) { setIsContactModalOpen(false); return; }
         if (isNotificationsOpen) { setIsNotificationsOpen(false); return; }
@@ -2095,16 +2396,128 @@ export default function Component() {
         if (activeTab === 'search' && searchQuery) { setSearchQuery(''); return; }
       }
 
-      if (!isTyping && e.key === '/' && !isPlayerExpanded) {
+      if (isTyping || e.ctrlKey || e.metaKey || e.altKey) return;
+
+      if (e.key === '/' && !isPlayerExpanded) {
         e.preventDefault();
         setActiveTab('search');
         requestAnimationFrame(() => searchInputRef.current?.focus());
+        return;
+      }
+
+      if (e.code === 'Space' && !(target?.tagName === 'BUTTON' || target?.tagName === 'A')) {
+        e.preventDefault();
+        togglePlaybackRef.current();
+        return;
+      }
+
+      if (e.key === 'm' || e.key === 'M') {
+        toggleMute();
+        return;
+      }
+
+      if (e.key === 'ArrowRight') {
+        e.preventDefault();
+        if (e.shiftKey) {
+          skipForwardRef.current();
+        } else if (audioRef.current) {
+          const maxDur = Number.isFinite(audioRef.current.duration) ? audioRef.current.duration : Infinity;
+          audioRef.current.currentTime = Math.min(maxDur, audioRef.current.currentTime + 5);
+        }
+        return;
+      }
+
+      if (e.key === 'ArrowLeft') {
+        e.preventDefault();
+        if (e.shiftKey) {
+          skipBackwardRef.current();
+        } else if (audioRef.current) {
+          audioRef.current.currentTime = Math.max(0, audioRef.current.currentTime - 5);
+        }
       }
     };
 
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [isPartyModalOpen, isContactModalOpen, isNotificationsOpen, isPlayerExpanded, activeTab, searchQuery]);
+  }, [
+    editingTrack,
+    deletingTrack,
+    isPartyModalOpen,
+    isContactModalOpen,
+    isNotificationsOpen,
+    isPlayerExpanded,
+    activeTab,
+    searchQuery,
+    toggleMute,
+  ]);
+
+  const handleSaveTrackEdit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingTrack || !user || savingTrackEdit) return;
+    setSavingTrackEdit(true);
+    try {
+      const token = await user.getIdToken(true);
+      const res = await fetch(`${API_BASE}/api/songs`, {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          id: editingTrack.id,
+          title: editTrackForm.title,
+          artist: editTrackForm.artist,
+          language: editTrackForm.language,
+          mood: editTrackForm.mood,
+        }),
+      });
+      const data = await res.json().catch(() => null);
+      if (!res.ok || !data?.song) {
+        throw new Error(data?.error || 'Failed to update track.');
+      }
+      setSongs((prev) => prev.map((s) => (s.id === editingTrack.id ? data.song : s)));
+      if (currentSongObjRef.current?.id === editingTrack.id) {
+        setCurrentSongObj(data.song);
+        setCurrentTrack(`~/ ${data.song.title}`);
+      }
+      setEditingTrack(null);
+      toast.success('Track details updated!');
+    } catch (err: any) {
+      toast.error(err?.message || 'Failed to update track.');
+    } finally {
+      setSavingTrackEdit(false);
+    }
+  };
+
+  const handleConfirmDeleteTrack = async () => {
+    if (!deletingTrack || !user || deletingTrackBusy) return;
+    const target = deletingTrack;
+    setDeletingTrackBusy(true);
+    try {
+      const token = await user.getIdToken(true);
+      const res = await fetch(`${API_BASE}/api/songs?id=${target.id}`, {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      const data = await res.json().catch(() => null);
+      if (!res.ok) {
+        throw new Error(data?.error || 'Failed to delete track.');
+      }
+      setSongs((prev) => prev.filter((s) => s.id !== target.id));
+      setPlayQueue((prev) => prev.filter((s) => s.id !== target.id));
+      if (currentSongObjRef.current?.id === target.id && audioRef.current) {
+        audioRef.current.pause();
+        setIsPlaying(false);
+        setCurrentSongObj(null);
+      }
+      setDeletingTrack(null);
+      toast.success(`Deleted "${target.title}".`);
+    } catch (err: any) {
+      toast.error(err?.message || 'Failed to delete track.');
+    } finally {
+      setDeletingTrackBusy(false);
+    }
+  };
 
   const activeSongKey = currentSongObj ? (currentSongObj.id || currentSongObj._id || currentSongObj.title) : null;
 
@@ -2112,28 +2525,29 @@ export default function Component() {
     song: any,
     idx: number,
     keyPrefix: string,
-    options?: { showLike?: boolean; onSelect?: (s: any) => void }
+    options?: { showLike?: boolean; showOwnerActions?: boolean; onSelect?: (s: any) => void }
   ) => {
     const songKey = song.id || song._id || song.title;
     const isCurrent = Boolean(activeSongKey && songKey === activeSongKey);
+    const isOwner = Boolean(options?.showOwnerActions && user && !song.isLocal && song.uploadedBy === user.uid);
 
     return (
       <ScrollScaleItem
         key={`${keyPrefix}-${song.id || song._id || idx}`}
         scrollContainerRef={mainScrollRef}
         onClick={() => (options?.onSelect ? options.onSelect(song) : handleSelectSong(song))}
-        className={`flex items-center gap-3.5 sm:gap-4 p-2 backdrop-blur-2xl border shadow-[0_8px_24px_rgba(0,0,0,0.2)] rounded-[24px] cursor-pointer group transition-colors ${
+        className={`flex items-center gap-3 sm:gap-4 p-2 backdrop-blur-2xl border shadow-[0_8px_24px_rgba(0,0,0,0.2)] rounded-[24px] cursor-pointer group transition-colors ${
           isCurrent
-            ? "bg-white/[0.15] border-red-500/45 shadow-[0_8px_28px_rgba(239,68,68,0.2)]"
-            : "bg-white/[0.08] border-white/10 hover:bg-white/[0.12]"
+            ? 'bg-white/[0.15] border-red-500/45 shadow-[0_8px_28px_rgba(239,68,68,0.2)]'
+            : 'bg-white/[0.08] border-white/10 hover:bg-white/[0.12]'
         }`}
       >
-        <div className={`w-12 h-12 shrink-0 rounded-full overflow-hidden shadow-md border relative bg-white/5 ${isCurrent ? "border-red-400/50" : "border-white/5"}`}>
+        <div className={`w-12 h-12 shrink-0 rounded-full overflow-hidden shadow-md border relative bg-white/5 ${isCurrent ? 'border-red-400/50' : 'border-white/5'}`}>
           <GridAlbumArt song={song} />
         </div>
         <div className="flex-1 min-w-0">
           <div className="flex items-center gap-2 min-w-0">
-            <h4 className={`font-bold text-sm truncate transition-colors ${isCurrent ? "text-[#ff6b85]" : "text-white group-hover:text-rose-200"}`}>
+            <h4 className={`font-bold text-sm truncate transition-colors ${isCurrent ? 'text-[#ff6b85]' : 'text-white group-hover:text-rose-200'}`}>
               {song.title}
             </h4>
             {isCurrent && isPlaying && (
@@ -2146,6 +2560,66 @@ export default function Component() {
           </div>
           <p className="text-white/60 text-[10px] truncate mt-0.5">{getSongSubtitle(song)}</p>
         </div>
+
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            addToQueue(song);
+          }}
+          title="Add to Up Next"
+          aria-label={`Add ${song.title} to queue`}
+          className="hidden sm:flex w-8 h-8 rounded-full bg-white/[0.05] hover:bg-white/[0.16] border border-white/10 items-center justify-center text-white/55 hover:text-white opacity-0 group-hover:opacity-100 transition-all shrink-0"
+        >
+          <ListMusic className="w-3.5 h-3.5" />
+        </button>
+
+        {song.isLocal && (
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              removeLocalTrack(song);
+            }}
+            title="Remove local file"
+            aria-label={`Remove ${song.title}`}
+            className="w-8 h-8 rounded-full bg-white/[0.05] hover:bg-red-500/25 border border-white/10 flex items-center justify-center text-white/60 hover:text-rose-200 transition-colors shrink-0"
+          >
+            <Trash2 className="w-3.5 h-3.5" />
+          </button>
+        )}
+
+        {isOwner && (
+          <div className="flex items-center gap-1 shrink-0" onClick={(e) => e.stopPropagation()}>
+            <button
+              type="button"
+              onClick={() => {
+                setEditingTrack(song);
+                setEditTrackForm({
+                  title: song.title || '',
+                  artist: song.artist || '',
+                  language: song.language || 'English',
+                  mood: song.mood || 'Auto',
+                });
+              }}
+              title="Edit track details"
+              aria-label={`Edit ${song.title}`}
+              className="w-8 h-8 rounded-full bg-white/[0.06] hover:bg-white/[0.16] border border-white/10 flex items-center justify-center text-white/70 hover:text-white transition-colors"
+            >
+              <Pencil className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => setDeletingTrack(song)}
+              title="Delete track"
+              aria-label={`Delete ${song.title}`}
+              className="w-8 h-8 rounded-full bg-red-500/10 hover:bg-red-500/25 border border-red-400/25 flex items-center justify-center text-rose-300 transition-colors"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        )}
+
         {options?.showLike && (
           <div onClick={(e) => e.stopPropagation()} className="shrink-0">
             <PulseHeart
@@ -2179,8 +2653,8 @@ export default function Component() {
           aria-label={isCurrent && isPlaying ? `Pause ${song.title}` : `Play ${song.title}`}
           className={`w-8 h-8 mr-1.5 rounded-full backdrop-blur-xl border shadow-[0_4px_12px_rgba(0,0,0,0.2)] flex items-center justify-center text-white transition-all shrink-0 ${
             isCurrent
-              ? "bg-red-600/90 border-red-400/50 opacity-100"
-              : "bg-white/[0.1] border-white/[0.2] opacity-80 group-hover:opacity-100 group-hover:bg-white/[0.2]"
+              ? 'bg-red-600/90 border-red-400/50 opacity-100'
+              : 'bg-white/[0.1] border-white/[0.2] opacity-80 group-hover:opacity-100 group-hover:bg-white/[0.2]'
           }`}
         >
           {isCurrent && isPlaying ? (
@@ -2273,7 +2747,7 @@ export default function Component() {
                 </div>
               </div>
             </div>
-            <div className="flex items-center gap-2.5 relative shrink-0">
+            <div ref={notifContainerRef} className="flex items-center gap-2.5 relative shrink-0">
               {isAdmin && (
                 <button
                   type="button"
@@ -2302,12 +2776,15 @@ export default function Component() {
               </button>
               <button
                 type="button"
-                onClick={() => setIsNotificationsOpen((prev) => !prev)}
+                onClick={() => {
+                  setIsNotificationsOpen((prev) => !prev);
+                  setNotificationsRead(true);
+                }}
                 aria-label="Toggle activity notifications"
                 className="w-10 h-10 rounded-full bg-white/[0.1] backdrop-blur-xl border border-white/[0.15] shadow-[0_4px_12px_rgba(0,0,0,0.2)] hover:bg-white/[0.18] flex items-center justify-center text-white transition-colors relative"
               >
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"></path><path d="M13.73 21a2 2 0 0 1-3.46 0"></path></svg>
-                {(partyId || songs.length > 0) && (
+                {!notificationsRead && (partyId || songs.length > 0) && (
                   <span className="absolute top-2 right-2.5 w-2 h-2 rounded-full bg-red-500 ring-2 ring-[#290008]" />
                 )}
               </button>
@@ -2761,6 +3238,19 @@ export default function Component() {
                         <div className="flex flex-col gap-3">
                           {suggestedSongs.map((song, idx) => renderTrackRow(song, idx, 'suggested', { showLike: true }))}
                         </div>
+                      ) : error ? (
+                        <div className="text-center text-white/70 py-12 px-6 border border-red-500/30 rounded-[24px] bg-white/[0.05] space-y-3">
+                          <AlertCircle className="w-9 h-9 mx-auto text-red-400" />
+                          <p className="font-semibold text-white text-sm">{error}</p>
+                          <button
+                            type="button"
+                            onClick={fetchSongs}
+                            className="inline-flex items-center gap-2 px-5 py-2 rounded-full bg-gradient-to-r from-red-600 to-rose-500 text-white text-xs font-bold shadow-lg hover:brightness-110 transition-all"
+                          >
+                            <RotateCcw className="w-3.5 h-3.5" />
+                            Retry
+                          </button>
+                        </div>
                       ) : (
                         <div className="text-center text-white/50 py-14 border border-white/10 rounded-[24px] bg-white/[0.05]">
                           <Search className="w-10 h-10 mx-auto mb-3 opacity-50" />
@@ -3178,8 +3668,24 @@ export default function Component() {
                     ) : displayedLibrarySongs.length > 0 ? (
                       <div className="flex flex-col gap-3">
                         {displayedLibrarySongs.map((song, idx) =>
-                          renderTrackRow(song, idx, `library-${libraryFilter}`, { showLike: !song.isLocal })
+                          renderTrackRow(song, idx, `library-${libraryFilter}`, {
+                            showLike: !song.isLocal,
+                            showOwnerActions: libraryFilter === 'uploads' || libraryFilter === 'all',
+                          })
                         )}
+                      </div>
+                    ) : error && libraryFilter !== 'local' ? (
+                      <div className="text-center text-white/70 py-12 px-6 border border-red-500/30 rounded-[24px] bg-white/[0.05] space-y-3">
+                        <AlertCircle className="w-9 h-9 mx-auto text-red-400" />
+                        <p className="font-semibold text-white text-sm">{error}</p>
+                        <button
+                          type="button"
+                          onClick={fetchSongs}
+                          className="inline-flex items-center gap-2 px-5 py-2 rounded-full bg-gradient-to-r from-red-600 to-rose-500 text-white text-xs font-bold shadow-lg hover:brightness-110 transition-all"
+                        >
+                          <RotateCcw className="w-3.5 h-3.5" />
+                          Retry
+                        </button>
                       </div>
                     ) : (
                       <div className="text-center text-white/55 py-12 px-6 border border-white/10 rounded-[24px] bg-white/[0.05] backdrop-blur-xl space-y-4">
@@ -3730,9 +4236,9 @@ export default function Component() {
                         </div>
 
                         {myUploads.length > 0 ? (
-                          <div className="bg-white/[0.03] backdrop-blur-md rounded-2xl border border-white/10 p-2 divide-y divide-white/[0.04]">
+                          <div className="bg-white/[0.03] backdrop-blur-md rounded-2xl border border-white/10 p-2 space-y-2">
                             {myUploads.map((song, idx) =>
-                              renderTrackRow(song, idx, 'create-upload')
+                              renderTrackRow(song, idx, 'create-upload', { showLike: true, showOwnerActions: true })
                             )}
                           </div>
                         ) : (
@@ -3824,12 +4330,7 @@ export default function Component() {
              setActiveTab(id);
              mainScrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
            }} 
-           tabs={[
-             { id: 'home', label: 'Home', icon: <Home className="w-4 h-4 sm:w-5 sm:h-5" /> },
-             { id: 'search', label: 'Search', icon: <Search className="w-4 h-4 sm:w-5 sm:h-5" /> },
-             { id: 'library', label: 'Library', icon: <Library className="w-4 h-4 sm:w-5 sm:h-5" /> },
-             { id: 'create', label: 'Create', icon: <PlusCircle className="w-4 h-4 sm:w-5 sm:h-5" /> }
-           ]}
+           tabs={mainNavTabs}
          />
       </div>
 
@@ -3882,12 +4383,26 @@ export default function Component() {
                 {/* Mini Info */}
                 <div className="flex-1 min-w-0 flex flex-col justify-center">
                   <div className="text-[13px] font-bold text-white truncate">{currentSongObj.title}</div>
-                  <div className="text-[11px] text-white/65 truncate">{getSongSubtitle(currentSongObj)}</div>
+                  <div className="text-[11px] text-white/65 truncate">
+                    {audioError ? <span className="text-rose-300">Stream error — tap retry</span> : getSongSubtitle(currentSongObj)}
+                  </div>
                 </div>
 
                 {/* Mini Controls */}
                 <div className="flex items-center gap-1.5 pr-0.5 shrink-0 text-white" onClick={(e) => e.stopPropagation()}>
-                  {!currentSongObj.isLocal && (
+                  {audioError && (
+                    <button
+                      type="button"
+                      onClick={() => playSong(currentSongObj)}
+                      aria-label="Retry audio stream"
+                      title="Retry track"
+                      className="px-2.5 py-1 rounded-full bg-red-600/80 hover:bg-red-500 text-[10px] font-bold text-white flex items-center gap-1 shrink-0 transition-colors"
+                    >
+                      <RotateCcw className="w-3 h-3" />
+                      Retry
+                    </button>
+                  )}
+                  {!currentSongObj.isLocal && !audioError && (
                     <PulseHeart
                       key={`mini-like-${currentSongObj.id || currentSongObj.title}`}
                       liked={likedSongs.includes(currentSongObj.id || currentSongObj.title)}
@@ -3906,10 +4421,12 @@ export default function Component() {
                   <button
                     type="button"
                     onClick={togglePlayback}
-                    aria-label={isPlaying ? "Pause" : "Play"}
+                    aria-label={isBuffering ? "Loading audio" : isPlaying ? "Pause" : "Play"}
                     className="w-9 h-9 rounded-full bg-white/[0.1] hover:bg-white/[0.2] flex items-center justify-center hover:scale-105 transition-transform"
                   >
-                    {isPlaying ? (
+                    {isBuffering ? (
+                      <RotateCcw className="w-4 h-4 animate-spin text-rose-300" />
+                    ) : isPlaying ? (
                       <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M6 4h4v16H6V4zm8 0h4v16h-4V4z"/></svg>
                     ) : (
                       <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" className="ml-0.5"><path d="M8 5v14l11-7z"/></svg>
@@ -4008,30 +4525,28 @@ export default function Component() {
                   
                   {!hasAudio && (
                     <div className="absolute inset-0 flex items-center justify-center flex-col pointer-events-none z-10 px-4">
-                      <TextType 
-                        text={["RHYTHMX", "SONIC REALITY"]} 
-                        typingSpeed={80} 
-                        className="text-2xl sm:text-4xl md:text-5xl font-black text-transparent bg-clip-text bg-gradient-to-r from-red-500 via-pink-500 to-red-500 drop-shadow-[0_0_10px_rgba(239,68,68,0.5)] uppercase tracking-[0.2em] text-center"
-                      />
+                      <span className="text-2xl sm:text-4xl md:text-5xl font-black text-transparent bg-clip-text bg-gradient-to-r from-red-500 via-pink-500 to-red-500 drop-shadow-[0_0_10px_rgba(239,68,68,0.5)] uppercase tracking-[0.2em] text-center">
+                        RHYTHMX
+                      </span>
                     </div>
                   )}
 
                   <div className="absolute inset-x-0 top-1/2 -translate-y-1/2 h-[40vh] max-h-[400px] flex items-end justify-center gap-[1px] sm:gap-[2px] md:gap-1 px-2 sm:px-4 z-10 w-full overflow-hidden">
-                    {Array.from({ length: activeBars }).map((_, index) => {
-                      return (
-                        <div
-                          key={index}
-                          id={`visualizer-bar-${index}`}
-                          className="rounded-t-sm flex-1 max-w-[4px] sm:max-w-[5px] md:max-w-[6px] lg:max-w-[8px] will-change-[height]"
-                          style={{
-                            height: '1%',
-                            opacity: 0,
-                            backgroundColor: 'rgba(255,255,255,0.2)',
-                            boxShadow: 'none'
-                          }}
-                        />
-                      );
-                    })}
+                    {Array.from({ length: activeBars }).map((_, index) => (
+                      <div
+                        key={index}
+                        ref={(el) => {
+                          visualizerBarsRef.current[index] = el;
+                        }}
+                        className="h-full origin-bottom rounded-t-sm flex-1 max-w-[4px] sm:max-w-[5px] md:max-w-[6px] lg:max-w-[8px] will-change-transform"
+                        style={{
+                          transform: 'scaleY(0.02)',
+                          opacity: 0,
+                          backgroundColor: 'rgba(255,255,255,0.2)',
+                          boxShadow: 'none',
+                        }}
+                      />
+                    ))}
                   </div>
                 </div>
 
@@ -4118,9 +4633,12 @@ export default function Component() {
                         </button>
                         <button
                           onClick={togglePlayback}
+                          aria-label={isBuffering ? 'Loading track' : isPlaying ? 'Pause' : 'Play'}
                           className="w-12 h-12 sm:w-14 sm:h-14 bg-white text-black rounded-full flex items-center justify-center hover:scale-105 transition-transform shadow-[0_0_20px_rgba(255,255,255,0.28)]"
                         >
-                          {isPlaying ? (
+                          {isBuffering ? (
+                            <RotateCcw className="w-6 h-6 animate-spin text-red-600" />
+                          ) : isPlaying ? (
                             <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor"><path d="M6 4h4v16H6V4zm8 0h4v16h-4V4z"/></svg>
                           ) : (
                             <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor" className="ml-1"><path d="M8 5v14l11-7z"/></svg>
@@ -4136,8 +4654,35 @@ export default function Component() {
                     </div>
                   </div>
 
-            {/* Extras (Theme / 8D Audio) */}
-            <div className="flex flex-wrap items-center justify-center gap-4 pt-4 border-t border-white/5">
+            {audioError && currentSongObj && (
+              <div className="flex items-center justify-between gap-3 px-4 py-2.5 rounded-2xl bg-red-600/15 border border-red-500/30 text-xs text-rose-200">
+                <span className="truncate">{audioError}</span>
+                <button
+                  type="button"
+                  onClick={() => playSong(currentSongObj)}
+                  className="px-3 py-1 rounded-full bg-red-600 hover:bg-red-500 text-white font-bold shrink-0 inline-flex items-center gap-1.5"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                  Retry
+                </button>
+              </div>
+            )}
+
+            {/* Extras (Theme / 8D Audio / Mute) */}
+            <div className="flex flex-wrap items-center justify-center gap-3 pt-4 border-t border-white/5">
+              <button
+                type="button"
+                onClick={toggleMute}
+                aria-label={isMuted ? 'Unmute audio' : 'Mute audio'}
+                className={`px-3.5 py-2 rounded-full text-[10px] sm:text-xs font-bold tracking-wider transition-all flex items-center gap-1.5 ${
+                  isMuted
+                    ? 'bg-red-600/80 text-white'
+                    : 'bg-white/5 text-white/60 hover:bg-white/10 hover:text-white'
+                }`}
+              >
+                {isMuted ? <VolumeX className="w-3.5 h-3.5" /> : <Volume2 className="w-3.5 h-3.5" />}
+                {isMuted ? 'MUTED' : 'SOUND'}
+              </button>
               <button onClick={() => setIs8DMode(!is8DMode)} className={`px-4 py-2 rounded-full text-[10px] sm:text-xs font-bold tracking-wider transition-all ${is8DMode ? 'bg-red-600 text-white shadow-[0_0_15px_rgba(168,85,247,0.5)]' : 'bg-white/5 text-white/50 hover:bg-white/10 hover:text-white'}`}>
                 <span className="flex items-center gap-2"><Headphones className="w-3 h-3 sm:w-4 sm:h-4" />8D AUDIO {is8DMode ? 'ON' : 'OFF'}</span>
               </button>
@@ -4149,6 +4694,49 @@ export default function Component() {
                 ))}
               </div>
             </div>
+
+            {playQueue.length > 0 && (
+              <div className="pt-3 border-t border-white/5 space-y-2">
+                <div className="flex items-center justify-between text-xs text-white/70">
+                  <span className="font-semibold flex items-center gap-1.5">
+                    <ListMusic className="w-3.5 h-3.5 text-rose-300" />
+                    Up Next ({playQueue.length})
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setPlayQueue([])}
+                    className="text-[11px] text-white/50 hover:text-white transition-colors"
+                  >
+                    Clear Queue
+                  </button>
+                </div>
+                <div className="flex gap-2 overflow-x-auto pb-1 hide-scrollbar">
+                  {playQueue.map((queuedSong, qIdx) => (
+                    <div
+                      key={`q-${queuedSong.id || qIdx}-${qIdx}`}
+                      onClick={() => {
+                        setPlayQueue((prev) => prev.filter((_, i) => i !== qIdx));
+                        playSong(queuedSong);
+                      }}
+                      className="shrink-0 flex items-center gap-2 px-3 py-1.5 rounded-full bg-white/[0.06] hover:bg-white/[0.14] border border-white/10 cursor-pointer text-xs text-white max-w-[200px]"
+                    >
+                      <span className="truncate font-medium">{queuedSong.title}</span>
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          removeFromQueue(qIdx);
+                        }}
+                        aria-label={`Remove ${queuedSong.title} from queue`}
+                        className="text-white/45 hover:text-rose-300 shrink-0"
+                      >
+                        <X className="w-3 h-3" />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
 
           </div>
         </div>
@@ -4190,24 +4778,34 @@ export default function Component() {
                     </div>
                 </div>
                 
-                <div className="flex flex-col gap-3 relative" id="lyrics-container">
+                <div
+                  className={`flex flex-col gap-3 relative ${isLyricsExpanded ? 'max-h-[60vh] overflow-y-auto pr-2 hide-scrollbar' : ''}`}
+                  id="lyrics-container"
+                >
                   {lyrics.map((line, i) => {
                     const isActive = i === currentLyricIndex;
                     const isPast = i < currentLyricIndex;
                     if (!isLyricsExpanded && Math.abs(i - currentLyricIndex) > 4 && currentLyricIndex !== -1) return null;
                     return (
-                      <div 
+                      <button
+                        type="button"
                         key={i}
                         id={`lyric-${i}`}
-                        className={`font-bold transition-all duration-300 ${
+                        onClick={() => {
+                          if (audioRef.current) {
+                            audioRef.current.currentTime = line.time;
+                            setCurrentTime(line.time);
+                          }
+                        }}
+                        className={`text-left font-bold transition-all duration-300 cursor-pointer ${
                           isLyricsExpanded ? 'text-2xl sm:text-3xl md:text-4xl py-1' : 'text-lg sm:text-xl'
                         } ${
-                          isActive ? 'text-white scale-105 origin-left drop-shadow-md' : 
-                          isPast ? 'text-white/80' : 'text-white/70 hover:text-white'
+                          isActive ? 'text-white scale-[1.03] origin-left drop-shadow-md' :
+                          isPast ? 'text-white/80 hover:text-white' : 'text-white/65 hover:text-white'
                         }`}
                       >
                         {line.text || '♪'}
-                      </div>
+                      </button>
                     )
                   })}
                   {currentLyricIndex === -1 && (
@@ -4414,14 +5012,23 @@ export default function Component() {
                     </div>
                   </div>
 
-                  <button
-                    type="button"
-                    onClick={() => startParty()}
-                    className="w-full py-3 rounded-full bg-white/10 hover:bg-white/20 border border-white/15 text-white font-semibold text-sm flex items-center justify-center gap-2 transition-colors"
-                  >
-                    <Share2 className="w-4 h-4" />
-                    Copy Party Invite Link
-                  </button>
+                  <div className="flex gap-2.5">
+                    <button
+                      type="button"
+                      onClick={() => startParty()}
+                      className="flex-1 py-3 rounded-full bg-white/10 hover:bg-white/20 border border-white/15 text-white font-semibold text-sm flex items-center justify-center gap-2 transition-colors"
+                    >
+                      <Share2 className="w-4 h-4" />
+                      Copy Invite
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => leaveOrEndParty(true)}
+                      className="px-4 py-3 rounded-full bg-red-600/20 hover:bg-red-600/35 border border-red-500/35 text-rose-200 font-semibold text-sm transition-colors"
+                    >
+                      {isHost ? 'End Party' : 'Leave'}
+                    </button>
+                  </div>
                 </div>
               ) : (
                 <div className="space-y-4">
@@ -4442,19 +5049,9 @@ export default function Component() {
                   </div>
 
                   <form
-                    onSubmit={(e) => {
+                    onSubmit={async (e) => {
                       e.preventDefault();
-                      const raw = joinPartyInput.trim();
-                      if (!raw) return;
-                      let extractedId = raw;
-                      try {
-                        const parsed = new URL(raw);
-                        extractedId = parsed.searchParams.get('party') || raw;
-                      } catch {}
-                      setPartyId(extractedId);
-                      setIsHost(false);
-                      setHasJoinedMobile(true);
-                      setJoinPartyInput("");
+                      await joinPartyRoom(joinPartyInput);
                     }}
                     className="flex gap-2"
                   >
@@ -4467,13 +5064,150 @@ export default function Component() {
                     />
                     <button
                       type="submit"
-                      className="px-5 py-2.5 rounded-full bg-white/15 hover:bg-white/25 text-white font-semibold text-sm transition-colors"
+                      disabled={partyJoining || !joinPartyInput.trim()}
+                      className="px-5 py-2.5 rounded-full bg-white/15 hover:bg-white/25 text-white font-semibold text-sm transition-colors disabled:opacity-50"
                     >
-                      Join
+                      {partyJoining ? '...' : 'Join'}
                     </button>
                   </form>
                 </div>
               )}
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
+
+      {/* Owner Track Edit Modal */}
+      <AnimatePresence>
+        {editingTrack && (
+          <div
+            className="fixed inset-0 z-[105] flex items-center justify-center bg-black/75 backdrop-blur-md p-4"
+            onClick={() => !savingTrackEdit && setEditingTrack(null)}
+          >
+            <motion.form
+              onSubmit={handleSaveTrackEdit}
+              initial={{ opacity: 0, scale: 0.94, y: 10 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.94, y: 10 }}
+              onClick={(e) => e.stopPropagation()}
+              className="w-full max-w-md rounded-3xl bg-[#1a0207]/95 backdrop-blur-2xl border border-white/15 p-6 shadow-[0_20px_60px_rgba(0,0,0,0.65)] text-white space-y-4"
+            >
+              <div className="flex items-center justify-between">
+                <h3 className="text-lg font-bold">Edit Your Track</h3>
+                <button
+                  type="button"
+                  disabled={savingTrackEdit}
+                  onClick={() => setEditingTrack(null)}
+                  className="p-2 rounded-full bg-white/5 hover:bg-white/15 text-white/70 hover:text-white"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+              <div className="space-y-3">
+                <input
+                  type="text"
+                  required
+                  placeholder="Track Title"
+                  value={editTrackForm.title}
+                  onChange={(e) => setEditTrackForm((p) => ({ ...p, title: e.target.value }))}
+                  className="w-full bg-black/35 border border-white/15 rounded-xl px-4 py-2.5 text-sm text-white focus:outline-none focus:border-rose-400/60"
+                />
+                <input
+                  type="text"
+                  placeholder="Artist Name"
+                  value={editTrackForm.artist}
+                  onChange={(e) => setEditTrackForm((p) => ({ ...p, artist: e.target.value }))}
+                  className="w-full bg-black/35 border border-white/15 rounded-xl px-4 py-2.5 text-sm text-white focus:outline-none focus:border-rose-400/60"
+                />
+                <div className="grid grid-cols-2 gap-3">
+                  <select
+                    value={editTrackForm.language}
+                    onChange={(e) => setEditTrackForm((p) => ({ ...p, language: e.target.value }))}
+                    className="bg-[#120105] border border-white/15 rounded-xl px-3 py-2.5 text-sm text-white focus:outline-none"
+                  >
+                    {['English', 'Hindi', 'Punjabi', 'Spanish', 'Korean', 'Instrumental'].map((l) => (
+                      <option key={l} value={l}>{l}</option>
+                    ))}
+                  </select>
+                  <select
+                    value={editTrackForm.mood}
+                    onChange={(e) => setEditTrackForm((p) => ({ ...p, mood: e.target.value }))}
+                    className="bg-[#120105] border border-white/15 rounded-xl px-3 py-2.5 text-sm text-white focus:outline-none"
+                  >
+                    {['Auto', 'Romantic', 'Sad', 'Flight', 'Party', 'Chill'].map((m) => (
+                      <option key={m} value={m}>{m}</option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  disabled={savingTrackEdit}
+                  onClick={() => setEditingTrack(null)}
+                  className="px-4 py-2 rounded-full bg-white/[0.08] hover:bg-white/[0.15] text-sm font-medium"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingTrackEdit || !editTrackForm.title.trim()}
+                  className="px-5 py-2 rounded-full bg-gradient-to-r from-red-600 to-rose-500 text-sm font-bold text-white disabled:opacity-50"
+                >
+                  {savingTrackEdit ? 'Saving...' : 'Save Changes'}
+                </button>
+              </div>
+            </motion.form>
+          </div>
+        )}
+      </AnimatePresence>
+
+      {/* Owner Delete Confirmation Modal */}
+      <AnimatePresence>
+        {deletingTrack && (
+          <div
+            className="fixed inset-0 z-[105] flex items-center justify-center bg-black/75 backdrop-blur-md p-4"
+            onClick={() => !deletingTrackBusy && setDeletingTrack(null)}
+          >
+            <motion.div
+              initial={{ opacity: 0, scale: 0.94, y: 10 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.94, y: 10 }}
+              onClick={(e) => e.stopPropagation()}
+              className="w-full max-w-md rounded-3xl bg-[#1a0207]/95 backdrop-blur-2xl border border-white/15 p-6 shadow-[0_20px_60px_rgba(0,0,0,0.65)] text-white space-y-5"
+            >
+              <div className="flex items-center justify-between">
+                <h3 className="text-lg font-bold">Delete Uploaded Track</h3>
+                <button
+                  type="button"
+                  disabled={deletingTrackBusy}
+                  onClick={() => setDeletingTrack(null)}
+                  className="p-2 rounded-full bg-white/5 hover:bg-white/15 text-white/70 hover:text-white"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+              <p className="text-sm text-white/75">
+                Permanently delete <span className="font-semibold text-white">&ldquo;{deletingTrack.title}&rdquo;</span> from your RhythmX cloud library?
+              </p>
+              <div className="flex justify-end gap-2">
+                <button
+                  type="button"
+                  disabled={deletingTrackBusy}
+                  onClick={() => setDeletingTrack(null)}
+                  className="px-4 py-2 rounded-full bg-white/[0.08] hover:bg-white/[0.15] text-sm font-medium"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  disabled={deletingTrackBusy}
+                  onClick={handleConfirmDeleteTrack}
+                  className="px-5 py-2 rounded-full bg-gradient-to-r from-red-600 to-rose-500 text-sm font-bold text-white disabled:opacity-50"
+                >
+                  {deletingTrackBusy ? 'Deleting...' : 'Delete Track'}
+                </button>
+              </div>
             </motion.div>
           </div>
         )}
