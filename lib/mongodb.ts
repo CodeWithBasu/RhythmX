@@ -1,32 +1,59 @@
 import dns from 'dns';
 dns.setDefaultResultOrder('ipv4first');
-import { MongoClient, ServerApiVersion } from 'mongodb'
+import { Db, MongoClient, ServerApiVersion } from 'mongodb';
 
-const uri = process.env.DATABASE_URL
+const uri = process.env.DATABASE_URL;
 const options = {
   serverApi: {
     version: ServerApiVersion.v1,
     strict: true,
     deprecationErrors: true,
   },
-  connectTimeoutMS: 10000, // 10 seconds
-  socketTimeoutMS: 45000,  // 45 seconds
-  maxPoolSize: 10,         // Limit connections in serverless
-  family: 4,               // Force IPv4 for Next.js DNS resolution bug
+  connectTimeoutMS: 10000,
+  socketTimeoutMS: 45000,
+  maxPoolSize: 10,
+  family: 4,
+};
+
+declare global {
+  var _mongoClientPromise: Promise<MongoClient> | undefined;
+  var _mongoIndexesReady: boolean | undefined;
 }
 
-let client: MongoClient
-let clientPromise: Promise<MongoClient>
-
-if (!uri) {
-  // We don't throw at the top level to avoid breaking the build. 
-  // Instead, we return a rejected promise that will only throw when awaited at runtime.
-  clientPromise = Promise.reject(new Error('DATABASE_URL is missing in environment variables. Please add it to Vercel/Local .env'))
-} else {
-  // Bypass global caching completely in development to avoid stuck failed promises
-  client = new MongoClient(uri, options)
-  clientPromise = client.connect()
+function getClientPromise(): Promise<MongoClient> {
+  if (!uri) {
+    return Promise.reject(
+      new Error('DATABASE_URL is missing in environment variables. Please add it to Vercel/Local .env')
+    );
+  }
+  if (!globalThis._mongoClientPromise) {
+    const client = new MongoClient(uri, options);
+    globalThis._mongoClientPromise = client.connect().catch((err) => {
+      globalThis._mongoClientPromise = undefined;
+      throw err;
+    });
+  }
+  return globalThis._mongoClientPromise;
 }
 
-export default clientPromise
+export async function ensureIndexes(db: Db): Promise<void> {
+  if (globalThis._mongoIndexesReady) return;
+  globalThis._mongoIndexesReady = true;
+  try {
+    await Promise.all([
+      db.collection('songs').createIndex({ createdAt: 1 }),
+      db.collection('songs').createIndex({ uploadedBy: 1 }),
+      db.collection('songs').createIndex({ language: 1, mood: 1 }),
+      db.collection('songs').createIndex({ likedBy: 1 }),
+      db.collection('parties').createIndex({ updatedAt: 1 }, { expireAfterSeconds: 86400 }),
+      db.collection('contacts').createIndex({ createdAt: -1 }),
+    ]);
+  } catch (err) {
+    globalThis._mongoIndexesReady = false;
+    console.warn('[MongoDB] Index creation deferred:', err);
+  }
+}
+
+const clientPromise = getClientPromise();
+export default clientPromise;
 
