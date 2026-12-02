@@ -1,20 +1,46 @@
-import { pusherServer } from '@/lib/pusher-server'
-import { NextResponse } from 'next/server'
+import { pusherServer } from '@/lib/pusher-server';
+import clientPromise from '@/lib/mongodb';
+import { ObjectId } from 'mongodb';
+import { NextResponse } from 'next/server';
+
+const PARTY_CHANNEL_RE = /^private-party-([0-9a-fA-F]{24})$/;
+const SOCKET_ID_RE = /^\d+\.\d+$/;
 
 export async function POST(req: Request) {
   try {
-    const data = await req.text()
-    const params = new URLSearchParams(data)
-    const socketId = params.get('socket_id')
-    const channel = params.get('channel_name')
+    const data = await req.text();
+    const params = new URLSearchParams(data);
+    const socketId = params.get('socket_id')?.trim();
+    const channel = params.get('channel_name')?.trim();
 
-    if (!socketId || !channel) {
-      return new NextResponse('Forbidden', { status: 403 })
+    if (!socketId || !channel || !SOCKET_ID_RE.test(socketId)) {
+      return new NextResponse('Forbidden', { status: 403 });
     }
 
-    const authResponse = pusherServer.authorizeChannel(socketId, channel)
-    return NextResponse.json(authResponse)
+    const match = channel.match(PARTY_CHANNEL_RE);
+    if (!match) {
+      return new NextResponse('Forbidden channel', { status: 403 });
+    }
+
+    const partyId = match[1];
+    if (!ObjectId.isValid(partyId)) {
+      return new NextResponse('Forbidden channel', { status: 403 });
+    }
+
+    const client = await clientPromise;
+    const exists = await client
+      .db('RhythmX')
+      .collection('parties')
+      .findOne({ _id: new ObjectId(partyId) }, { projection: { _id: 1 } });
+
+    if (!exists) {
+      return new NextResponse('Party not found', { status: 404 });
+    }
+
+    const authResponse = pusherServer.authorizeChannel(socketId, channel);
+    return NextResponse.json(authResponse);
   } catch (e) {
-    return new NextResponse('Error authorising Pusher channel', { status: 500 })
+    console.error('[Pusher Auth] Error:', e);
+    return new NextResponse('Error authorizing Pusher channel', { status: 500 });
   }
 }
