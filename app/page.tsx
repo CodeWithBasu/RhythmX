@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, useRef } from 'react';
 import Link from 'next/link';
 
 const ONBOARDING_SLIDES = [
@@ -20,7 +20,7 @@ const ONBOARDING_SLIDES = [
       </>
     ),
     description:
-      'Switch effortlessly between Flight, Partys, Sad, and Romantic mixes without missing a beat.',
+      'Switch effortlessly between Flight, Party, Sad, and Romantic mixes without missing a beat.',
   },
   {
     headline: (
@@ -44,14 +44,37 @@ const ONBOARDING_SLIDES = [
 
 export default function Home() {
   const [activeSlide, setActiveSlide] = useState(0);
+  const touchStartX = useRef<number | null>(null);
   const currentSlide = ONBOARDING_SLIDES[activeSlide];
 
   const handleNextSlide = () => {
     setActiveSlide((prev) => (prev + 1) % ONBOARDING_SLIDES.length);
   };
 
+  const handlePrevSlide = () => {
+    setActiveSlide((prev) => (prev - 1 + ONBOARDING_SLIDES.length) % ONBOARDING_SLIDES.length);
+  };
+
   return (
-    <div className="h-[100dvh] w-full bg-white flex flex-col relative overflow-hidden font-sans selection:bg-blue-200">
+    <div
+      className="h-[100dvh] w-full bg-white flex flex-col relative overflow-hidden font-sans selection:bg-blue-200"
+      onTouchStart={(e) => {
+        touchStartX.current = e.touches[0]?.clientX ?? null;
+      }}
+      onTouchEnd={(e) => {
+        if (touchStartX.current === null) return;
+        const delta = (e.changedTouches[0]?.clientX ?? touchStartX.current) - touchStartX.current;
+        touchStartX.current = null;
+        if (Math.abs(delta) > 45) {
+          if (delta < 0) handleNextSlide();
+          else handlePrevSlide();
+        }
+      }}
+      onKeyDown={(e) => {
+        if (e.key === 'ArrowRight') handleNextSlide();
+        else if (e.key === 'ArrowLeft') handlePrevSlide();
+      }}
+    >
       {/* Background Bottom Clouds */}
       <div className="absolute bottom-0 left-0 w-full h-[50vh] pointer-events-none z-0 flex items-end">
         <svg
@@ -87,7 +110,7 @@ export default function Home() {
 
         {/* Interactive Pagination Dots */}
         <div
-          className="flex items-center gap-1.5"
+          className="flex items-center gap-1"
           role="tablist"
           aria-label="Onboarding highlights"
         >
@@ -101,12 +124,16 @@ export default function Home() {
                 aria-selected={isActive}
                 aria-label={`Slide ${idx + 1} of ${ONBOARDING_SLIDES.length}`}
                 onClick={() => setActiveSlide(idx)}
-                className={`h-1.5 rounded-full transition-all duration-300 cursor-pointer ${
-                  isActive
-                    ? 'w-5 bg-[#2563EB]'
-                    : 'w-1.5 bg-gray-200 hover:bg-blue-300'
-                }`}
-              />
+                className="p-1.5 cursor-pointer group focus:outline-none"
+              >
+                <span
+                  className={`block h-2 rounded-full transition-all duration-300 ${
+                    isActive
+                      ? 'w-6 bg-[#2563EB]'
+                      : 'w-2 bg-gray-200 group-hover:bg-blue-300'
+                  }`}
+                />
+              </button>
             );
           })}
         </div>
@@ -119,7 +146,7 @@ export default function Home() {
         </Link>
       </div>
 
-      {/* Center Mascot (Tap to preview next slide) */}
+      {/* Center Mascot (Tap or swipe to preview next slide) */}
       <div className="flex-1 relative z-10 flex items-center justify-center pt-16 sm:pt-20">
         <button
           type="button"
@@ -153,10 +180,7 @@ export default function Home() {
 
       {/* Bottom Content */}
       <div className="w-full flex flex-col items-center justify-end pb-8 sm:pb-10 relative z-20 px-8">
-        <h1
-          className="text-[38px] sm:text-[44px] leading-[1.1] font-black text-[#0B192C] text-center tracking-tight mb-4 sm:mb-6 transition-opacity duration-200"
-          style={{ fontFamily: "'Arial Black', Impact, sans-serif" }}
-        >
+        <h1 className="text-[38px] sm:text-[44px] leading-[1.08] font-black text-[#0B192C] text-center tracking-tight mb-4 sm:mb-6 transition-opacity duration-200">
           {currentSlide.headline}
         </h1>
         <p className="text-[#4A5568] text-center text-[15px] mb-8 sm:mb-10 max-w-[320px] leading-relaxed">
