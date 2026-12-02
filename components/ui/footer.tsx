@@ -1,19 +1,28 @@
 "use client";
 
-import React, { useRef } from 'react';
+import React, { useRef, useEffect } from 'react';
 import Link from "next/link";
 import { Github, Mail, Shield, Music } from "lucide-react";
 
 export function Footer() {
   const spotlightRef = useRef<HTMLDivElement>(null);
+  const rafRef = useRef<number>(0);
+
+  useEffect(() => () => cancelAnimationFrame(rafRef.current), []);
 
   const handleMouseMove = (e: React.MouseEvent<HTMLDivElement>) => {
-    if (!spotlightRef.current) return;
-    const rect = e.currentTarget.getBoundingClientRect();
-    const x = ((e.clientX - rect.left) / rect.width) * 100;
-    const y = ((e.clientY - rect.top) / rect.height) * 100;
-    spotlightRef.current.style.setProperty('--mouse-x', `${x}%`);
-    spotlightRef.current.style.setProperty('--mouse-y', `${y}%`);
+    const el = spotlightRef.current;
+    if (!el || rafRef.current) return;
+    const { clientX, clientY } = e;
+    const target = e.currentTarget;
+    rafRef.current = requestAnimationFrame(() => {
+      rafRef.current = 0;
+      const rect = target.getBoundingClientRect();
+      const x = ((clientX - rect.left) / rect.width) * 100;
+      const y = ((clientY - rect.top) / rect.height) * 100;
+      el.style.setProperty('--mouse-x', `${x}%`);
+      el.style.setProperty('--mouse-y', `${y}%`);
+    });
   };
 
   return (
@@ -64,7 +73,7 @@ export function Footer() {
             <h3 className="font-semibold text-lg text-white">Product</h3>
             <Link href="/player" className="text-white/60 hover:text-white transition-colors text-sm">Web Player</Link>
             <Link href="/settings" className="text-white/60 hover:text-white transition-colors text-sm">Audio Settings</Link>
-            <Link href="/player" className="text-white/60 hover:text-white transition-colors text-sm">Party Sync</Link>
+            <Link href="/player?party=open" className="text-white/60 hover:text-white transition-colors text-sm">Party Sync</Link>
           </div>
 
           {/* Column 3: Resources */}
