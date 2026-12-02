@@ -1,16 +1,20 @@
 import type { Metadata, Viewport } from 'next'
 import Script from 'next/script'
 import './globals.css'
+import Providers from '@/components/providers'
+import { AuthProvider } from '@/contexts/AuthContext'
+
+const baseUrl = process.env.NEXT_PUBLIC_BASE_URL || 'https://rhythm-x.vercel.app'
 
 export const metadata: Metadata = {
-  metadataBase: new URL(process.env.NEXT_PUBLIC_BASE_URL || 'https://rhythm-x.vercel.app'),
+  metadataBase: new URL(baseUrl),
   title: 'RhythmX — Perfect Zero-Latency Music Sync & Visualizer',
   description: 'Experience stunning real-time neon visualizers and perfect multi-device synchronization. Host a party, listen together, and interact with live social reactions. The ultimate way to share your music!',
   generator: 'Next.js',
   manifest: '/manifest.json',
   openGraph: {
     type: 'website',
-    url: 'https://rhythm-x.vercel.app',
+    url: baseUrl,
     title: 'RhythmX — Synchronized Music Visualizer Party',
     description: 'Zero-latency multi-device audio alignment with interactive social reactions and high-velocity neon visuals.',
     siteName: 'RhythmX',
@@ -42,10 +46,6 @@ export const viewport: Viewport = {
   themeColor: '#000000',
 }
 
-import Background from '@/components/background'
-import Providers from '@/components/providers'
-import { AuthProvider } from '@/contexts/AuthContext'
-
 export default function RootLayout({
   children,
 }: Readonly<{
@@ -53,8 +53,7 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="en" className="dark" suppressHydrationWarning>
-       <body className="font-sans antialiased text-white">
-        {/* Google Analytics */}
+      <body className="font-sans antialiased text-white bg-[#0a0002]">
         <Script
           src="https://www.googletagmanager.com/gtag/js?id=G-WZCBC7DNZ3"
           strategy="afterInteractive"
@@ -68,10 +67,7 @@ export default function RootLayout({
           `}
         </Script>
         <AuthProvider>
-          <Providers>
-            <Background />
-            {children}
-          </Providers>
+          <Providers>{children}</Providers>
         </AuthProvider>
       </body>
     </html>
