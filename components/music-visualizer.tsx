@@ -4,7 +4,7 @@ import { SlideTabs } from "@/components/ui/slide-tabs";
 import GlassSurface from "@/components/ui/glass-surface";
 import React, { useState, useEffect, useRef, useMemo, useCallback } from "react"
 import { motion, AnimatePresence } from "framer-motion"
-import { Upload, Home, Search, Library, PlusCircle, Database, Share2, Users, SkipBack, SkipForward, Shuffle, Repeat, Headphones, Github, Linkedin, Globe, ChevronDown, ChevronUp, User, ChevronLeft, ChevronRight, X, Mail, Send, Check, Heart, AlertCircle, RotateCcw, Sparkles, Clock, FolderOpen, ListMusic, Disc3 } from "lucide-react"
+import { Upload, Home, Search, Library, PlusCircle, Database, Share2, Users, SkipBack, SkipForward, Shuffle, Repeat, Headphones, Github, Linkedin, Globe, ChevronDown, ChevronUp, User, ChevronLeft, ChevronRight, X, Mail, Send, Check, Heart, AlertCircle, RotateCcw, Sparkles, Clock, FolderOpen, ListMusic, Disc3, Play, Pause, FileAudio, ImagePlus, Trash2 } from "lucide-react"
 import Link from "next/link"
 import { ProfileDropdown } from "@/components/ui/profile-dropdown";
 import PulseHeart from "@/components/ui/pulse-heart";
@@ -347,8 +347,7 @@ export default function Component() {
       if (fadeIntervalRef.current) clearInterval(fadeIntervalRef.current);
       localObjectUrlsRef.current.forEach((url) => URL.revokeObjectURL(url));
     };
-  }, []);
-    const [isAddingSong, setIsAddingSong] = useState(false)
+    }, []);
     const [isLyricsExpanded, setIsLyricsExpanded] = useState(false)
     const [likedSongs, setLikedSongs] = useState<string[]>([])
     const [songLikeCounts, setSongLikeCounts] = useState<Record<string, number>>({})
@@ -517,9 +516,18 @@ export default function Component() {
   const [syncOffset, setSyncOffset] = useState(0)
   const [dragActive, setDragActive] = useState(false)
     const lyricsBgColor = getSongColor(currentTrack)
-  const [newSongMeta, setNewSongMeta] = useState({ title: '', artist: '', url: '', imageUrl: '', language: 'English' })
+  const [newSongMeta, setNewSongMeta] = useState({ title: '', artist: '', url: '', imageUrl: '', language: 'English', mood: 'Auto' })
   const [selectedFile, setSelectedFile] = useState<File | null>(null)
   const [uploadProgress, setUploadProgress] = useState(0)
+  const [uploadStage, setUploadStage] = useState('')
+  const [isUploadingTrack, setIsUploadingTrack] = useState(false)
+  const [createDragActive, setCreateDragActive] = useState(false)
+  const [createDetectedDuration, setCreateDetectedDuration] = useState(0)
+  const [createAudioPreviewUrl, setCreateAudioPreviewUrl] = useState<string | null>(null)
+  const [isCreatePreviewPlaying, setIsCreatePreviewPlaying] = useState(false)
+  const createPreviewAudioRef = useRef<HTMLAudioElement | null>(null)
+  const createAudioInputRef = useRef<HTMLInputElement | null>(null)
+  const createCoverInputRef = useRef<HTMLInputElement | null>(null)
   const [searchQuery, setSearchQuery] = useState("")
   const [isAdmin, setIsAdmin] = useState(false)
   const localFileRef = useRef<HTMLInputElement>(null)
@@ -1401,6 +1409,319 @@ export default function Component() {
     setIsPlayerExpanded(true);
   }, []);
 
+  const openCreatePage = useCallback(() => {
+    setIsPlayerExpanded(false);
+    setActiveTab('create');
+    mainScrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
+  }, []);
+
+  const stopCreatePreview = useCallback(() => {
+    if (createPreviewAudioRef.current) {
+      createPreviewAudioRef.current.pause();
+      createPreviewAudioRef.current.currentTime = 0;
+    }
+    setIsCreatePreviewPlaying(false);
+  }, []);
+
+  useEffect(() => {
+    if (!createAudioPreviewUrl) {
+      if (createPreviewAudioRef.current) {
+        createPreviewAudioRef.current.pause();
+        createPreviewAudioRef.current.onended = null;
+        createPreviewAudioRef.current = null;
+      }
+      setIsCreatePreviewPlaying(false);
+      return;
+    }
+
+    const previewAudio = new Audio(createAudioPreviewUrl);
+    previewAudio.onended = () => setIsCreatePreviewPlaying(false);
+    createPreviewAudioRef.current = previewAudio;
+
+    return () => {
+      previewAudio.pause();
+      previewAudio.onended = null;
+      URL.revokeObjectURL(createAudioPreviewUrl);
+      if (createPreviewAudioRef.current === previewAudio) {
+        createPreviewAudioRef.current = null;
+      }
+      setIsCreatePreviewPlaying(false);
+    };
+  }, [createAudioPreviewUrl]);
+
+  useEffect(() => {
+    if (activeTab !== 'create') {
+      stopCreatePreview();
+    }
+  }, [activeTab, stopCreatePreview]);
+
+  useEffect(() => {
+    if (isPlaying) {
+      stopCreatePreview();
+    }
+  }, [isPlaying, stopCreatePreview]);
+
+  const probeAudioDuration = useCallback((file: File): Promise<number> => {
+    return new Promise((resolve) => {
+      const blobUrl = URL.createObjectURL(file);
+      const probe = new Audio();
+      probe.preload = 'metadata';
+      let settled = false;
+
+      const finalize = (durationSec: number) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        probe.onloadedmetadata = null;
+        probe.onerror = null;
+        URL.revokeObjectURL(blobUrl);
+        resolve(durationSec);
+      };
+
+      const timer = window.setTimeout(() => finalize(0), 6000);
+      probe.onloadedmetadata = () => {
+        const dur = Number.isFinite(probe.duration) ? Math.floor(probe.duration) : 0;
+        finalize(Math.max(0, dur));
+      };
+      probe.onerror = () => finalize(0);
+      probe.src = blobUrl;
+    });
+  }, []);
+
+  const toggleCreatePreview = useCallback(() => {
+    const preview = createPreviewAudioRef.current;
+    if (!preview || !createAudioPreviewUrl) return;
+    if (isCreatePreviewPlaying) {
+      preview.pause();
+      setIsCreatePreviewPlaying(false);
+      return;
+    }
+    if (audioRef.current && !audioRef.current.paused) {
+      audioRef.current.pause();
+      setIsPlaying(false);
+    }
+    preview
+      .play()
+      .then(() => setIsCreatePreviewPlaying(true))
+      .catch(() => {
+        setIsCreatePreviewPlaying(false);
+        toast.error("Could not preview this audio file in browser.");
+      });
+  }, [createAudioPreviewUrl, isCreatePreviewPlaying]);
+
+  const handleCreateAudioSelect = useCallback(
+    (file: File | null | undefined) => {
+      if (!file) return;
+      const isAudio =
+        file.type.startsWith('audio/') || /\.(mp3|wav|ogg|m4a|flac|aac)$/i.test(file.name);
+      if (!isAudio) {
+        toast.error("Please select an audio file (.mp3, .wav, .flac, .m4a, .aac).");
+        return;
+      }
+
+      setUploadError(null);
+      setSelectedFile(file);
+      setCreateDetectedDuration(0);
+      setIsCreatePreviewPlaying(false);
+      setCreateAudioPreviewUrl(URL.createObjectURL(file));
+
+      const fallbackTitle = file.name.replace(/\.[^/.]+$/, "");
+      setNewSongMeta((prev) => ({ ...prev, title: fallbackTitle, imageUrl: '' }));
+
+      probeAudioDuration(file).then((dur) => setCreateDetectedDuration(dur));
+
+      try {
+        const jsmediatags = require('jsmediatags/dist/jsmediatags.min.js');
+        if (jsmediatags) {
+          jsmediatags.read(file, {
+            onSuccess: (tag: any) => {
+              const tags = tag?.tags || {};
+              const extractedTitle =
+                typeof tags.title === 'string' && tags.title.trim() ? tags.title.trim() : null;
+              const extractedArtist =
+                typeof tags.artist === 'string' && tags.artist.trim() ? tags.artist.trim() : null;
+              let extractedImage: string | null = null;
+              const picture = tags.picture;
+              if (picture?.data) {
+                let binary = '';
+                for (let i = 0; i < picture.data.length; i++) {
+                  binary += String.fromCharCode(picture.data[i]);
+                }
+                extractedImage = `data:${picture.format};base64,${btoa(binary)}`;
+              }
+              setNewSongMeta((prev) => ({
+                ...prev,
+                title: extractedTitle || prev.title,
+                artist: extractedArtist || prev.artist,
+                imageUrl: extractedImage || prev.imageUrl,
+              }));
+            },
+            onError: () => {},
+          });
+        }
+      } catch {}
+    },
+    [probeAudioDuration]
+  );
+
+  const handleCreateCoverSelect = useCallback((file: File | null | undefined) => {
+    if (!file) return;
+    if (!file.type.startsWith('image/')) {
+      toast.error("Please choose an image file (PNG, JPG, WebP).");
+      return;
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      toast.error("Cover image must be under 5 MB.");
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === 'string') {
+        const encoded = reader.result;
+        setNewSongMeta((prev) => ({ ...prev, imageUrl: encoded }));
+      }
+    };
+    reader.readAsDataURL(file);
+  }, []);
+
+  const resetCreateStudio = useCallback(() => {
+    stopCreatePreview();
+    setSelectedFile(null);
+    setCreateAudioPreviewUrl(null);
+    setCreateDetectedDuration(0);
+    setUploadError(null);
+    setUploadProgress(0);
+    setUploadStage('');
+    setNewSongMeta({ title: '', artist: '', url: '', imageUrl: '', language: 'English', mood: 'Auto' });
+    if (createAudioInputRef.current) createAudioInputRef.current.value = '';
+    if (createCoverInputRef.current) createCoverInputRef.current.value = '';
+  }, [stopCreatePreview]);
+
+  const handleCreateSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedFile || !user || isUploadingTrack) return;
+
+    const trimmedTitle = newSongMeta.title.trim();
+    if (!trimmedTitle) {
+      setUploadError("Please enter a track title.");
+      return;
+    }
+
+    stopCreatePreview();
+    setIsUploadingTrack(true);
+    setUploadError(null);
+    setUploadProgress(6);
+    setUploadStage('Reading audio metadata...');
+
+    try {
+      const trackDuration =
+        createDetectedDuration > 0 ? createDetectedDuration : await probeAudioDuration(selectedFile);
+
+      const cloudName = process.env.NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME || 'dlmpk5juu';
+      const uploadPreset = process.env.NEXT_PUBLIC_CLOUDINARY_UPLOAD_PRESET || 'rhythmx_unsigned';
+
+      let uploadedImageUrl: string | null = null;
+      if (newSongMeta.imageUrl && newSongMeta.imageUrl.startsWith('data:image')) {
+        setUploadStage('Uploading cover artwork...');
+        setUploadProgress(12);
+        const imgFormData = new FormData();
+        imgFormData.append('file', newSongMeta.imageUrl);
+        imgFormData.append('upload_preset', uploadPreset);
+        const imgRes = await fetch(`https://api.cloudinary.com/v1_1/${cloudName}/image/upload`, {
+          method: 'POST',
+          body: imgFormData,
+        });
+        if (!imgRes.ok) {
+          const errPayload = await imgRes.json().catch(() => null);
+          throw new Error(errPayload?.error?.message || 'Failed to upload cover artwork.');
+        }
+        const imgData = await imgRes.json();
+        uploadedImageUrl = imgData.secure_url;
+      }
+
+      setUploadStage('Uploading master audio...');
+      setUploadProgress(16);
+
+      const formData = new FormData();
+      formData.append('file', selectedFile);
+      formData.append('upload_preset', uploadPreset);
+
+      const uploadedUrl = await new Promise<string>((resolve, reject) => {
+        const xhr = new XMLHttpRequest();
+        xhr.open('POST', `https://api.cloudinary.com/v1_1/${cloudName}/video/upload`);
+
+        xhr.upload.onprogress = (event) => {
+          if (event.lengthComputable) {
+            const progress = 16 + Math.round((event.loaded / event.total) * 76);
+            setUploadProgress(progress);
+          }
+        };
+
+        xhr.onload = () => {
+          if (xhr.status >= 200 && xhr.status < 300) {
+            try {
+              const res = JSON.parse(xhr.responseText);
+              resolve(res.secure_url);
+            } catch {
+              reject(new Error('Invalid response from media storage.'));
+            }
+          } else {
+            let reason = 'Audio upload failed.';
+            try {
+              const errJson = JSON.parse(xhr.responseText);
+              if (errJson?.error?.message) reason = errJson.error.message;
+            } catch {}
+            reject(new Error(reason));
+          }
+        };
+
+        xhr.onerror = () => reject(new Error('Network error during audio upload.'));
+        xhr.send(formData);
+      });
+
+      setUploadStage('Publishing to RhythmX...');
+      setUploadProgress(96);
+
+      const token = await user.getIdToken(true);
+      const dbRes = await fetch(`${API_BASE}/api/songs`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          title: trimmedTitle,
+          artist: newSongMeta.artist.trim() || 'Unknown Artist',
+          language: newSongMeta.language,
+          mood: newSongMeta.mood,
+          url: uploadedUrl,
+          imageUrl: uploadedImageUrl || null,
+          duration: trackDuration,
+        }),
+      });
+
+      const dbData = await dbRes.json().catch(() => null);
+      if (!dbRes.ok || !dbData?.song) {
+        throw new Error(dbData?.error || 'Failed to save track to database.');
+      }
+
+      setSongs((prev) => [...prev, dbData.song]);
+      setUploadProgress(100);
+      setUploadStage('Published!');
+      toast.success(`"${trimmedTitle}" published to RhythmX!`);
+      resetCreateStudio();
+    } catch (err: any) {
+      const message = err?.message || 'Failed to upload track. Please try again.';
+      setUploadError(message);
+      toast.error(message);
+      console.error(err);
+    } finally {
+      setIsUploadingTrack(false);
+      setUploadProgress(0);
+      setUploadStage('');
+    }
+  };
+
   const recentlyPlayedSongs = useMemo(() => {
     if (recentHistoryKeys.length === 0) return [...songs].reverse();
     const byKey = new Map<string, any>();
@@ -1767,7 +2088,6 @@ export default function Component() {
         target?.isContentEditable;
 
       if (e.key === 'Escape') {
-        if (isAddingSong) { setIsAddingSong(false); return; }
         if (isPartyModalOpen) { setIsPartyModalOpen(false); return; }
         if (isContactModalOpen) { setIsContactModalOpen(false); return; }
         if (isNotificationsOpen) { setIsNotificationsOpen(false); return; }
@@ -1784,7 +2104,7 @@ export default function Component() {
 
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [isAddingSong, isPartyModalOpen, isContactModalOpen, isNotificationsOpen, isPlayerExpanded, activeTab, searchQuery]);
+  }, [isPartyModalOpen, isContactModalOpen, isNotificationsOpen, isPlayerExpanded, activeTab, searchQuery]);
 
   const activeSongKey = currentSongObj ? (currentSongObj.id || currentSongObj._id || currentSongObj.title) : null;
 
@@ -1957,7 +2277,7 @@ export default function Component() {
               {isAdmin && (
                 <button
                   type="button"
-                  onClick={() => setIsAddingSong(true)}
+                  onClick={openCreatePage}
                   aria-label="Upload song"
                   className="w-10 h-10 rounded-full bg-white/[0.1] backdrop-blur-xl border border-white/[0.15] shadow-[0_4px_12px_rgba(0,0,0,0.2)] hover:bg-white/[0.15] flex items-center justify-center text-white transition-colors"
                 >
@@ -2087,7 +2407,7 @@ export default function Component() {
                   <p className="text-xs text-white/60">Upload your first audio track to unlock visualizers and party sync.</p>
                   <button
                     type="button"
-                    onClick={() => setIsAddingSong(true)}
+                    onClick={openCreatePage}
                     className="inline-flex items-center gap-2 px-5 py-2 rounded-full bg-gradient-to-r from-red-600 to-rose-500 text-white text-xs font-bold shadow-lg hover:brightness-110 transition-all"
                   >
                     <PlusCircle className="w-3.5 h-3.5" />
@@ -2603,7 +2923,7 @@ export default function Component() {
                       )}
                       <button
                         type="button"
-                        onClick={() => setIsAddingSong(true)}
+                        onClick={openCreatePage}
                         className="flex items-center gap-1.5 bg-gradient-to-r from-red-600 to-rose-500 hover:brightness-110 text-white px-4 py-2 rounded-full text-xs sm:text-sm font-semibold shadow-[0_8px_24px_rgba(220,38,38,0.35)] transition-all"
                       >
                         <PlusCircle className="w-4 h-4" />
@@ -2747,7 +3067,7 @@ export default function Component() {
                       </button>
                       <button
                         type="button"
-                        onClick={() => setIsAddingSong(true)}
+                        onClick={openCreatePage}
                         className="px-4 py-2 rounded-full bg-gradient-to-r from-red-600 to-rose-500 hover:brightness-110 text-xs font-semibold text-white shadow-md transition-all"
                       >
                         Save to Cloud
@@ -2894,7 +3214,7 @@ export default function Component() {
                           ) : libraryFilter === 'uploads' ? (
                             <button
                               type="button"
-                              onClick={() => setIsAddingSong(true)}
+                              onClick={openCreatePage}
                               className="px-5 py-2 rounded-full bg-gradient-to-r from-red-600 to-rose-500 text-white text-xs font-bold shadow-lg hover:brightness-110 transition-all"
                             >
                               Upload Track
@@ -2912,6 +3232,517 @@ export default function Component() {
                       </div>
                     )}
                   </section>
+                </div>
+              );
+            })()}
+
+            {activeTab === 'create' && (() => {
+              const createLanguages = ['English', 'Hindi', 'Punjabi', 'Spanish', 'Korean', 'Instrumental'];
+              const createMoods = ['Auto', 'Romantic', 'Sad', 'Flight', 'Party', 'Chill'];
+              const myUploads = user
+                ? songs.filter(
+                    (s) =>
+                      s.uploadedBy === user.uid ||
+                      (user.email && s.uploadedByEmail === user.email)
+                  )
+                : [];
+              const fileSizeLabel = selectedFile
+                ? `${(selectedFile.size / (1024 * 1024)).toFixed(1)} MB`
+                : null;
+
+              return (
+                <div className="space-y-7 pt-20 sm:pt-20 pb-8 px-6 max-w-5xl mx-auto w-full">
+                  {/* Studio Header */}
+                  <div className="flex flex-wrap items-center justify-between gap-4">
+                    <div className="flex items-center gap-3.5">
+                      <button
+                        type="button"
+                        onClick={() => setActiveTab('home')}
+                        className="w-10 h-10 rounded-full bg-white/[0.08] hover:bg-white/[0.16] border border-white/15 flex items-center justify-center text-white transition-colors shrink-0"
+                        aria-label="Back to Home"
+                      >
+                        <ChevronLeft className="w-4 h-4" />
+                      </button>
+                      <div>
+                        <div className="flex items-center gap-2.5">
+                          <h2 className="text-2xl sm:text-3xl font-bold text-white tracking-tight">Create Studio</h2>
+                          <span className="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-rose-500/20 border border-rose-400/35 text-rose-200">
+                            {user ? `${myUploads.length} Published` : 'Cloud Publisher'}
+                          </span>
+                        </div>
+                        <p className="text-xs text-white/55 mt-0.5">
+                          Drop audio masters, customize artwork &amp; mood tags, and publish to RhythmX
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setActiveTab('library')}
+                        className="flex items-center gap-1.5 bg-white/[0.08] hover:bg-white/[0.16] border border-white/15 text-white px-4 py-2 rounded-full text-xs sm:text-sm font-semibold transition-colors"
+                      >
+                        <Library className="w-4 h-4 text-rose-300" />
+                        Your Library
+                      </button>
+                    </div>
+                  </div>
+
+                  {!user ? (
+                    <div className="rounded-3xl bg-gradient-to-br from-rose-950/55 via-red-950/35 to-black/55 backdrop-blur-xl border border-white/15 p-8 sm:p-10 text-center space-y-6 shadow-2xl">
+                      <div className="w-16 h-16 rounded-2xl bg-rose-500/20 border border-rose-400/35 flex items-center justify-center mx-auto shadow-[0_8px_28px_rgba(244,63,94,0.25)]">
+                        <Database className="w-8 h-8 text-rose-300" />
+                      </div>
+                      <div className="max-w-md mx-auto space-y-2">
+                        <h3 className="text-xl sm:text-2xl font-bold text-white">Sign in to Publish Tracks</h3>
+                        <p className="text-sm text-white/65 leading-relaxed">
+                          Upload MP3, WAV, or FLAC audio directly to RhythmX with automatic ID3 extraction, custom cover artwork, mood tags, and synced cloud streaming.
+                        </p>
+                      </div>
+
+                      <div className="flex flex-wrap items-center justify-center gap-3">
+                        <Link
+                          href="/signin"
+                          className="px-6 py-2.5 rounded-full bg-gradient-to-r from-red-600 to-rose-500 hover:brightness-110 text-white text-sm font-semibold shadow-[0_8px_24px_rgba(220,38,68,0.4)] transition-all"
+                        >
+                          Sign In
+                        </Link>
+                        <Link
+                          href="/signup"
+                          className="px-6 py-2.5 rounded-full bg-white/[0.08] hover:bg-white/[0.16] border border-white/15 text-white text-sm font-semibold transition-colors"
+                        >
+                          Create Account
+                        </Link>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setLibraryFilter('local');
+                            setActiveTab('library');
+                            requestAnimationFrame(() => localFileRef.current?.click());
+                          }}
+                          className="px-5 py-2.5 rounded-full bg-white/[0.04] hover:bg-white/[0.12] border border-white/10 text-white/80 text-sm font-medium transition-colors"
+                        >
+                          Play Offline in Library
+                        </button>
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-4 max-w-2xl mx-auto text-left">
+                        <div className="rounded-2xl bg-white/[0.04] border border-white/10 p-3.5">
+                          <p className="text-xs font-bold text-white flex items-center gap-1.5">
+                            <Sparkles className="w-3.5 h-3.5 text-rose-300" /> ID3 Auto-Tagging
+                          </p>
+                          <p className="text-[11px] text-white/55 mt-1">Reads title, artist &amp; embedded art on drop.</p>
+                        </div>
+                        <div className="rounded-2xl bg-white/[0.04] border border-white/10 p-3.5">
+                          <p className="text-xs font-bold text-white flex items-center gap-1.5">
+                            <ImagePlus className="w-3.5 h-3.5 text-rose-300" /> Custom Artwork
+                          </p>
+                          <p className="text-[11px] text-white/55 mt-1">Swap or upload crisp square cover art.</p>
+                        </div>
+                        <div className="rounded-2xl bg-white/[0.04] border border-white/10 p-3.5">
+                          <p className="text-xs font-bold text-white flex items-center gap-1.5">
+                            <Headphones className="w-3.5 h-3.5 text-rose-300" /> Instant 8D Visualizer
+                          </p>
+                          <p className="text-[11px] text-white/55 mt-1">Preview audio before publishing live.</p>
+                        </div>
+                      </div>
+                    </div>
+                  ) : (
+                    <>
+                      <input
+                        ref={createAudioInputRef}
+                        type="file"
+                        accept="audio/*,.mp3,.wav,.flac,.m4a,.ogg,.aac"
+                        onChange={(e) => {
+                          handleCreateAudioSelect(e.target.files?.[0]);
+                          e.target.value = '';
+                        }}
+                        className="hidden"
+                      />
+                      <input
+                        ref={createCoverInputRef}
+                        type="file"
+                        accept="image/*"
+                        onChange={(e) => {
+                          handleCreateCoverSelect(e.target.files?.[0]);
+                          e.target.value = '';
+                        }}
+                        className="hidden"
+                      />
+
+                      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+                        {/* Left Column: Live Cover & Audio Preview Card */}
+                        <div className="lg:col-span-5 rounded-3xl bg-white/[0.04] backdrop-blur-xl border border-white/12 p-5 space-y-4">
+                          <div className="relative aspect-square w-full rounded-2xl overflow-hidden bg-gradient-to-br from-rose-950/75 via-red-950/45 to-black/75 border border-white/15 shadow-2xl group">
+                            {newSongMeta.imageUrl ? (
+                              <img
+                                src={newSongMeta.imageUrl}
+                                alt="Release Cover Preview"
+                                className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-[1.03]"
+                              />
+                            ) : (
+                              <div className="w-full h-full flex flex-col items-center justify-center gap-3 p-6 text-center">
+                                <div className="w-20 h-20 rounded-full bg-rose-500/15 border border-rose-400/25 flex items-center justify-center shadow-[0_0_32px_rgba(244,63,94,0.2)]">
+                                  <Disc3 className={`w-10 h-10 text-rose-300/80 ${isCreatePreviewPlaying ? 'animate-spin' : ''}`} />
+                                </div>
+                                <div>
+                                  <p className="text-xs font-semibold text-white/80">No Cover Artwork</p>
+                                  <p className="text-[11px] text-white/45 mt-0.5">
+                                    Auto-extracted from ID3 tags or upload custom art
+                                  </p>
+                                </div>
+                              </div>
+                            )}
+
+                            <div className="absolute inset-x-3 bottom-3 flex items-center justify-between gap-2">
+                              <button
+                                type="button"
+                                disabled={isUploadingTrack}
+                                onClick={() => createCoverInputRef.current?.click()}
+                                className="flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-black/70 hover:bg-black/85 backdrop-blur-md border border-white/20 text-xs font-semibold text-white transition-all disabled:opacity-50"
+                              >
+                                <ImagePlus className="w-3.5 h-3.5 text-rose-300" />
+                                {newSongMeta.imageUrl ? 'Change Cover' : 'Add Cover Art'}
+                              </button>
+                              {newSongMeta.imageUrl && (
+                                <button
+                                  type="button"
+                                  disabled={isUploadingTrack}
+                                  onClick={() => setNewSongMeta((prev) => ({ ...prev, imageUrl: '' }))}
+                                  aria-label="Remove cover art"
+                                  className="p-2 rounded-full bg-black/70 hover:bg-red-600/80 backdrop-blur-md border border-white/20 text-white transition-colors disabled:opacity-50"
+                                >
+                                  <X className="w-3.5 h-3.5" />
+                                </button>
+                              )}
+                            </div>
+                          </div>
+
+                          {/* Live Track Metadata Preview */}
+                          <div className="space-y-1.5 px-1">
+                            <h3 className="text-lg font-bold text-white truncate">
+                              {newSongMeta.title.trim() || 'Untitled Track'}
+                            </h3>
+                            <p className="text-xs text-white/60 truncate">
+                              {newSongMeta.artist.trim() || 'Unknown Artist'}
+                            </p>
+                            <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                              <span className="text-[10px] font-semibold px-2.5 py-0.5 rounded-full bg-white/[0.08] border border-white/12 text-white/80">
+                                {newSongMeta.language}
+                              </span>
+                              {newSongMeta.mood && newSongMeta.mood !== 'Auto' && (
+                                <span className="text-[10px] font-semibold px-2.5 py-0.5 rounded-full bg-rose-500/20 border border-rose-400/35 text-rose-200">
+                                  {newSongMeta.mood}
+                                </span>
+                              )}
+                              <span className="text-[10px] font-semibold px-2.5 py-0.5 rounded-full bg-white/[0.06] border border-white/10 text-white/65">
+                                {createDetectedDuration > 0 ? formatTime(createDetectedDuration) : '--:--'}
+                              </span>
+                            </div>
+                          </div>
+
+                          {/* Inline Local Audio Preview Player */}
+                          <div className="rounded-2xl bg-black/35 border border-white/10 p-3 flex items-center gap-3">
+                            <button
+                              type="button"
+                              disabled={!createAudioPreviewUrl || isUploadingTrack}
+                              onClick={toggleCreatePreview}
+                              aria-label={isCreatePreviewPlaying ? 'Pause track preview' : 'Play track preview'}
+                              className="w-10 h-10 rounded-full bg-gradient-to-r from-red-600 to-rose-500 hover:brightness-110 flex items-center justify-center text-white shrink-0 shadow-[0_6px_18px_rgba(220,38,68,0.4)] transition-all disabled:opacity-35 disabled:shadow-none"
+                            >
+                              {isCreatePreviewPlaying ? (
+                                <Pause className="w-4 h-4 fill-white" />
+                              ) : (
+                                <Play className="w-4 h-4 fill-white ml-0.5" />
+                              )}
+                            </button>
+                            <div className="min-w-0 flex-1">
+                              <p className="text-xs font-semibold text-white truncate">
+                                {selectedFile
+                                  ? isCreatePreviewPlaying
+                                    ? 'Previewing master audio...'
+                                    : 'Preview before publishing'
+                                  : 'No audio selected'}
+                              </p>
+                              <p className="text-[11px] text-white/50 truncate">
+                                {selectedFile
+                                  ? `${selectedFile.name}${fileSizeLabel ? ` • ${fileSizeLabel}` : ''}`
+                                  : 'Drop a track on the right to enable playback preview'}
+                              </p>
+                            </div>
+                          </div>
+                        </div>
+
+                        {/* Right Column: Drag-Drop & Metadata Form */}
+                        <form
+                          onSubmit={handleCreateSubmit}
+                          className="lg:col-span-7 rounded-3xl bg-white/[0.04] backdrop-blur-xl border border-white/12 p-5 sm:p-6 space-y-5"
+                        >
+                          {/* Audio Dropzone */}
+                          <div
+                            onClick={() => {
+                              if (!isUploadingTrack) createAudioInputRef.current?.click();
+                            }}
+                            onDragEnter={(e) => {
+                              e.preventDefault();
+                              e.stopPropagation();
+                              if (!isUploadingTrack) setCreateDragActive(true);
+                            }}
+                            onDragOver={(e) => {
+                              e.preventDefault();
+                              e.stopPropagation();
+                              if (!isUploadingTrack) setCreateDragActive(true);
+                            }}
+                            onDragLeave={(e) => {
+                              e.preventDefault();
+                              e.stopPropagation();
+                              setCreateDragActive(false);
+                            }}
+                            onDrop={(e) => {
+                              e.preventDefault();
+                              e.stopPropagation();
+                              setCreateDragActive(false);
+                              if (!isUploadingTrack) {
+                                handleCreateAudioSelect(e.dataTransfer.files?.[0]);
+                              }
+                            }}
+                            className={`rounded-2xl border-2 border-dashed p-5 transition-all ${
+                              isUploadingTrack ? 'cursor-not-allowed opacity-70' : 'cursor-pointer'
+                            } ${
+                              createDragActive
+                                ? 'border-rose-400 bg-rose-500/15 scale-[1.01] shadow-[0_0_28px_rgba(244,63,94,0.2)]'
+                                : selectedFile
+                                ? 'border-rose-400/45 bg-rose-950/35 hover:border-rose-400/70'
+                                : 'border-white/20 bg-black/25 hover:border-rose-400/50 hover:bg-rose-950/20'
+                            }`}
+                          >
+                            {selectedFile ? (
+                              <div className="flex flex-wrap items-center justify-between gap-3">
+                                <div className="flex items-center gap-3 min-w-0 flex-1">
+                                  <div className="w-11 h-11 rounded-xl bg-rose-500/20 border border-rose-400/35 flex items-center justify-center shrink-0">
+                                    <FileAudio className="w-5 h-5 text-rose-300" />
+                                  </div>
+                                  <div className="min-w-0">
+                                    <p className="text-sm font-semibold text-white truncate">{selectedFile.name}</p>
+                                    <p className="text-xs text-white/55 mt-0.5">
+                                      {fileSizeLabel}
+                                      {createDetectedDuration > 0 ? ` • ${formatTime(createDetectedDuration)}` : ''}
+                                      {' • Ready to upload'}
+                                    </p>
+                                  </div>
+                                </div>
+                                <div className="flex items-center gap-2 shrink-0">
+                                  <button
+                                    type="button"
+                                    disabled={isUploadingTrack}
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      createAudioInputRef.current?.click();
+                                    }}
+                                    className="px-3 py-1.5 rounded-full bg-white/[0.1] hover:bg-white/[0.2] text-xs font-semibold text-white transition-colors disabled:opacity-50"
+                                  >
+                                    Replace
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={isUploadingTrack}
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      resetCreateStudio();
+                                    }}
+                                    className="px-3 py-1.5 rounded-full bg-red-500/20 hover:bg-red-500/35 border border-red-400/30 text-xs font-semibold text-rose-200 transition-colors disabled:opacity-50"
+                                  >
+                                    Clear
+                                  </button>
+                                </div>
+                              </div>
+                            ) : (
+                              <div className="flex flex-col items-center text-center gap-2.5 py-2">
+                                <div className="w-12 h-12 rounded-2xl bg-rose-500/20 border border-rose-400/30 flex items-center justify-center">
+                                  <Upload className="w-5 h-5 text-rose-300" />
+                                </div>
+                                <div>
+                                  <p className="text-sm font-bold text-white">
+                                    {createDragActive ? 'Release to load audio master' : 'Drop audio file here or click to browse'}
+                                  </p>
+                                  <p className="text-xs text-white/50 mt-0.5">
+                                    Supports MP3, WAV, FLAC, M4A, OGG &amp; AAC
+                                  </p>
+                                </div>
+                              </div>
+                            )}
+                          </div>
+
+                          {/* Track Title & Artist */}
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                            <div className="space-y-1.5">
+                              <label htmlFor="create-track-title" className="text-xs font-semibold text-white/75 uppercase tracking-wider">
+                                Track Title <span className="text-rose-400">*</span>
+                              </label>
+                              <input
+                                id="create-track-title"
+                                type="text"
+                                placeholder="e.g. Midnight Echoes"
+                                value={newSongMeta.title}
+                                onChange={(e) => setNewSongMeta((prev) => ({ ...prev, title: e.target.value }))}
+                                disabled={isUploadingTrack}
+                                className="w-full bg-black/35 border border-white/15 focus:border-rose-400/60 rounded-xl px-4 py-2.5 text-sm text-white placeholder-white/35 focus:outline-none transition-colors disabled:opacity-60"
+                                required
+                              />
+                            </div>
+                            <div className="space-y-1.5">
+                              <label htmlFor="create-track-artist" className="text-xs font-semibold text-white/75 uppercase tracking-wider">
+                                Artist / Producer
+                              </label>
+                              <input
+                                id="create-track-artist"
+                                type="text"
+                                placeholder="Optional artist name"
+                                value={newSongMeta.artist}
+                                onChange={(e) => setNewSongMeta((prev) => ({ ...prev, artist: e.target.value }))}
+                                disabled={isUploadingTrack}
+                                className="w-full bg-black/35 border border-white/15 focus:border-rose-400/60 rounded-xl px-4 py-2.5 text-sm text-white placeholder-white/35 focus:outline-none transition-colors disabled:opacity-60"
+                              />
+                            </div>
+                          </div>
+
+                          {/* Language Selection Pills */}
+                          <div className="space-y-2">
+                            <span className="text-xs font-semibold text-white/75 uppercase tracking-wider block">
+                              Language
+                            </span>
+                            <div className="flex flex-wrap gap-2">
+                              {createLanguages.map((lang) => {
+                                const selected = newSongMeta.language === lang;
+                                return (
+                                  <button
+                                    key={lang}
+                                    type="button"
+                                    disabled={isUploadingTrack}
+                                    onClick={() => setNewSongMeta((prev) => ({ ...prev, language: lang }))}
+                                    className={`px-3.5 py-1.5 rounded-full text-xs font-semibold border transition-all disabled:opacity-50 ${
+                                      selected
+                                        ? 'bg-gradient-to-r from-red-600 to-rose-500 border-rose-400/70 text-white shadow-[0_4px_14px_rgba(220,38,68,0.35)]'
+                                        : 'bg-white/[0.05] hover:bg-white/[0.12] border-white/12 text-white/70 hover:text-white'
+                                    }`}
+                                  >
+                                    {lang}
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          </div>
+
+                          {/* Mood Selection Pills */}
+                          <div className="space-y-2">
+                            <div className="flex items-center justify-between">
+                              <span className="text-xs font-semibold text-white/75 uppercase tracking-wider">
+                                Mood &amp; Vibe
+                              </span>
+                              <span className="text-[11px] text-white/45">Tags track mood across RhythmX</span>
+                            </div>
+                            <div className="flex flex-wrap gap-2">
+                              {createMoods.map((mood) => {
+                                const selected = newSongMeta.mood === mood;
+                                return (
+                                  <button
+                                    key={mood}
+                                    type="button"
+                                    disabled={isUploadingTrack}
+                                    onClick={() => setNewSongMeta((prev) => ({ ...prev, mood }))}
+                                    className={`px-3.5 py-1.5 rounded-full text-xs font-semibold border transition-all disabled:opacity-50 ${
+                                      selected
+                                        ? 'bg-rose-500/30 border-rose-400 text-rose-100 shadow-[0_4px_14px_rgba(244,63,94,0.25)]'
+                                        : 'bg-white/[0.05] hover:bg-white/[0.12] border-white/12 text-white/70 hover:text-white'
+                                    }`}
+                                  >
+                                    {mood}
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          </div>
+
+                          {/* Error Banner */}
+                          {uploadError && (
+                            <div className="flex items-start gap-2.5 text-xs text-rose-200 bg-red-500/20 border border-red-400/35 rounded-xl px-3.5 py-2.5">
+                              <AlertCircle className="w-4 h-4 text-rose-300 shrink-0 mt-0.5" />
+                              <span>{uploadError}</span>
+                            </div>
+                          )}
+
+                          {/* Stage & Upload Progress Bar */}
+                          {(isUploadingTrack || uploadProgress > 0) && (
+                            <div className="rounded-2xl bg-black/40 border border-white/12 p-3.5 space-y-2">
+                              <div className="flex items-center justify-between text-xs">
+                                <span className="font-semibold text-white/90">
+                                  {uploadStage || 'Uploading track...'}
+                                </span>
+                                <span className="font-bold text-rose-300">{uploadProgress}%</span>
+                              </div>
+                              <div className="w-full h-2 rounded-full bg-white/10 overflow-hidden">
+                                <div
+                                  className="h-full rounded-full bg-gradient-to-r from-red-600 via-rose-500 to-pink-400 transition-all duration-300"
+                                  style={{ width: `${Math.max(8, uploadProgress)}%` }}
+                                />
+                              </div>
+                            </div>
+                          )}
+
+                          {/* Form Action Buttons */}
+                          <div className="flex flex-wrap items-center justify-end gap-3 pt-1">
+                            <button
+                              type="button"
+                              disabled={isUploadingTrack}
+                              onClick={resetCreateStudio}
+                              className="flex items-center gap-1.5 px-4 py-2.5 rounded-full bg-white/[0.06] hover:bg-white/[0.14] border border-white/12 text-xs sm:text-sm font-semibold text-white/80 transition-colors disabled:opacity-45"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                              Reset
+                            </button>
+                            <button
+                              type="submit"
+                              disabled={!selectedFile || !newSongMeta.title.trim() || isUploadingTrack}
+                              className="flex items-center gap-2 px-6 py-2.5 rounded-full bg-gradient-to-r from-red-600 to-rose-500 hover:brightness-110 text-xs sm:text-sm font-semibold text-white shadow-[0_8px_24px_rgba(220,38,68,0.4)] transition-all disabled:opacity-45 disabled:shadow-none"
+                            >
+                              <Upload className="w-4 h-4" />
+                              {isUploadingTrack
+                                ? uploadProgress > 0
+                                  ? `Publishing (${uploadProgress}%)...`
+                                  : 'Preparing...'
+                                : 'Publish to RhythmX'}
+                            </button>
+                          </div>
+                        </form>
+                      </div>
+
+                      {/* Published Cloud Uploads Section */}
+                      <section className="space-y-3 pt-2">
+                        <div className="flex items-center justify-between">
+                          <h3 className="text-base sm:text-lg font-bold text-white flex items-center gap-2">
+                            <Database className="w-4 h-4 text-rose-300" />
+                            Your Cloud Uploads
+                            <span className="text-xs font-semibold text-white/50">({myUploads.length})</span>
+                          </h3>
+                          <span className="text-xs text-white/45 hidden sm:inline">
+                            Stream instantly across devices
+                          </span>
+                        </div>
+
+                        {myUploads.length > 0 ? (
+                          <div className="bg-white/[0.03] backdrop-blur-md rounded-2xl border border-white/10 p-2 divide-y divide-white/[0.04]">
+                            {myUploads.map((song, idx) =>
+                              renderTrackRow(song, idx, 'create-upload')
+                            )}
+                          </div>
+                        ) : (
+                          <div className="rounded-2xl bg-white/[0.03] border border-white/10 p-6 text-center text-xs text-white/55">
+                            No published cloud tracks yet — upload your first track above and it will appear right here.
+                          </div>
+                        )}
+                      </section>
+                    </>
+                  )}
                 </div>
               );
             })()}
@@ -2990,12 +3821,8 @@ export default function Component() {
          <SlideTabs 
            activeId={activeTab}
            onChange={(id) => {
-             if (id === 'create') {
-                 setIsAddingSong(true);
-             } else {
-                 setActiveTab(id);
-                 mainScrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
-             }
+             setActiveTab(id);
+             mainScrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
            }} 
            tabs={[
              { id: 'home', label: 'Home', icon: <Home className="w-4 h-4 sm:w-5 sm:h-5" /> },
@@ -3167,7 +3994,7 @@ export default function Component() {
                   />
 
                   {isAdmin ? (
-                    <button onClick={() => setIsAddingSong(true)} className="w-10 h-10 rounded-full bg-white/5 hover:bg-white/10 flex items-center justify-center text-white transition-colors border border-white/10">
+                    <button onClick={openCreatePage} className="w-10 h-10 rounded-full bg-white/5 hover:bg-white/10 flex items-center justify-center text-white transition-colors border border-white/10">
                       <Upload className="w-5 h-5" />
                     </button>
                   ) : (
@@ -3499,244 +4326,6 @@ export default function Component() {
       </AnimatePresence>
       
       {/* Modals & Audio Element */}
-      <AnimatePresence>
-        {isAddingSong && (
-        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/80 backdrop-blur-sm p-4">
-          <motion.div 
-            initial={{ opacity: 0, scale: 0.9 }} animate={{ opacity: 1, scale: 1 }}
-            className="bg-[#111] border border-white/10 p-8 rounded-2xl w-full max-w-md shadow-2xl overflow-hidden"
-          >
-            {!user ? (
-                <div className="text-center flex flex-col items-center">
-                  <div className="w-16 h-16 bg-red-600/20 rounded-full flex items-center justify-center mb-4">
-                    <Database className="w-8 h-8 text-red-500" />
-                  </div>
-                  <h2 className="text-xl font-bold text-white mb-2">Login Required</h2>
-                  <p className="text-white/60 mb-6 text-sm">Please log in or sign up first to upload and store music in the RhythmX library.</p>
-                  <div className="flex gap-4 w-full">
-                    <button type="button" onClick={() => setIsAddingSong(false)} className="flex-1 py-3 px-4 bg-white/5 hover:bg-white/10 text-white rounded-lg transition-colors text-sm font-medium">Cancel</button>
-                    <Link href="/signin" className="flex-1 py-3 px-4 bg-gradient-to-r from-red-600 to-rose-500 hover:brightness-110 text-white rounded-lg transition-all text-sm font-semibold text-center shadow-[0_0_18px_rgba(239,68,68,0.35)]">Sign In</Link>
-                  </div>
-                </div>
-              ) : (
-                <>
-                  <h2 className="text-xl font-bold text-white mb-6">Add Song to Library</h2>
-                  <form onSubmit={async (e) => {
-                  e.preventDefault()
-                  if (selectedFile) {
-                    setIsBuffering(true) // Loading State
-                    
-                    const audio = new Audio()
-                    const blobUrl = URL.createObjectURL(selectedFile)
-                    audio.src = blobUrl
-                    
-                    audio.onloadedmetadata = async () => {
-                      const duration = Math.floor(audio.duration)
-                      URL.revokeObjectURL(blobUrl)
-                      
-                      try {
-                        const cloudName = process.env.NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME || 'dlmpk5juu'; 
-                        const uploadPreset = process.env.NEXT_PUBLIC_CLOUDINARY_UPLOAD_PRESET || 'rhythmx_unsigned'; 
-                        
-                        setUploadProgress(10);
-                        
-                        // 1. Upload Cover Image (if exists)
-                        let uploadedImageUrl = null;
-                        if (newSongMeta.imageUrl && newSongMeta.imageUrl.startsWith('data:image')) {
-                           const imgFormData = new FormData();
-                           imgFormData.append('file', newSongMeta.imageUrl);
-                           imgFormData.append('upload_preset', uploadPreset);
-                           const imgRes = await fetch(`https://api.cloudinary.com/v1_1/${cloudName}/image/upload`, {
-                             method: 'POST',
-                             body: imgFormData
-                           });
-                           if (imgRes.ok) {
-                             const imgData = await imgRes.json();
-                             uploadedImageUrl = imgData.secure_url;
-                           }
-                        }
-
-                        // 2. Upload Audio File (with progress)
-                        const formData = new FormData();
-                        formData.append('file', selectedFile);
-                        formData.append('upload_preset', uploadPreset);
-                        
-                        await new Promise((resolve, reject) => {
-                          const xhr = new XMLHttpRequest();
-                          xhr.open('POST', `https://api.cloudinary.com/v1_1/${cloudName}/video/upload`);
-                          
-                          xhr.upload.onprogress = (event) => {
-                            if (event.lengthComputable) {
-                              const progress = 10 + Math.round((event.loaded / event.total) * 85); // 10-95%
-                              setUploadProgress(progress);
-                            }
-                          };
-                          
-                          xhr.onload = async () => {
-                            if (xhr.status >= 200 && xhr.status < 300) {
-                              const res = JSON.parse(xhr.responseText);
-                              const uploadedUrl = res.secure_url;
-                              setUploadProgress(96);
-                              
-                              // 3. Save to MongoDB
-                              const songData = {
-                                title: newSongMeta.title,
-                                artist: newSongMeta.artist || "Unknown Artist",
-                                language: newSongMeta.language,
-                                url: uploadedUrl,
-                                imageUrl: uploadedImageUrl || null,
-                                duration: duration
-                              };
-                              
-                              const token = await user?.getIdToken(true);
-                              const dbRes = await fetch(`${API_BASE}/api/songs`, {
-                                method: 'POST',
-                                headers: { 
-                                  'Content-Type': 'application/json',
-                                  'Authorization': `Bearer ${token}`
-                                },
-                                body: JSON.stringify(songData),
-                              });
-                              
-                              if (dbRes.ok) {
-                                const dbData = await dbRes.json();
-                                setSongs([...songs, dbData.song]);
-                                resolve(null);
-                              } else {
-                                reject(new Error('Failed to save to database'));
-                              }
-                            } else {
-                              reject(new Error('Cloudinary upload failed'));
-                            }
-                          };
-                          
-                          xhr.onerror = () => reject(new Error('Network error'));
-                          xhr.send(formData);
-                        });
-
-                        setIsBuffering(false);
-                        setUploadProgress(0);
-                        setUploadError(null);
-                        setIsAddingSong(false);
-                        setSelectedFile(null);
-                        setNewSongMeta({ title: "", artist: "", url: "", imageUrl: "", language: "English" });
-                        toast.success("Track added to your RhythmX library!");
-                      } catch (err: any) {
-                        setIsBuffering(false);
-                        setUploadProgress(0);
-                        const message = err?.message || "Failed to upload song. Please try again.";
-                        setUploadError(message);
-                        toast.error(message);
-                        console.error(err);
-                      }
-                    }
-                  }
-                }}>
-                  <div className="flex flex-col gap-4">
-                    
-                    {/* Cover Art Preview */}
-                    {newSongMeta.imageUrl && (
-                      <div className="flex justify-center mb-2">
-                        <img src={newSongMeta.imageUrl} alt="Cover Preview" className="w-24 h-24 rounded-lg object-cover shadow-lg border border-white/10" />
-                      </div>
-                    )}
-
-                    <input 
-                      type="file" 
-                      accept="audio/*"
-                      onChange={(e) => {
-                        const file = e.target.files?.[0]
-                        if (file) {
-                          setSelectedFile(file)
-                          setNewSongMeta({ ...newSongMeta, title: file.name.replace(/.[^/.]+$/, "") })
-                          
-                          // Dynamically import jsmediatags and Extract ID3 Tags (Cover Art)
-                          const jsmediatags = require('jsmediatags/dist/jsmediatags.min.js');
-                          if(jsmediatags) {
-                            jsmediatags.read(file, {
-                              onSuccess: function(tag: any) {
-                                const picture = tag.tags.picture;
-                                if (picture) {
-                                  let base64String = "";
-                                  for (let i = 0; i < picture.data.length; i++) {
-                                      base64String += String.fromCharCode(picture.data[i]);
-                                  }
-                                  const base64 = btoa(base64String);
-                                  const imageUrl = `data:${picture.format};base64,${base64}`;
-                                  setNewSongMeta(prev => ({ ...prev, imageUrl, artist: tag.tags.artist || prev.artist, title: tag.tags.title || prev.title }));
-                                }
-                              },
-                              onError: function(error: any) {
-                                console.log("No ID3 tags found.", error);
-                              }
-                            });
-                          }
-                        }
-                      }}
-                      className="text-sm text-white/60 file:mr-4 file:py-2 file:px-4 file:rounded-full file:border-0 file:text-sm file:font-semibold file:bg-red-600/20 file:text-red-500 hover:file:bg-red-600/30"
-                    />
-                    <input 
-                      type="text" 
-                      placeholder="Song Title" 
-                      value={newSongMeta.title}
-                      onChange={(e) => setNewSongMeta({...newSongMeta, title: e.target.value})}
-                      className="w-full bg-[#222] border border-white/10 rounded-lg px-4 py-3 text-white focus:outline-none focus:border-red-600/50"
-                      required
-                    />
-                    <input 
-                      type="text" 
-                      placeholder="Artist (Optional)" 
-                      value={newSongMeta.artist || ''}
-                      onChange={(e) => setNewSongMeta({...newSongMeta, artist: e.target.value})}
-                      className="w-full bg-[#222] border border-white/10 rounded-lg px-4 py-3 text-white focus:outline-none focus:border-red-600/50"
-                    />
-                    <select
-                      value={newSongMeta.language}
-                      onChange={(e) => setNewSongMeta({...newSongMeta, language: e.target.value})}
-                      className="w-full bg-[#222] border border-white/10 rounded-lg px-4 py-3 text-white focus:outline-none focus:border-red-600/50"
-                    >
-                      <option value="English">English</option>
-                      <option value="Hindi">Hindi</option>
-                      <option value="Spanish">Spanish</option>
-                      <option value="Korean">Korean</option>
-                      <option value="Instrumental">Instrumental</option>
-                    </select>
-
-                    {uploadError && (
-                      <p className="text-xs text-red-300 bg-red-500/15 border border-red-500/30 rounded-lg px-3 py-2">
-                        {uploadError}
-                      </p>
-                    )}
-                    
-                    <div className="flex gap-4">
-                      <button 
-                        type="button" 
-                        onClick={() => {
-                          setIsAddingSong(false)
-                          setUploadError(null)
-                          setSelectedFile(null)
-                          setNewSongMeta({ title: "", artist: "", url: "", imageUrl: "", language: "English" })
-                        }}
-                        className="flex-1 py-3 px-4 bg-white/5 hover:bg-white/10 text-white rounded-lg transition-colors text-sm font-medium"
-                      >
-                        Cancel
-                      </button>
-                      <button 
-                        type="submit"
-                        disabled={!selectedFile || isBuffering || uploadProgress > 0}
-                        className="flex-1 py-3 px-4 bg-gradient-to-r from-red-600 to-rose-500 hover:brightness-110 text-white rounded-lg transition-all text-sm font-semibold shadow-[0_0_18px_rgba(239,68,68,0.35)] disabled:opacity-50"
-                      >
-                        {uploadProgress > 0 ? `Uploading (${uploadProgress}%)...` : isBuffering ? "Processing..." : "Add to Library"}
-                      </button>
-                    </div>
-                  </div>
-                </form>
-              </>
-            )}
-          </motion.div>
-        </div>
-      )}
-      </AnimatePresence>
 
       {/* Party Sync Modal */}
       <AnimatePresence>
