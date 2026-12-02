@@ -5,7 +5,7 @@ import ListenerShowcase3D from '@/components/ui/listener-showcase-3d';
 import { Button } from '@/components/ui/button';
 import { Header } from '@/components/ui/header';
 import { Footer } from '@/components/ui/footer';
-import { Mail, Lock, ArrowRight } from 'lucide-react';
+import { Mail, Lock, ArrowRight, Eye, EyeOff } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 import { useRouter } from 'next/navigation';
 
@@ -18,6 +18,7 @@ export default function SignInPage() {
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
   const [isResetMode, setIsResetMode] = useState(false);
@@ -74,6 +75,7 @@ export default function SignInPage() {
         friendlyMessage = 'Email/Password auth is disabled in Firebase. Please enable it in the Firebase Console.';
       }
       setError(friendlyMessage);
+    } finally {
       setLoading(false);
     }
   };
@@ -86,6 +88,7 @@ export default function SignInPage() {
     } catch (err: any) {
       console.error(err);
       setError('Google sign-in was cancelled or failed. Please try again.');
+    } finally {
       setLoading(false);
     }
   };
@@ -175,13 +178,21 @@ export default function SignInPage() {
                     <div className="relative">
                       <Lock className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-white/40" />
                       <input
-                        type="password"
+                        type={showPassword ? 'text' : 'password'}
                         required
                         value={password}
                         onChange={(e) => setPassword(e.target.value)}
                         placeholder="••••••••"
-                        className="w-full bg-black/30 border border-white/15 rounded-xl pl-10 pr-4 py-2.5 text-white placeholder:text-white/35 focus:outline-none focus:ring-2 focus:ring-red-500/45 focus:border-red-500/50 transition-all"
+                        className="w-full bg-black/30 border border-white/15 rounded-xl pl-10 pr-11 py-2.5 text-white placeholder:text-white/35 focus:outline-none focus:ring-2 focus:ring-red-500/45 focus:border-red-500/50 transition-all"
                       />
+                      <button
+                        type="button"
+                        onClick={() => setShowPassword((prev) => !prev)}
+                        aria-label={showPassword ? 'Hide password' : 'Show password'}
+                        className="absolute right-3 top-1/2 -translate-y-1/2 p-1 text-white/45 hover:text-white transition-colors"
+                      >
+                        {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                      </button>
                     </div>
                   </div>
                 )}
