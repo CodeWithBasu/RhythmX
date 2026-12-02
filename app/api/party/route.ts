@@ -1,79 +1,216 @@
-import { NextResponse } from 'next/server'
-import { MongoClient, ObjectId } from 'mongodb'
-import clientPromise from '@/lib/mongodb'
-import { pusherServer } from '@/lib/pusher-server'
+import { NextResponse } from 'next/server';
+import { ObjectId } from 'mongodb';
+import { randomBytes, timingSafeEqual } from 'crypto';
+import clientPromise, { ensureIndexes } from '@/lib/mongodb';
+import { pusherServer } from '@/lib/pusher-server';
 
-export const dynamic = 'force-dynamic'
+export const dynamic = 'force-dynamic';
+
+function isValidObjectId(id: unknown): id is string {
+  return typeof id === 'string' && id.length === 24 && ObjectId.isValid(id);
+}
+
+function safeSecretEqual(a: string, b: string): boolean {
+  const bufA = Buffer.from(a);
+  const bufB = Buffer.from(b);
+  if (bufA.length !== bufB.length) return false;
+  return timingSafeEqual(bufA, bufB);
+}
+
+function sanitizePartySong(raw: any) {
+  if (!raw || typeof raw !== 'object') return null;
+  const rawUrl = typeof raw.url === 'string' ? raw.url.trim().slice(0, 2048) : '';
+  return {
+    id: String(raw.id || raw._id || '').slice(0, 64),
+    title: typeof raw.title === 'string' ? raw.title.trim().slice(0, 160) : 'Untitled Track',
+    artist: typeof raw.artist === 'string' ? raw.artist.trim().slice(0, 120) : 'Unknown Artist',
+    language: typeof raw.language === 'string' ? raw.language.trim().slice(0, 40) : '',
+    mood: typeof raw.mood === 'string' ? raw.mood.trim().slice(0, 40) : null,
+    url: rawUrl,
+    imageUrl: typeof raw.imageUrl === 'string' ? raw.imageUrl.trim().slice(0, 2048) : null,
+    duration: Math.max(0, Math.min(86400, Number(raw.duration) || 0)),
+  };
+}
 
 export async function GET(request: Request) {
   try {
-    const { searchParams } = new URL(request.url)
-    const id = searchParams.get('id')
-    if (!id || id.length !== 24) return new NextResponse(JSON.stringify({ error: "Invalid ID" }), { status: 400 })
-    
-    // Check MongoDB connection
-    const client = await clientPromise
-    const db = client.db('RhythmX')
-    
-    const party = await db.collection('parties').findOne({ _id: new ObjectId(id) })
-    
-    if (!party) return new NextResponse(JSON.stringify({ error: "Party not found" }), { status: 404 })
-    
-    return NextResponse.json({ ...party, id: party._id.toString(), serverTime: Date.now() })
+    const { searchParams } = new URL(request.url);
+    const id = searchParams.get('id');
+    if (!isValidObjectId(id)) {
+      return NextResponse.json({ error: 'Invalid party ID' }, { status: 400 });
+    }
+
+    const client = await clientPromise;
+    const db = client.db('RhythmX');
+    const party = await db
+      .collection('parties')
+      .findOne({ _id: new ObjectId(id) }, { projection: { hostKey: 0 } });
+
+    if (!party) {
+      return NextResponse.json({ error: 'Party not found' }, { status: 404 });
+    }
+
+    const updatedAtMs =
+      party.updatedAt instanceof Date
+        ? party.updatedAt.getTime()
+        : typeof party.updatedAt === 'number'
+        ? party.updatedAt
+        : Date.now();
+
+    return NextResponse.json({
+      ...party,
+      id: party._id.toString(),
+      updatedAt: updatedAtMs,
+      serverTime: Date.now(),
+    });
   } catch (e) {
-    console.error("GET Party Error:", e);
-    return new NextResponse(JSON.stringify({ error: "Error" }), { status: 500 })
+    console.error('GET Party Error:', e);
+    return NextResponse.json({ error: 'Failed to load party' }, { status: 500 });
   }
 }
 
 export async function POST(request: Request) {
   try {
-    const { song, currentTime, isPlaying } = await request.json()
-    const client = await clientPromise
-    const db = client.db('RhythmX')
-    
+    const body = await request.json();
+    const song = sanitizePartySong(body?.song);
+    if (!song || !song.id) {
+      return NextResponse.json({ error: 'A valid track is required to start a party' }, { status: 400 });
+    }
+    if (song.url.startsWith('blob:')) {
+      return NextResponse.json(
+        { error: 'Offline local tracks cannot be shared in Party Sync. Publish or choose a cloud track.' },
+        { status: 400 }
+      );
+    }
+
+    const currentTime = Math.max(0, Math.min(86400, Number(body?.currentTime) || 0));
+    const isPlaying = Boolean(body?.isPlaying);
+    const hostKey = randomBytes(16).toString('hex');
+
+    const client = await clientPromise;
+    const db = client.db('RhythmX');
+    void ensureIndexes(db);
+
     const result = await db.collection('parties').insertOne({
       song,
       currentTime,
       isPlaying,
-      updatedAt: Date.now()
-    })
-    
-    return NextResponse.json({ id: result.insertedId.toString() })
+      hostKey,
+      updatedAt: new Date(),
+    });
+
+    return NextResponse.json({
+      id: result.insertedId.toString(),
+      hostKey,
+      serverTime: Date.now(),
+    });
   } catch (e) {
-    console.error("POST Party Error:", e);
-    return new NextResponse(JSON.stringify({ error: "Error" }), { status: 500 })
+    console.error('POST Party Error:', e);
+    return NextResponse.json({ error: 'Failed to create party' }, { status: 500 });
   }
 }
 
 export async function PUT(request: Request) {
   try {
-    const { id, song, currentTime, isPlaying } = await request.json()
-    if (!id || id.length !== 24) return new NextResponse(JSON.stringify({ error: "Invalid ID" }), { status: 400 })
-    
-    const client = await clientPromise
-    const db = client.db('RhythmX')
-    
-    await db.collection('parties').updateOne(
-      { _id: new ObjectId(id) },
-      { $set: { song, currentTime, isPlaying, updatedAt: Date.now() } }
-    )
-    
+    const body = await request.json();
+    const id = body?.id;
+    if (!isValidObjectId(id)) {
+      return NextResponse.json({ error: 'Invalid party ID' }, { status: 400 });
+    }
+
+    const song = sanitizePartySong(body?.song);
+    const currentTime = Math.max(0, Math.min(86400, Number(body?.currentTime) || 0));
+    const isPlaying = Boolean(body?.isPlaying);
+    const providedHostKey =
+      request.headers.get('x-party-key') || (typeof body?.hostKey === 'string' ? body.hostKey : '');
+
+    const client = await clientPromise;
+    const db = client.db('RhythmX');
+    const existing = await db
+      .collection('parties')
+      .findOne({ _id: new ObjectId(id) }, { projection: { hostKey: 1 } });
+
+    if (!existing) {
+      return NextResponse.json({ error: 'Party not found' }, { status: 404 });
+    }
+
+    if (
+      typeof existing.hostKey === 'string' &&
+      existing.hostKey &&
+      (!providedHostKey || !safeSecretEqual(providedHostKey, existing.hostKey))
+    ) {
+      return NextResponse.json({ error: 'Only the party host can update playback state' }, { status: 403 });
+    }
+
+    const now = new Date();
+    const updates: Record<string, any> = {
+      currentTime,
+      isPlaying,
+      updatedAt: now,
+    };
+    if (song) updates.song = song;
+
+    await db.collection('parties').updateOne({ _id: new ObjectId(id) }, { $set: updates });
+
     try {
-      await pusherServer.trigger(`party-${id}`, 'sync', {
+      await pusherServer.trigger(`private-party-${id}`, 'sync', {
         song,
         currentTime,
         isPlaying,
-        updatedAt: Date.now(),
-        serverTime: Date.now()
-      })
+        updatedAt: now.getTime(),
+        serverTime: now.getTime(),
+      });
     } catch (err) {
-      console.error("Pusher trigger error:", err)
+      console.error('Pusher trigger error:', err);
     }
-    
-    return NextResponse.json({ success: true })
+
+    return NextResponse.json({
+      success: true,
+      updatedAt: now.getTime(),
+      serverTime: now.getTime(),
+    });
   } catch (e) {
-    console.error("PUT Party Error:", e);
-    return new NextResponse(JSON.stringify({ error: "Error" }), { status: 500 })
+    console.error('PUT Party Error:', e);
+    return NextResponse.json({ error: 'Failed to sync party' }, { status: 500 });
+  }
+}
+
+export async function DELETE(request: Request) {
+  try {
+    const { searchParams } = new URL(request.url);
+    const id = searchParams.get('id');
+    if (!isValidObjectId(id)) {
+      return NextResponse.json({ error: 'Invalid party ID' }, { status: 400 });
+    }
+
+    const client = await clientPromise;
+    const db = client.db('RhythmX');
+    const existing = await db
+      .collection('parties')
+      .findOne({ _id: new ObjectId(id) }, { projection: { hostKey: 1 } });
+
+    if (!existing) {
+      return NextResponse.json({ error: 'Party not found' }, { status: 404 });
+    }
+
+    const providedHostKey = request.headers.get('x-party-key') || '';
+    if (
+      typeof existing.hostKey === 'string' &&
+      existing.hostKey &&
+      (!providedHostKey || !safeSecretEqual(providedHostKey, existing.hostKey))
+    ) {
+      return NextResponse.json({ error: 'Only the party host can end this party' }, { status: 403 });
+    }
+
+    await db.collection('parties').deleteOne({ _id: new ObjectId(id) });
+
+    try {
+      await pusherServer.trigger(`private-party-${id}`, 'party-ended', { id });
+    } catch {}
+
+    return NextResponse.json({ success: true });
+  } catch (e) {
+    console.error('DELETE Party Error:', e);
+    return NextResponse.json({ error: 'Failed to end party' }, { status: 500 });
   }
 }
