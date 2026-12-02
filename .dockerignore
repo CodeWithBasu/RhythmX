@@ -7,3 +7,11 @@ README.md
 .git
 .env
 .vercel
+android
+ios
+out
+assets
+scripts
+*.py
+*.txt
+visualizer_backup_before_redesign.tsx
