@@ -1,10 +1,22 @@
 import { NextResponse } from 'next/server';
-import clientPromise from '@/lib/mongodb';
+import { LRUCache } from 'lru-cache';
+import clientPromise, { ensureIndexes } from '@/lib/mongodb';
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const contactRateCache = new LRUCache<string, number>({ max: 1000, ttl: 15 * 60 * 1000 });
 
 export async function POST(request: Request) {
   try {
+    const ip = request.headers.get('x-forwarded-for')?.split(',')[0]?.trim() || 'unknown';
+    const hits = (contactRateCache.get(ip) || 0) + 1;
+    contactRateCache.set(ip, hits);
+    if (hits > 8) {
+      return NextResponse.json(
+        { error: 'Too many messages sent. Please wait a few minutes.' },
+        { status: 429 }
+      );
+    }
+
     const body = await request.json();
     const name = typeof body?.name === 'string' ? body.name.trim() : '';
     const email = typeof body?.email === 'string' ? body.email.trim().toLowerCase() : '';
@@ -24,6 +36,7 @@ export async function POST(request: Request) {
 
     const client = await clientPromise;
     const db = client.db('RhythmX');
+    void ensureIndexes(db);
 
     const result = await db.collection('contacts').insertOne({
       name,
