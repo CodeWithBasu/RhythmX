@@ -4,7 +4,7 @@ import { SlideTabs } from "@/components/ui/slide-tabs";
 import GlassSurface from "@/components/ui/glass-surface";
 import React, { useState, useEffect, useRef, useMemo, useCallback } from "react"
 import { motion, AnimatePresence } from "framer-motion"
-import { Upload, Home, Search, Library, PlusCircle, Database, Share2, Users, SkipBack, SkipForward, Shuffle, Repeat, Headphones, Github, Linkedin, Globe, ChevronDown, ChevronUp, User, ChevronLeft, ChevronRight, X, Mail, Send, Check, Heart, AlertCircle, RotateCcw } from "lucide-react"
+import { Upload, Home, Search, Library, PlusCircle, Database, Share2, Users, SkipBack, SkipForward, Shuffle, Repeat, Headphones, Github, Linkedin, Globe, ChevronDown, ChevronUp, User, ChevronLeft, ChevronRight, X, Mail, Send, Check, Heart, AlertCircle, RotateCcw, Sparkles, Clock } from "lucide-react"
 import Link from "next/link"
 import { ProfileDropdown } from "@/components/ui/profile-dropdown";
 import PulseHeart from "@/components/ui/pulse-heart";
@@ -352,6 +352,8 @@ export default function Component() {
     const [likedSongs, setLikedSongs] = useState<string[]>([])
     const [songLikeCounts, setSongLikeCounts] = useState<Record<string, number>>({})
     const [recentHistoryKeys, setRecentHistoryKeys] = useState<string[]>([])
+    const [recentSearchTerms, setRecentSearchTerms] = useState<string[]>([])
+    const searchInputRef = useRef<HTMLInputElement | null>(null)
     const [miniTileClip, setMiniTileClip] = useState("inset(78% 12px 96px 12px round 24px)")
 
     useEffect(() => {
@@ -394,6 +396,11 @@ export default function Component() {
         if (savedHistory) {
           const parsed = JSON.parse(savedHistory)
           if (Array.isArray(parsed)) setRecentHistoryKeys(parsed)
+        }
+        const savedSearches = localStorage.getItem('rhythmx_recent_searches')
+        if (savedSearches) {
+          const parsed = JSON.parse(savedSearches)
+          if (Array.isArray(parsed)) setRecentSearchTerms(parsed.filter((item) => typeof item === 'string'))
         }
       } catch (e) {}
     }, [])
@@ -1418,6 +1425,97 @@ export default function Component() {
   );
   const indiasBestSongs = useMemo(() => [...songs].sort((a, b) => b.title.localeCompare(a.title)), [songs]);
 
+  const addRecentSearch = useCallback((term: string) => {
+    const trimmed = term.trim();
+    if (!trimmed) return;
+    setRecentSearchTerms((prev) => {
+      const next = [trimmed, ...prev.filter((t) => t.toLowerCase() !== trimmed.toLowerCase())].slice(0, 8);
+      try {
+        localStorage.setItem('rhythmx_recent_searches', JSON.stringify(next));
+      } catch {}
+      return next;
+    });
+  }, []);
+
+  const removeRecentSearch = useCallback((term: string) => {
+    setRecentSearchTerms((prev) => {
+      const next = prev.filter((t) => t !== term);
+      try {
+        localStorage.setItem('rhythmx_recent_searches', JSON.stringify(next));
+      } catch {}
+      return next;
+    });
+  }, []);
+
+  const clearRecentSearches = useCallback(() => {
+    setRecentSearchTerms([]);
+    try {
+      localStorage.removeItem('rhythmx_recent_searches');
+    } catch {}
+  }, []);
+
+  const matchesSearchTerm = useCallback((song: any, rawQuery: string) => {
+    const q = rawQuery.trim().toLowerCase();
+    if (!q) return true;
+    const moodKeywords: Record<string, string[]> = {
+      romantic: ['love', 'romantic', 'pyaar', 'ishq', 'tera', 'mera', 'jaan', 'diggy', 'chashma', 'heart', 'dil'],
+      sad: ['sad', 'dard', 'tujhe', 'bewafa', 'broken', 'alone', 'faded', 'cry', 'dil'],
+      flight: ['flight', 'dj', 'swag', 'faded', 'marey', 'walker', 'club', 'bass', 'chill', 'drive'],
+      party: ['party', 'partys', 'dj', 'swag', 'waley', 'chashma', 'chull', 'chaamdi', 'marey', 'dance', 'club'],
+    };
+    const haystack = `${song.title || ''} ${song.artist || ''} ${song.language || ''} ${song.mood || ''}`.toLowerCase();
+    const tokens = q.split(/\s+/).filter(Boolean);
+    return tokens.every((token) => {
+      if (haystack.includes(token)) return true;
+      const aliases = moodKeywords[token];
+      return aliases ? aliases.some((kw) => haystack.includes(kw)) : false;
+    });
+  }, []);
+
+  const filteredSearchSongs = useMemo(
+    () => (searchQuery.trim() ? songs.filter((s) => matchesSearchTerm(s, searchQuery)) : []),
+    [songs, searchQuery, matchesSearchTerm]
+  );
+
+  const searchSuggestionChips = useMemo(() => {
+    const baseMoods = ['Romantic', 'Sad', 'Flight', 'Party'];
+    const langs = Array.from(
+      new Set(
+        songs
+          .map((s) => (typeof s.language === 'string' ? s.language.trim() : ''))
+          .filter((lang) => lang && lang.toLowerCase() !== 'unknown')
+      )
+    ).slice(0, 4);
+    const combined = Array.from(new Set([...baseMoods, ...langs]));
+    return combined
+      .map((label) => ({
+        label,
+        count: songs.filter((s) => matchesSearchTerm(s, label)).length,
+      }))
+      .filter((chip) => chip.count > 0);
+  }, [songs, matchesSearchTerm]);
+
+  const topSearchArtists = useMemo(() => {
+    const counts = new Map<string, number>();
+    songs.forEach((s) => {
+      const artist = typeof s.artist === 'string' ? s.artist.trim() : '';
+      if (!artist || artist.toLowerCase() === 'unknown artist' || artist.toLowerCase() === 'rhythmx') return;
+      counts.set(artist, (counts.get(artist) || 0) + 1);
+    });
+    return Array.from(counts.entries())
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 6)
+      .map(([name, count]) => ({ name, count }));
+  }, [songs]);
+
+  const suggestedSongs = useMemo(() => {
+    if (songs.length === 0) return [];
+    if (recentHistoryKeys.length > 0) return recentlyPlayedSongs.slice(0, 8);
+    return [...songs]
+      .sort((a, b) => (b.likesCount || 0) - (a.likesCount || 0))
+      .slice(0, 8);
+  }, [songs, recentHistoryKeys, recentlyPlayedSongs]);
+
   const selectCategory = useCallback((cat: "all" | "flight" | "sad" | "romantic") => {
     setActiveTab("home");
     setActiveCategory(cat);
@@ -1639,6 +1737,122 @@ export default function Component() {
     }
   }, [hasAudio, isInitialized])
 
+  // Global keyboard shortcuts (Escape to dismiss/minimize, / to focus Search)
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      const isTyping =
+        target?.tagName === 'INPUT' ||
+        target?.tagName === 'TEXTAREA' ||
+        target?.tagName === 'SELECT' ||
+        target?.isContentEditable;
+
+      if (e.key === 'Escape') {
+        if (isAddingSong) { setIsAddingSong(false); return; }
+        if (isPartyModalOpen) { setIsPartyModalOpen(false); return; }
+        if (isContactModalOpen) { setIsContactModalOpen(false); return; }
+        if (isNotificationsOpen) { setIsNotificationsOpen(false); return; }
+        if (isPlayerExpanded) { setIsPlayerExpanded(false); return; }
+        if (activeTab === 'search' && searchQuery) { setSearchQuery(''); return; }
+      }
+
+      if (!isTyping && e.key === '/' && !isPlayerExpanded) {
+        e.preventDefault();
+        setActiveTab('search');
+        requestAnimationFrame(() => searchInputRef.current?.focus());
+      }
+    };
+
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isAddingSong, isPartyModalOpen, isContactModalOpen, isNotificationsOpen, isPlayerExpanded, activeTab, searchQuery]);
+
+  const activeSongKey = currentSongObj ? (currentSongObj.id || currentSongObj._id || currentSongObj.title) : null;
+
+  const renderTrackRow = (
+    song: any,
+    idx: number,
+    keyPrefix: string,
+    options?: { showLike?: boolean; onSelect?: (s: any) => void }
+  ) => {
+    const songKey = song.id || song._id || song.title;
+    const isCurrent = Boolean(activeSongKey && songKey === activeSongKey);
+
+    return (
+      <ScrollScaleItem
+        key={`${keyPrefix}-${song.id || song._id || idx}`}
+        scrollContainerRef={mainScrollRef}
+        onClick={() => (options?.onSelect ? options.onSelect(song) : handleSelectSong(song))}
+        className={`flex items-center gap-3.5 sm:gap-4 p-2 backdrop-blur-2xl border shadow-[0_8px_24px_rgba(0,0,0,0.2)] rounded-[24px] cursor-pointer group transition-colors ${
+          isCurrent
+            ? "bg-white/[0.15] border-red-500/45 shadow-[0_8px_28px_rgba(239,68,68,0.2)]"
+            : "bg-white/[0.08] border-white/10 hover:bg-white/[0.12]"
+        }`}
+      >
+        <div className={`w-12 h-12 shrink-0 rounded-full overflow-hidden shadow-md border relative bg-white/5 ${isCurrent ? "border-red-400/50" : "border-white/5"}`}>
+          <GridAlbumArt song={song} />
+        </div>
+        <div className="flex-1 min-w-0">
+          <div className="flex items-center gap-2 min-w-0">
+            <h4 className={`font-bold text-sm truncate transition-colors ${isCurrent ? "text-[#ff6b85]" : "text-white group-hover:text-rose-200"}`}>
+              {song.title}
+            </h4>
+            {isCurrent && isPlaying && (
+              <span className="inline-flex items-end gap-[2px] h-3 shrink-0" aria-label="Playing">
+                <span className="w-[2px] h-2 bg-red-400 rounded-full animate-pulse" />
+                <span className="w-[2px] h-3 bg-rose-400 rounded-full animate-pulse" />
+                <span className="w-[2px] h-1.5 bg-red-500 rounded-full animate-pulse" />
+              </span>
+            )}
+          </div>
+          <p className="text-white/60 text-[10px] truncate mt-0.5">{getSongSubtitle(song)}</p>
+        </div>
+        {options?.showLike && (
+          <div onClick={(e) => e.stopPropagation()} className="shrink-0">
+            <PulseHeart
+              key={`${keyPrefix}-like-${songKey}`}
+              liked={likedSongs.includes(songKey)}
+              count={songLikeCounts[songKey] ?? song.likesCount ?? 0}
+              onChange={(nextLiked, nextCount) => handleSongLike(song, nextLiked, nextCount)}
+              showCount
+              size={16}
+              corner={22}
+              likedColor="#ff4d6d"
+              idleColor="rgba(255, 255, 255, 0.72)"
+              pillColor="rgba(255, 255, 255, 0.08)"
+              textColor="#ffffff"
+              className="shrink-0"
+            />
+          </div>
+        )}
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            if (isCurrent) {
+              togglePlayback();
+            } else if (options?.onSelect) {
+              options.onSelect(song);
+            } else {
+              handleSelectSong(song);
+            }
+          }}
+          aria-label={isCurrent && isPlaying ? `Pause ${song.title}` : `Play ${song.title}`}
+          className={`w-8 h-8 mr-1.5 rounded-full backdrop-blur-xl border shadow-[0_4px_12px_rgba(0,0,0,0.2)] flex items-center justify-center text-white transition-all shrink-0 ${
+            isCurrent
+              ? "bg-red-600/90 border-red-400/50 opacity-100"
+              : "bg-white/[0.1] border-white/[0.2] opacity-80 group-hover:opacity-100 group-hover:bg-white/[0.2]"
+          }`}
+        >
+          {isCurrent && isPlaying ? (
+            <svg width="11" height="11" viewBox="0 0 24 24" fill="white"><path d="M6 4h4v16H6V4zm8 0h4v16h-4V4z" /></svg>
+          ) : (
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="white" stroke="white" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polygon points="5 3 19 12 5 21 5 3"></polygon></svg>
+          )}
+        </button>
+      </ScrollScaleItem>
+    );
+  };
   
   return (
     <div className="h-[100dvh] w-full bg-[#290008] bg-[radial-gradient(circle_at_20%_20%,_#9e0b23_0%,_#420210_50%,_#0a0002_100%)] text-white flex flex-col font-sans overflow-hidden relative">
@@ -1678,7 +1892,7 @@ export default function Component() {
       {/* Home Screen (Only visible if not expanded) */}
       <div
         ref={mainScrollRef}
-        className={`flex-1 overflow-y-auto overflow-x-hidden scroll-smooth pb-40 transition-opacity duration-300 ${isPlayerExpanded ? 'opacity-0 pointer-events-none absolute inset-0' : 'opacity-100 relative z-10'} bg-transparent`}
+        className={`flex-1 overflow-y-auto overflow-x-hidden scroll-smooth transition-opacity duration-300 ${activeTab === 'search' ? 'pb-64' : 'pb-44'} ${isPlayerExpanded ? 'opacity-0 pointer-events-none absolute inset-0' : 'opacity-100 relative z-10'} bg-transparent`}
       >
         
         <main className="py-2 space-y-6 max-w-7xl mx-auto w-full">
@@ -2003,111 +2217,265 @@ export default function Component() {
           </div>
             )}
 
-            {activeTab === 'liked' && (
-              <div className="space-y-6 pt-20 sm:pt-8 px-6 max-w-5xl mx-auto w-full">
-                <div className="flex items-center justify-between gap-4">
-                  <div className="flex items-center gap-3">
+            {activeTab === 'liked' && (() => {
+              const likedList = songs.filter(s => likedSongs.includes(s.id || s.title));
+              return (
+                <div className="space-y-6 pt-20 sm:pt-20 px-6 max-w-5xl mx-auto w-full">
+                  <div className="flex flex-wrap items-center justify-between gap-4">
+                    <div className="flex items-center gap-3">
+                      <button
+                        type="button"
+                        onClick={() => setActiveTab('home')}
+                        className="w-9 h-9 rounded-full bg-white/[0.08] hover:bg-white/[0.16] border border-white/15 flex items-center justify-center text-white transition-colors"
+                        aria-label="Back to Home"
+                      >
+                        <ChevronLeft className="w-4 h-4" />
+                      </button>
+                      <h2 className="text-2xl sm:text-3xl font-bold text-white">Liked Songs</h2>
+                    </div>
+                    <div className="flex items-center gap-2.5">
+                      {likedList.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setIsShuffle(true);
+                            const randomTrack = likedList[Math.floor(Math.random() * likedList.length)];
+                            handleSelectSong(randomTrack);
+                          }}
+                          className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-gradient-to-r from-red-600 to-rose-500 hover:brightness-110 text-white text-xs font-bold shadow-lg transition-all"
+                        >
+                          <Shuffle className="w-3.5 h-3.5" />
+                          Shuffle Play
+                        </button>
+                      )}
+                      <span className="text-xs font-semibold px-3 py-1.5 rounded-full bg-red-600/20 border border-red-500/30 text-rose-300">
+                        {likedList.length} {likedList.length === 1 ? 'track' : 'tracks'}
+                      </span>
+                    </div>
+                  </div>
+                  {isLoadingSongs ? (
+                    <div className="flex flex-col gap-3">
+                      {Array.from({ length: 4 }).map((_, i) => (
+                        <div key={i} className="h-16 rounded-[24px] bg-white/[0.06] animate-pulse border border-white/10" />
+                      ))}
+                    </div>
+                  ) : likedList.length > 0 ? (
+                    <div className="flex flex-col gap-3">
+                      {likedList.map((song, idx) => renderTrackRow(song, idx, 'liked', { showLike: true }))}
+                    </div>
+                  ) : (
+                    <div className="text-center text-white/55 pt-16 pb-20 border border-white/10 rounded-[24px] bg-white/[0.05] backdrop-blur-xl">
+                      <Heart className="w-10 h-10 mx-auto mb-3 text-red-400/60" />
+                      <p className="font-medium mb-4">You haven&apos;t liked any songs yet.</p>
+                      <button
+                        type="button"
+                        onClick={() => setActiveTab('home')}
+                        className="px-5 py-2 rounded-full bg-gradient-to-r from-red-600 to-rose-500 text-white text-xs font-bold shadow-lg hover:brightness-110 transition-all"
+                      >
+                        Discover Music
+                      </button>
+                    </div>
+                  )}
+                </div>
+              );
+            })()}
+            
+            {activeTab === 'search' && (
+              <div className="space-y-6 pt-20 sm:pt-20 px-6 max-w-4xl mx-auto w-full">
+                {/* Search Header */}
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <h2 className="text-2xl sm:text-3xl font-bold text-white tracking-tight">Discover &amp; Search</h2>
+                    <p className="text-xs text-white/55 mt-0.5">Find tracks by title, artist, language, or mood</p>
+                  </div>
+                  {songs.length > 0 && (
                     <button
                       type="button"
-                      onClick={() => setActiveTab('home')}
-                      className="w-9 h-9 rounded-full bg-white/[0.08] hover:bg-white/[0.16] border border-white/15 flex items-center justify-center text-white transition-colors"
-                      aria-label="Back to Home"
+                      onClick={() => {
+                        const pool = filteredSearchSongs.length > 0 ? filteredSearchSongs : songs;
+                        const randomSong = pool[Math.floor(Math.random() * pool.length)];
+                        if (randomSong) handleSelectSong(randomSong);
+                      }}
+                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-white/[0.08] hover:bg-white/[0.16] border border-white/15 text-xs font-semibold text-white transition-colors"
                     >
-                      <ChevronLeft className="w-4 h-4" />
+                      <Shuffle className="w-3.5 h-3.5 text-rose-300" />
+                      Play Surprise Mix
                     </button>
-                    <h2 className="text-2xl sm:text-3xl font-bold text-white">Liked Songs</h2>
-                  </div>
-                  <span className="text-xs font-semibold px-3 py-1 rounded-full bg-red-600/20 border border-red-500/30 text-rose-300">
-                    {songs.filter(s => likedSongs.includes(s.id || s.title)).length} tracks
-                  </span>
+                  )}
                 </div>
-                {songs.filter(s => likedSongs.includes(s.id || s.title)).length > 0 ? (
-                  <div className="flex flex-col gap-3">
-                    {songs.filter(s => likedSongs.includes(s.id || s.title)).map((song, idx) => (
-                      <ScrollScaleItem
-                        key={song.id || song._id || idx}
-                        scrollContainerRef={mainScrollRef}
-                        onClick={() => handleSelectSong(song)}
-                        className="flex items-center gap-4 p-2 bg-white/[0.08] backdrop-blur-2xl border border-white/10 shadow-[0_8px_24px_rgba(0,0,0,0.2)] rounded-[24px] cursor-pointer group hover:bg-white/[0.12] transition-colors"
-                      >
-                        <div className="w-12 h-12 shrink-0 rounded-full overflow-hidden shadow-md border border-white/5 relative bg-white/5">
-                          <GridAlbumArt song={song} />
+
+                {/* Quick Mood & Language Suggestion Chips */}
+                {searchSuggestionChips.length > 0 && (
+                  <div className="flex flex-wrap items-center gap-2">
+                    {searchSuggestionChips.map((chip) => {
+                      const isActiveChip = searchQuery.trim().toLowerCase() === chip.label.toLowerCase();
+                      return (
+                        <button
+                          key={chip.label}
+                          type="button"
+                          onClick={() => {
+                            if (isActiveChip) {
+                              setSearchQuery('');
+                            } else {
+                              setSearchQuery(chip.label);
+                              addRecentSearch(chip.label);
+                            }
+                          }}
+                          className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-semibold border transition-all ${
+                            isActiveChip
+                              ? 'bg-gradient-to-r from-red-600 to-rose-500 border-red-400/50 text-white shadow-[0_6px_18px_rgba(220,38,38,0.3)]'
+                              : 'bg-white/[0.07] hover:bg-white/[0.14] border-white/12 text-white/80'
+                          }`}
+                        >
+                          <span>{chip.label}</span>
+                          <span className="text-[10px] opacity-70">{chip.count}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+
+                {searchQuery.trim() === "" ? (
+                  <div className="space-y-7">
+                    {/* Recent Searches */}
+                    {recentSearchTerms.length > 0 && (
+                      <section className="space-y-3">
+                        <div className="flex items-center justify-between">
+                          <h3 className="text-sm font-bold text-white/80 uppercase tracking-wider flex items-center gap-2">
+                            <Clock className="w-4 h-4 text-rose-300" />
+                            Recent Searches
+                          </h3>
+                          <button
+                            type="button"
+                            onClick={clearRecentSearches}
+                            className="text-xs text-white/50 hover:text-white transition-colors"
+                          >
+                            Clear all
+                          </button>
                         </div>
-                        <div className="flex-1 min-w-0">
-                          <h4 className="text-white font-bold text-sm truncate">{song.title}</h4>
-                          <p className="text-white/60 text-[10px] truncate mt-0.5">{getSongSubtitle(song)}</p>
+                        <div className="flex flex-wrap gap-2">
+                          {recentSearchTerms.map((term) => (
+                            <div
+                              key={term}
+                              className="inline-flex items-center gap-1 pl-3.5 pr-1.5 py-1.5 rounded-full bg-white/[0.07] hover:bg-white/[0.13] border border-white/12 text-xs text-white/85 transition-colors"
+                            >
+                              <button
+                                type="button"
+                                onClick={() => setSearchQuery(term)}
+                                className="font-medium hover:text-white"
+                              >
+                                {term}
+                              </button>
+                              <button
+                                type="button"
+                                aria-label={`Remove ${term}`}
+                                onClick={() => removeRecentSearch(term)}
+                                className="p-1 rounded-full text-white/45 hover:text-white hover:bg-white/10 transition-colors"
+                              >
+                                <X className="w-3 h-3" />
+                              </button>
+                            </div>
+                          ))}
+                        </div>
+                      </section>
+                    )}
+
+                    {/* Popular Artists Suggestions */}
+                    {topSearchArtists.length > 0 && (
+                      <section className="space-y-3">
+                        <h3 className="text-sm font-bold text-white/80 uppercase tracking-wider flex items-center gap-2">
+                          <Sparkles className="w-4 h-4 text-rose-300" />
+                          Suggested Artists
+                        </h3>
+                        <div className="flex flex-wrap gap-2">
+                          {topSearchArtists.map((artist) => (
+                            <button
+                              key={artist.name}
+                              type="button"
+                              onClick={() => {
+                                setSearchQuery(artist.name);
+                                addRecentSearch(artist.name);
+                              }}
+                              className="inline-flex items-center gap-2 px-3.5 py-2 rounded-2xl bg-white/[0.06] hover:bg-white/[0.13] border border-white/10 text-xs text-white transition-colors"
+                            >
+                              <span className="font-semibold">{artist.name}</span>
+                              <span className="text-[10px] text-white/50">{artist.count} {artist.count === 1 ? 'song' : 'songs'}</span>
+                            </button>
+                          ))}
+                        </div>
+                      </section>
+                    )}
+
+                    {/* Suggested Tracks List */}
+                    <section className="space-y-3">
+                      <div className="flex items-center justify-between">
+                        <h3 className="text-lg font-bold text-white">Suggested for you</h3>
+                        <span className="text-xs text-white/50">{suggestedSongs.length} picks</span>
+                      </div>
+                      {isLoadingSongs ? (
+                        <div className="flex flex-col gap-3">
+                          {Array.from({ length: 5 }).map((_, i) => (
+                            <div key={i} className="h-16 rounded-[24px] bg-white/[0.06] animate-pulse border border-white/10" />
+                          ))}
+                        </div>
+                      ) : suggestedSongs.length > 0 ? (
+                        <div className="flex flex-col gap-3">
+                          {suggestedSongs.map((song, idx) => renderTrackRow(song, idx, 'suggested', { showLike: true }))}
+                        </div>
+                      ) : (
+                        <div className="text-center text-white/50 py-14 border border-white/10 rounded-[24px] bg-white/[0.05]">
+                          <Search className="w-10 h-10 mx-auto mb-3 opacity-50" />
+                          <p className="font-medium">No tracks available in the library yet.</p>
+                        </div>
+                      )}
+                    </section>
+                  </div>
+                ) : (
+                  <div className="space-y-4">
+                    <div className="flex items-center justify-between">
+                      <h3 className="text-white font-bold text-lg">
+                        Results for &ldquo;{searchQuery.trim()}&rdquo;
+                      </h3>
+                      <div className="flex items-center gap-2">
+                        <span className="text-xs text-white/55">
+                          {filteredSearchSongs.length} {filteredSearchSongs.length === 1 ? 'match' : 'matches'}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setSearchQuery('')}
+                          className="text-xs px-3 py-1 rounded-full bg-white/[0.08] hover:bg-white/[0.16] border border-white/15 text-white transition-colors"
+                        >
+                          Reset
+                        </button>
+                      </div>
+                    </div>
+
+                    {filteredSearchSongs.length > 0 ? (
+                      <div className="flex flex-col gap-3">
+                        {filteredSearchSongs.map((song, idx) =>
+                          renderTrackRow(song, idx, 'search', {
+                            showLike: true,
+                            onSelect: (picked) => {
+                              addRecentSearch(searchQuery);
+                              handleSelectSong(picked);
+                            },
+                          })
+                        )}
+                      </div>
+                    ) : (
+                      <div className="text-center text-white/60 py-14 px-6 border border-white/10 rounded-[24px] bg-white/[0.05] backdrop-blur-xl space-y-4">
+                        <Search className="w-10 h-10 mx-auto opacity-45" />
+                        <div>
+                          <p className="font-semibold text-white">No tracks matched &ldquo;{searchQuery}&rdquo;</p>
+                          <p className="text-xs text-white/55 mt-1">Try searching another artist, language, or tap a suggestion chip above.</p>
                         </div>
                         <button
                           type="button"
-                          className="w-8 h-8 mr-2 rounded-full bg-white/[0.1] backdrop-blur-xl border border-white/[0.2] flex items-center justify-center text-white opacity-80 group-hover:opacity-100 group-hover:bg-white/[0.2] transition-all shrink-0"
+                          onClick={() => setSearchQuery('')}
+                          className="px-5 py-2 rounded-full bg-gradient-to-r from-red-600 to-rose-500 text-white text-xs font-bold shadow-lg hover:brightness-110 transition-all"
                         >
-                          <svg width="12" height="12" viewBox="0 0 24 24" fill="white" stroke="white" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polygon points="5 3 19 12 5 21 5 3"></polygon></svg>
+                          Clear Search
                         </button>
-                      </ScrollScaleItem>
-                    ))}
-                  </div>
-                ) : (
-                  <div className="text-center text-white/50 pt-16 pb-20 border border-white/10 rounded-[24px] bg-white/[0.05] backdrop-blur-xl">
-                    <Heart className="w-10 h-10 mx-auto mb-3 text-red-400/50" />
-                    <p className="font-medium mb-4">You haven&apos;t liked any songs yet.</p>
-                    <button
-                      type="button"
-                      onClick={() => setActiveTab('home')}
-                      className="px-5 py-2 rounded-full bg-gradient-to-r from-red-600 to-rose-500 text-white text-xs font-bold shadow-lg"
-                    >
-                      Discover Music
-                    </button>
-                  </div>
-                )}
-              </div>
-            )}
-            
-            {activeTab === 'search' && (
-              <div className="space-y-6 pt-20 sm:pt-8 px-6 max-w-2xl mx-auto w-full">
-                <div className="max-w-xl mx-auto">
-                  <div className="flex items-center w-full bg-white/[0.08] backdrop-blur-2xl border border-white/[0.15] hover:bg-white/[0.12] focus-within:bg-white/[0.15] focus-within:border-white/30 rounded-full px-4 py-3 transition-all shadow-[0_8px_32px_0_rgba(0,0,0,0.3)]">
-                    <Search className="w-6 h-6 text-white/50 shrink-0 mr-3" />
-                    <input
-                      type="text"
-                      value={searchQuery}
-                      onChange={(e) => setSearchQuery(e.target.value)}
-                      placeholder="What do you want to listen to?"
-                      className="w-full bg-transparent text-white placeholder-white/50 focus:outline-none font-medium text-sm sm:text-base"
-                    />
-                  </div>
-                </div>
-                
-                {searchQuery.trim() === "" ? (
-                  <div className="text-center text-white/50 pt-10">
-                    <Search className="w-12 h-12 mx-auto mb-4 opacity-50" />
-                    <p className="font-medium">Search for songs, artists, or moods</p>
-                  </div>
-                ) : (
-                  <div className="space-y-3">
-                    <h3 className="text-white font-bold text-lg mb-4">Search Results</h3>
-                    {songs.filter(s => s.title.toLowerCase().includes(searchQuery.toLowerCase()) || (s.artist && s.artist.toLowerCase().includes(searchQuery.toLowerCase()))).length > 0 ? (
-                      songs.filter(s => s.title.toLowerCase().includes(searchQuery.toLowerCase()) || (s.artist && s.artist.toLowerCase().includes(searchQuery.toLowerCase()))).map((song, idx) => (
-                        <ScrollScaleItem
-                          key={song.id || song._id || idx}
-                          scrollContainerRef={mainScrollRef}
-                          onClick={() => handleSelectSong(song)}
-                          className="flex items-center gap-4 p-2 bg-white/[0.08] backdrop-blur-2xl border border-white/10 shadow-[0_8px_24px_rgba(0,0,0,0.2)] rounded-[24px] hover:bg-white/[0.12] transition-colors cursor-pointer group"
-                        >
-                          <div className="w-12 h-12 shrink-0 rounded-full overflow-hidden shadow-md border border-white/5 relative bg-white/5">
-                            <GridAlbumArt song={song} />
-                          </div>
-                          <div className="flex-1 min-w-0">
-                            <h4 className="text-white font-bold text-sm truncate group-hover:text-red-400 transition-colors">{song.title}</h4>
-                            <p className="text-white/60 text-[10px] truncate mt-0.5">{getSongSubtitle(song)}</p>
-                          </div>
-                          <div className="w-8 h-8 mr-2 rounded-full bg-red-600 text-white flex items-center justify-center opacity-80 group-hover:opacity-100 transition-opacity shrink-0">
-                            <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>
-                          </div>
-                        </ScrollScaleItem>
-                      ))
-                    ) : (
-                      <div className="text-center text-white/50 pt-10">
-                        <p>No results found for "{searchQuery}"</p>
                       </div>
                     )}
                   </div>
@@ -2115,68 +2483,137 @@ export default function Component() {
               </div>
             )}
 
-            {activeTab === 'library' && (
-              <div className="space-y-6 pt-20 sm:pt-8 px-6">
-                <div className="flex items-center justify-between">
-                  <h2 className="text-2xl font-bold text-white">Your Library</h2>
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => setActiveTab('liked')}
-                      className="flex items-center gap-1.5 bg-white/[0.08] hover:bg-white/[0.15] border border-white/10 text-white px-3.5 py-2 rounded-full text-xs font-medium transition-colors"
-                    >
-                      <Heart className="w-3.5 h-3.5 text-[#ff4d6d] fill-[#ff4d6d]" />
-                      Liked ({likedSongs.length})
-                    </button>
-                    <button onClick={() => setIsAddingSong(true)} className="flex items-center gap-2 bg-white/10 hover:bg-white/20 text-white px-4 py-2 rounded-full text-xs sm:text-sm font-medium transition-colors">
-                      <PlusCircle className="w-4 h-4" />
-                      Add Song
-                    </button>
-                  </div>
-                </div>
-                
-                {!user ? (
-                  <div className="text-center text-white/50 pt-16 pb-20 border border-white/10 rounded-[24px] bg-white/[0.05] backdrop-blur-xl">
-                    <Database className="w-12 h-12 mx-auto mb-4 text-red-500 opacity-50" />
-                    <p className="font-medium mb-4">Sign in to view your uploaded tracks</p>
-                    <Link href="/signin" className="inline-block bg-gradient-to-r from-red-600 to-rose-500 text-white px-6 py-2.5 rounded-full font-semibold text-sm shadow-lg hover:brightness-110 transition-all">Sign In</Link>
-                  </div>
-                ) : songs.filter(s => s.uploadedBy === user.uid).length > 0 ? (
-                  <div className="flex flex-col gap-3">
-                    {songs.filter(s => s.uploadedBy === user.uid).map((song, idx) => (
-                      <ScrollScaleItem
-                        key={song.id || song._id || idx}
-                        scrollContainerRef={mainScrollRef}
-                        onClick={() => handleSelectSong(song)}
-                        className="flex items-center gap-4 p-2 bg-white/[0.08] backdrop-blur-2xl border border-white/10 shadow-[0_8px_24px_rgba(0,0,0,0.2)] rounded-[24px] cursor-pointer group hover:bg-white/[0.12] transition-colors"
+            {activeTab === 'library' && (() => {
+              const userUploads = user ? songs.filter(s => s.uploadedBy === user.uid) : [];
+              return (
+                <div className="space-y-6 pt-20 sm:pt-20 px-6 max-w-5xl mx-auto w-full">
+                  <div className="flex flex-wrap items-center justify-between gap-4">
+                    <div className="flex items-center gap-3">
+                      <button
+                        type="button"
+                        onClick={() => setActiveTab('home')}
+                        className="w-9 h-9 rounded-full bg-white/[0.08] hover:bg-white/[0.16] border border-white/15 flex items-center justify-center text-white transition-colors"
+                        aria-label="Back to Home"
                       >
-                        <div className="w-12 h-12 shrink-0 rounded-full overflow-hidden shadow-md border border-white/5 relative bg-white/5">
-                          <GridAlbumArt song={song} />
-                        </div>
-                        <div className="flex-1 min-w-0">
-                          <h4 className="text-white font-bold text-sm truncate">{song.title}</h4>
-                          <p className="text-white/60 text-[10px] truncate mt-0.5">{getSongSubtitle(song)}</p>
-                        </div>
-                        <button
-                          type="button"
-                          className="w-8 h-8 mr-2 rounded-full bg-white/[0.1] backdrop-blur-xl border border-white/[0.2] flex items-center justify-center text-white opacity-80 group-hover:opacity-100 group-hover:bg-white/[0.2] transition-all shrink-0"
-                        >
-                          <svg width="12" height="12" viewBox="0 0 24 24" fill="white" stroke="white" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polygon points="5 3 19 12 5 21 5 3"></polygon></svg>
-                        </button>
-                      </ScrollScaleItem>
-                    ))}
+                        <ChevronLeft className="w-4 h-4" />
+                      </button>
+                      <h2 className="text-2xl sm:text-3xl font-bold text-white">Your Library</h2>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setActiveTab('liked')}
+                        className="flex items-center gap-1.5 bg-white/[0.08] hover:bg-white/[0.15] border border-white/10 text-white px-3.5 py-2 rounded-full text-xs font-medium transition-colors"
+                      >
+                        <Heart className="w-3.5 h-3.5 text-[#ff4d6d] fill-[#ff4d6d]" />
+                        Liked ({likedSongs.length})
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setIsAddingSong(true)}
+                        className="flex items-center gap-2 bg-gradient-to-r from-red-600 to-rose-500 hover:brightness-110 text-white px-4 py-2 rounded-full text-xs sm:text-sm font-semibold shadow-lg transition-all"
+                      >
+                        <PlusCircle className="w-4 h-4" />
+                        Add Song
+                      </button>
+                    </div>
                   </div>
-                ) : (
-                  <div className="text-center text-white/50 pt-16 pb-20 border border-white/10 rounded-[24px] bg-white/[0.05] backdrop-blur-xl">
-                    <Database className="w-12 h-12 mx-auto mb-4 text-red-500 opacity-50" />
-                    <p className="font-medium mb-4">You haven&apos;t uploaded any songs yet</p>
-                    <button onClick={() => setIsAddingSong(true)} className="bg-white/10 hover:bg-white/20 text-white px-6 py-2 rounded-full font-medium transition-colors">Upload Your First Song</button>
-                  </div>
-                )}
-              </div>
-            )}
+                  
+                  {!user ? (
+                    <div className="text-center text-white/55 pt-16 pb-20 border border-white/10 rounded-[24px] bg-white/[0.05] backdrop-blur-xl">
+                      <Database className="w-12 h-12 mx-auto mb-4 text-red-500 opacity-60" />
+                      <p className="font-medium mb-4">Sign in to view and manage your uploaded tracks</p>
+                      <Link href="/signin" className="inline-block bg-gradient-to-r from-red-600 to-rose-500 text-white px-6 py-2.5 rounded-full font-semibold text-sm shadow-lg hover:brightness-110 transition-all">Sign In</Link>
+                    </div>
+                  ) : isLoadingSongs ? (
+                    <div className="flex flex-col gap-3">
+                      {Array.from({ length: 4 }).map((_, i) => (
+                        <div key={i} className="h-16 rounded-[24px] bg-white/[0.06] animate-pulse border border-white/10" />
+                      ))}
+                    </div>
+                  ) : userUploads.length > 0 ? (
+                    <div className="flex flex-col gap-3">
+                      {userUploads.map((song, idx) => renderTrackRow(song, idx, 'library', { showLike: true }))}
+                    </div>
+                  ) : (
+                    <div className="text-center text-white/55 pt-16 pb-20 border border-white/10 rounded-[24px] bg-white/[0.05] backdrop-blur-xl">
+                      <Database className="w-12 h-12 mx-auto mb-4 text-red-500 opacity-60" />
+                      <p className="font-medium mb-4">You haven&apos;t uploaded any songs yet</p>
+                      <button onClick={() => setIsAddingSong(true)} className="bg-white/10 hover:bg-white/20 text-white px-6 py-2.5 rounded-full font-medium transition-colors">Upload Your First Song</button>
+                    </div>
+                  )}
+                </div>
+              );
+            })()}
     </main>
       </div>
+
+      {/* BOTTOM FLOATING MATTE-GLASS SEARCH BAR (Active on Search Tab) */}
+      <AnimatePresence>
+        {activeTab === 'search' && !isPlayerExpanded && (
+          <motion.form
+            key="bottom-search-bar"
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (searchQuery.trim()) addRecentSearch(searchQuery);
+              searchInputRef.current?.blur();
+            }}
+            initial={{ y: 20, opacity: 0, scale: 0.96 }}
+            animate={{ y: 0, opacity: 1, scale: 1 }}
+            exit={{ y: 18, opacity: 0, scale: 0.96 }}
+            transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
+            style={{ willChange: "transform, opacity" }}
+            className={`fixed inset-x-0 mx-auto w-[min(calc(100vw-24px),540px)] h-[54px] z-[56] transition-[bottom] duration-300 ease-out ${
+              hasAudio && currentSongObj
+                ? 'bottom-[166px] sm:bottom-[174px]'
+                : 'bottom-[88px] sm:bottom-[96px]'
+            }`}
+          >
+            <GlassSurface
+              width="100%"
+              height="100%"
+              borderRadius={28}
+              refraction={false}
+              backgroundOpacity={0.26}
+              saturation={1.08}
+              brightness={48}
+              opacity={0.96}
+              blur={18}
+              style={{ colorScheme: "dark" }}
+              className="shadow-[0_14px_40px_rgba(0,0,0,0.48)] [&>div:last-child]:!p-0"
+            >
+              <div className="w-full h-full px-4 flex items-center gap-3 rounded-[28px] bg-[#160208]/35">
+                <Search className="w-5 h-5 text-white/65 shrink-0" />
+                <input
+                  ref={searchInputRef}
+                  type="text"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="Search songs, artists, moods..."
+                  className="w-full bg-transparent text-white placeholder-white/55 focus:outline-none font-medium text-sm sm:text-base"
+                />
+                {searchQuery.length > 0 ? (
+                  <button
+                    type="button"
+                    aria-label="Clear search"
+                    onClick={() => {
+                      setSearchQuery('');
+                      searchInputRef.current?.focus();
+                    }}
+                    className="w-7 h-7 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center text-white/80 hover:text-white transition-colors shrink-0"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                ) : (
+                  <span className="hidden sm:inline-flex items-center px-2 py-0.5 rounded-md bg-white/[0.08] border border-white/15 text-[10px] font-semibold text-white/55 shrink-0">
+                    /
+                  </span>
+                )}
+              </div>
+            </GlassSurface>
+          </motion.form>
+        )}
+      </AnimatePresence>
 
       {/* BOTTOM NAVIGATION BAR */}
       <div className={`fixed bottom-4 sm:bottom-6 left-4 right-4 sm:left-0 sm:right-0 z-[45] flex justify-center transition-all duration-700 ease-[cubic-bezier(0.22,1,0.36,1)] ${isPlayerExpanded ? 'translate-y-[160%] opacity-0 pointer-events-none' : 'translate-y-0 opacity-100'}`}>
@@ -2187,6 +2624,7 @@ export default function Component() {
                  setIsAddingSong(true);
              } else {
                  setActiveTab(id);
+                 mainScrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
              }
            }} 
            tabs={[
