@@ -6,13 +6,15 @@ from datetime import datetime
 import concurrent.futures
 import threading
 
-MONGO_URI = "mongodb://basudevmuna111_db_user:ATX8v1jqKRIaLp4n@ac-cjfja3z-shard-00-00.bmn6i8j.mongodb.net:27017,ac-cjfja3z-shard-00-01.bmn6i8j.mongodb.net:27017,ac-cjfja3z-shard-00-02.bmn6i8j.mongodb.net:27017/RhythmX?ssl=true&replicaSet=atlas-dg44kv-shard-0&authSource=admin&retryWrites=true&w=majority&appName=RhythmX"
+MONGO_URI = os.environ.get("DATABASE_URL") or os.environ.get("MONGO_URI")
+if not MONGO_URI:
+    raise RuntimeError("Missing DATABASE_URL or MONGO_URI environment variable")
 client = MongoClient(MONGO_URI)
 db = client.RhythmX
 songs_col = db.songs
 
-cloud_name = "dlmpk5juu"
-upload_preset = "rhythmx_unsigned"
+cloud_name = os.environ.get("NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME", "dlmpk5juu")
+upload_preset = os.environ.get("NEXT_PUBLIC_CLOUDINARY_UPLOAD_PRESET", "rhythmx_unsigned")
 upload_url = f"https://api.cloudinary.com/v1_1/{cloud_name}/video/upload"
 
 songs_to_download = {
