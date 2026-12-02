@@ -11,7 +11,7 @@ import {
 	NavigationMenuList,
 	NavigationMenuTrigger,
 } from '@/components/ui/navigation-menu';
-import { LucideIcon, Menu, X, PlayCircle, Smartphone, AudioWaveform, Wifi, Github, FileText, MessageSquare, Shield, HelpCircle, ChevronRight, LogOut, User } from 'lucide-react';
+import { LucideIcon, Menu, X, PlayCircle, Smartphone, AudioWaveform, Wifi, Github, FileText, MessageSquare, Shield, HelpCircle, ChevronRight, LogOut, Settings } from 'lucide-react';
 import Link from 'next/link';
 import { useAuth } from '@/contexts/AuthContext';
 import { ProfileDropdown } from '@/components/ui/profile-dropdown';
@@ -29,13 +29,18 @@ export function Header() {
 	const scrolled = useScroll(10);
 
 	React.useEffect(() => {
-		if (open) {
-			document.body.style.overflow = 'hidden';
-		} else {
+		if (!open) {
 			document.body.style.overflow = '';
+			return;
 		}
+		document.body.style.overflow = 'hidden';
+		const onKey = (e: KeyboardEvent) => {
+			if (e.key === 'Escape') setOpen(false);
+		};
+		window.addEventListener('keydown', onKey);
 		return () => {
 			document.body.style.overflow = '';
+			window.removeEventListener('keydown', onKey);
 		};
 	}, [open]);
 
@@ -166,22 +171,29 @@ export function Header() {
 				<div className="flex w-full flex-col gap-y-4">
 					<span className="text-xs font-bold text-white/40 uppercase tracking-widest pl-2">Platform</span>
 					{productLinks.map((link) => (
-						<ListItem key={link.title} {...link} />
+						<ListItem key={link.title} {...link} onClick={() => setOpen(false)} />
 					))}
 					<div className="h-px bg-white/10 my-2" />
 					<span className="text-xs font-bold text-white/40 uppercase tracking-widest pl-2">Resources</span>
 					{companyLinks.map((link) => (
-						<ListItem key={link.title} {...link} />
+						<ListItem key={link.title} {...link} onClick={() => setOpen(false)} />
 					))}
 					{companyLinks2.map((link) => (
-						<ListItem key={link.title} {...link} />
+						<ListItem key={link.title} {...link} onClick={() => setOpen(false)} />
 					))}
 				</div>
 				<div className="flex flex-col gap-3 mt-8">
 					{user ? (
-						<Button variant="outline" onClick={() => { logout(); setOpen(false); }} className="w-full border-red-500/30 text-red-400 hover:bg-red-500/10 hover:text-red-300">
-							<LogOut className="w-4 h-4 mr-2" /> Log Out
-						</Button>
+						<div className="flex flex-col gap-2">
+							<Button variant="outline" onClick={() => setOpen(false)} className="w-full border-white/15 bg-white/[0.04] text-white hover:bg-white/10" asChild>
+								<Link href="/settings">
+									<Settings className="w-4 h-4 mr-2" /> Settings ({user.displayName || user.email || 'Account'})
+								</Link>
+							</Button>
+							<Button variant="outline" onClick={() => { logout(); setOpen(false); }} className="w-full border-red-500/30 text-red-400 hover:bg-red-500/10 hover:text-red-300">
+								<LogOut className="w-4 h-4 mr-2" /> Log Out
+							</Button>
+						</div>
 					) : (
 						<div className="grid grid-cols-2 gap-3">
 							<Button variant="outline" className="w-full border-white/20 bg-transparent text-white hover:bg-white/5" onClick={() => setOpen(false)} asChild>
@@ -195,7 +207,7 @@ export function Header() {
 							</Link>
 						</div>
 					)}
-					<Button className="w-full bg-gradient-to-r from-red-600 to-rose-500 hover:brightness-110 text-white mt-1 shadow-[0_0_15px_rgba(220,38,38,0.4)]" asChild>
+					<Button onClick={() => setOpen(false)} className="w-full bg-gradient-to-r from-red-600 to-rose-500 hover:brightness-110 text-white mt-1 shadow-[0_0_15px_rgba(220,38,38,0.4)]" asChild>
 						<Link href="/player">Launch Player</Link>
 					</Button>
 				</div>
@@ -234,8 +246,16 @@ const ListItem = React.forwardRef<React.ElementRef<typeof Link>, React.Component
 	href,
 	...props
 }, ref) => {
+	const isExternal = typeof href === 'string' && href.startsWith('http');
 	return (
-		<Link ref={ref} href={href} className={cn('w-full flex flex-row gap-4 hover:bg-red-500/10 rounded-lg p-3 transition-colors group cursor-pointer', className)} {...props}>
+		<Link
+			ref={ref}
+			href={href}
+			target={isExternal ? '_blank' : undefined}
+			rel={isExternal ? 'noreferrer' : undefined}
+			className={cn('w-full flex flex-row gap-4 hover:bg-red-500/10 rounded-lg p-3 transition-colors group cursor-pointer', className)}
+			{...props}
+		>
 			<div className="bg-white/5 border border-white/10 flex aspect-square size-12 items-center justify-center rounded-xl shadow-sm group-hover:bg-red-600 group-hover:border-red-500 group-hover:shadow-[0_0_15px_rgba(220,38,38,0.4)] transition-all duration-300">
 				<Icon className="text-white/70 group-hover:text-white size-5 transition-colors" />
 			</div>
