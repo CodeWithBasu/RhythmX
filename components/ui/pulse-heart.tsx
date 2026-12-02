@@ -197,7 +197,11 @@ const PulseHeart: React.FC<PulseHeartProps> = ({
     viaPointer.current = false;
   };
   const handleClick = (e: React.MouseEvent<HTMLButtonElement>) => {
-    if (disabled || raf.current) return;
+    if (disabled) return;
+    if (raf.current) {
+      cancelAnimationFrame(raf.current);
+      raf.current = 0;
+    }
     const pointer = viaPointer.current && e.detail !== 0;
     viaPointer.current = false;
     const nextLiked = !liked;
