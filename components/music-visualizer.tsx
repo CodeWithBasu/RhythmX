@@ -2221,17 +2221,16 @@ export default function Component() {
               width="100%"
               height="100%"
               borderRadius={24}
-              distortionScale={-180}
-              displace={0.5}
-              backgroundOpacity={0.08}
-              saturation={1.2}
-              brightness={50}
-              opacity={0.93}
-              blur={11}
+              refraction={false}
+              backgroundOpacity={0.24}
+              saturation={1.05}
+              brightness={46}
+              opacity={0.96}
+              blur={18}
               style={{ colorScheme: "dark" }}
               className="hover:brightness-110 transition-all shadow-[0_14px_40px_rgba(0,0,0,0.45)] [&>div:last-child]:!p-0"
             >
-              <div className="relative w-full h-full px-3 flex items-center gap-3 overflow-hidden rounded-[24px]">
+              <div className="relative w-full h-full px-3 flex items-center gap-3 overflow-hidden rounded-[24px] bg-[#160208]/30">
                 {/* Progress Bar */}
                 <div className="absolute bottom-0 left-4 right-4 h-[2px] bg-white/15 rounded-full overflow-hidden">
                   <div
