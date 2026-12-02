@@ -33,6 +33,20 @@ export default function SettingsPage() {
 
   const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false);
   const [isDeletingAccount, setIsDeletingAccount] = useState(false);
+  const [needsReauth, setNeedsReauth] = useState(false);
+  const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const flashSaveMessage = (msg: string) => {
+    setSaveMessage(msg);
+    if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
+    saveTimerRef.current = setTimeout(() => setSaveMessage(''), 3000);
+  };
+
+  useEffect(() => {
+    return () => {
+      if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
+    };
+  }, []);
 
   // Load settings from localStorage first (before enabling auto-save)
   useEffect(() => {
@@ -84,6 +98,11 @@ export default function SettingsPage() {
       return;
     }
 
+    if (file.size > 5 * 1024 * 1024) {
+      toast.error('Avatar image must be under 5 MB.');
+      return;
+    }
+
     setIsUploadingAvatar(true);
     setSaveMessage('Uploading picture...');
     try {
@@ -105,14 +124,12 @@ export default function SettingsPage() {
 
       await updateProfile(user, { photoURL: imageUrl });
 
-      setSaveMessage('Profile picture updated successfully!');
+      flashSaveMessage('Profile picture updated successfully!');
       toast.success('Profile picture updated.');
-      setTimeout(() => setSaveMessage(''), 3000);
     } catch (err) {
       console.error(err);
-      setSaveMessage('Failed to update picture.');
+      flashSaveMessage('Failed to update picture.');
       toast.error('Failed to update profile picture.');
-      setTimeout(() => setSaveMessage(''), 3000);
     } finally {
       setIsUploadingAvatar(false);
       if (fileInputRef.current) fileInputRef.current.value = '';
@@ -147,12 +164,11 @@ export default function SettingsPage() {
     setIsSaving(true);
     try {
       await updateProfile(user, { displayName: trimmed });
-      setSaveMessage('Profile updated successfully!');
+      flashSaveMessage('Profile updated successfully!');
       toast.success('Profile saved.');
-      setTimeout(() => setSaveMessage(''), 3000);
     } catch (error) {
       console.error(error);
-      setSaveMessage('Failed to update profile.');
+      flashSaveMessage('Failed to update profile.');
       toast.error('Failed to update profile.');
     } finally {
       setIsSaving(false);
@@ -165,9 +181,20 @@ export default function SettingsPage() {
     router.push('/');
   };
 
+  const handleClearLocalCache = () => {
+    if (typeof window === 'undefined') return;
+    [
+      'rhythmx_recent_history',
+      'rhythmx_recent_searches',
+      'rhythmx_followed_artists',
+    ].forEach((k) => localStorage.removeItem(k));
+    toast.success('Cleared local history, searches & followed artists.');
+  };
+
   const handleDeleteAccount = async () => {
     if (!user) return;
     setIsDeletingAccount(true);
+    setNeedsReauth(false);
     try {
       await deleteUser(user);
       toast.success('Your RhythmX account has been deleted.');
@@ -176,11 +203,11 @@ export default function SettingsPage() {
     } catch (err: any) {
       console.error(err);
       if (err?.code === 'auth/requires-recent-login') {
-        toast.error('For your security, please sign out and sign back in before deleting your account.');
+        setNeedsReauth(true);
       } else {
         toast.error(err?.message || 'Failed to delete account.');
+        setIsDeleteModalOpen(false);
       }
-      setIsDeleteModalOpen(false);
     } finally {
       setIsDeletingAccount(false);
     }
@@ -217,7 +244,7 @@ export default function SettingsPage() {
       <main className="max-w-6xl mx-auto px-4 py-8 md:py-12 flex flex-col md:flex-row gap-8">
         {/* Sidebar Navigation */}
         <aside className="w-full md:w-64 shrink-0">
-          <nav className="flex md:flex-col gap-2 overflow-x-auto pb-4 md:pb-0" style={{ scrollbarWidth: 'none' }}>
+          <nav className="flex md:flex-col gap-2 overflow-x-auto pb-4 md:pb-0 [&::-webkit-scrollbar]:hidden" style={{ scrollbarWidth: 'none' }}>
             {tabs.map((tab) => {
               const Icon = tab.icon;
               const isActive = activeTab === tab.id;
@@ -365,6 +392,18 @@ export default function SettingsPage() {
                       <div className={`absolute top-1 w-4 h-4 rounded-full shadow-sm transition-all duration-300 ${showLyrics ? 'right-1 bg-white' : 'left-1 bg-white/40'}`} />
                     </div>
                   </button>
+
+                  <button
+                    type="button"
+                    onClick={handleClearLocalCache}
+                    className="w-full text-left flex items-center justify-between p-5 rounded-2xl bg-white/[0.04] border border-white/10 hover:bg-white/[0.08] transition-colors cursor-pointer"
+                  >
+                    <div>
+                      <h3 className="font-semibold text-sm">Clear Listening &amp; Search History</h3>
+                      <p className="text-xs text-white/50 mt-1">Reset recent tracks, searches, and followed artists cached on this device</p>
+                    </div>
+                    <Trash2 className="w-4 h-4 text-rose-300 shrink-0" />
+                  </button>
                 </div>
               </div>
             </div>
@@ -459,7 +498,10 @@ export default function SettingsPage() {
                     </p>
                     <button
                       type="button"
-                      onClick={() => setIsDeleteModalOpen(true)}
+                      onClick={() => {
+                        setNeedsReauth(false);
+                        setIsDeleteModalOpen(true);
+                      }}
                       className="flex items-center gap-2 px-5 py-3 bg-red-600/15 hover:bg-red-600/25 text-red-300 text-sm font-semibold rounded-full transition-colors border border-red-500/30 shadow-sm"
                     >
                       <Trash2 className="w-4 h-4" />
@@ -503,9 +545,18 @@ export default function SettingsPage() {
               </button>
             </div>
 
-            <p className="text-sm text-white/75 leading-relaxed">
-              Are you sure you want to permanently delete <span className="font-semibold text-white">{user.email}</span>? You will need to sign up again if you return.
-            </p>
+            {needsReauth ? (
+              <div className="rounded-2xl bg-red-500/15 border border-red-500/30 p-4 space-y-2 text-sm text-red-100">
+                <p className="font-semibold">Recent sign-in required</p>
+                <p className="text-xs text-red-200/80 leading-relaxed">
+                  For your security, please sign out and sign right back in to verify it&apos;s you before permanently deleting <span className="font-semibold">{user.email}</span>.
+                </p>
+              </div>
+            ) : (
+              <p className="text-sm text-white/75 leading-relaxed">
+                Are you sure you want to permanently delete <span className="font-semibold text-white">{user.email}</span>? You will need to sign up again if you return.
+              </p>
+            )}
 
             <div className="flex items-center justify-end gap-3 pt-2">
               <button
@@ -516,15 +567,29 @@ export default function SettingsPage() {
               >
                 Cancel
               </button>
-              <button
-                type="button"
-                disabled={isDeletingAccount}
-                onClick={handleDeleteAccount}
-                className="px-5 py-2.5 rounded-full bg-gradient-to-r from-red-600 to-rose-500 hover:brightness-110 text-sm font-bold text-white shadow-[0_8px_24px_rgba(220,38,38,0.35)] disabled:opacity-50 inline-flex items-center gap-2"
-              >
-                {isDeletingAccount ? <RefreshCw size={15} className="animate-spin" /> : <Trash2 size={15} />}
-                Delete Account
-              </button>
+              {needsReauth ? (
+                <button
+                  type="button"
+                  onClick={async () => {
+                    await logout();
+                    router.push('/signin');
+                  }}
+                  className="px-5 py-2.5 rounded-full bg-gradient-to-r from-red-600 to-rose-500 hover:brightness-110 text-sm font-bold text-white shadow-[0_8px_24px_rgba(220,38,38,0.35)] inline-flex items-center gap-2"
+                >
+                  <LogOut size={15} />
+                  Sign In Again
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  disabled={isDeletingAccount}
+                  onClick={handleDeleteAccount}
+                  className="px-5 py-2.5 rounded-full bg-gradient-to-r from-red-600 to-rose-500 hover:brightness-110 text-sm font-bold text-white shadow-[0_8px_24px_rgba(220,38,38,0.35)] disabled:opacity-50 inline-flex items-center gap-2"
+                >
+                  {isDeletingAccount ? <RefreshCw size={15} className="animate-spin" /> : <Trash2 size={15} />}
+                  Delete Account
+                </button>
+              )}
             </div>
           </div>
         </div>
