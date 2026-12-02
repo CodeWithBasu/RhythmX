@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import { cn } from "@/lib/utils";
-import { Settings, CreditCard, FileText, LogOut, User } from "lucide-react";
+import { Settings, FileText, LogOut } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -23,15 +23,12 @@ interface MenuItem {
     onClick?: () => void;
 }
 
-interface ProfileDropdownProps extends React.HTMLAttributes<HTMLDivElement> {
-    showTopbar?: boolean;
-}
+interface ProfileDropdownProps extends React.HTMLAttributes<HTMLDivElement> {}
 
 export function ProfileDropdown({
     className,
     ...props
 }: ProfileDropdownProps) {
-    const [isOpen, setIsOpen] = React.useState(false);
     const { user, logout } = useAuth();
     const router = useRouter();
 
@@ -49,7 +46,6 @@ export function ProfileDropdown({
             label: "Terms & Policies",
             href: "/terms",
             icon: <FileText className="w-4 h-4" />,
-            external: true,
         },
     ];
 
@@ -57,7 +53,7 @@ export function ProfileDropdown({
 
     return (
         <div className={cn("relative z-50", className)} {...props}>
-            <DropdownMenu onOpenChange={setIsOpen}>
+            <DropdownMenu>
                 <div className="group relative">
                     <DropdownMenuTrigger asChild>
                         <button
@@ -125,7 +121,13 @@ export function ProfileDropdown({
                         <DropdownMenuItem asChild>
                             <button
                                 type="button"
-                                onClick={async () => { await logout(); router.push("/"); }}
+                                onClick={async () => {
+                                    try {
+                                        await logout();
+                                    } finally {
+                                        router.push("/");
+                                    }
+                                }}
                                 className="w-full flex items-center gap-2 p-2 duration-200 bg-red-500/10 rounded-xl hover:bg-red-500/20 focus:bg-red-500/20 focus:text-red-400 cursor-pointer border border-transparent hover:border-red-500/30 transition-all group"
                             >
                                 <LogOut className="w-4 h-4 text-red-500 group-hover:text-red-400" />
