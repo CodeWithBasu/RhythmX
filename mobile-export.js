@@ -14,9 +14,16 @@ try {
     fs.renameSync(appApiDir, backupApiDir);
   }
 
-  // 2. Run the build
+  // 2. Run the static export build for Capacitor webDir ("out")
   console.log('🏗️ Building static frontend...');
-  execSync('npx next build', { stdio: 'inherit' });
+  execSync('npx next build', {
+    stdio: 'inherit',
+    env: {
+      ...process.env,
+      CAPACITOR_EXPORT: 'true',
+      NEXT_PUBLIC_BASE_URL: process.env.NEXT_PUBLIC_BASE_URL || 'https://rhythm-x.vercel.app',
+    },
+  });
 
   // 3. Sync with Capacitor
   console.log('📲 Syncing with Capacitor...');
