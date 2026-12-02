@@ -1,6 +1,7 @@
 "use client"
 
 import { SlideTabs } from "@/components/ui/slide-tabs";
+import GlassSurface from "@/components/ui/glass-surface";
 import React, { useState, useEffect, useRef, useMemo, useCallback } from "react"
 import { motion, AnimatePresence } from "framer-motion"
 import { Upload, Home, Search, Library, PlusCircle, Database, Share2, Users, SkipBack, SkipForward, Shuffle, Repeat, Headphones, Github, Linkedin, Globe, ChevronDown, ChevronUp, User, ChevronLeft, ChevronRight, X, Mail, Send, Check, Heart, AlertCircle, RotateCcw } from "lucide-react"
@@ -2197,7 +2198,7 @@ export default function Component() {
          />
       </div>
 
-      {/* MINI PLAYER (Centered Tile above Dock) */}
+      {/* MINI PLAYER (Transparent Liquid-Glass Tile above Dock) */}
       <AnimatePresence>
         {!isPlayerExpanded && hasAudio && currentSongObj && (
           <motion.div
@@ -2213,66 +2214,83 @@ export default function Component() {
               transition: { duration: 0.28, delay: 0.14, ease: [0.22, 1, 0.36, 1] },
             }}
             style={{ willChange: "transform, opacity" }}
-            className="fixed bottom-[88px] sm:bottom-[96px] inset-x-0 mx-auto w-[min(calc(100vw-24px),540px)] h-[66px] bg-[#1a0207]/90 hover:bg-[#24030b]/95 backdrop-blur-xl border border-white/15 shadow-[0_14px_40px_rgba(0,0,0,0.55)] rounded-[24px] px-3 flex items-center gap-3 cursor-pointer z-[55]"
+            className="fixed bottom-[88px] sm:bottom-[96px] inset-x-0 mx-auto w-[min(calc(100vw-24px),540px)] h-[66px] cursor-pointer z-[55]"
             onClick={() => setIsPlayerExpanded(true)}
           >
-            {/* Progress Bar */}
-            <div className="absolute bottom-0 left-4 right-4 h-[2px] bg-white/15 rounded-full overflow-hidden">
-              <div
-                className="h-full bg-gradient-to-r from-red-500 to-rose-400 transition-[width] duration-150"
-                style={{ width: `${(currentTime / (duration || 1)) * 100}%` }}
-              />
-            </div>
+            <GlassSurface
+              width="100%"
+              height="100%"
+              borderRadius={24}
+              distortionScale={-180}
+              displace={0.5}
+              backgroundOpacity={0.08}
+              saturation={1.2}
+              brightness={50}
+              opacity={0.93}
+              blur={11}
+              style={{ colorScheme: "dark" }}
+              className="hover:brightness-110 transition-all shadow-[0_14px_40px_rgba(0,0,0,0.45)] [&>div:last-child]:!p-0"
+            >
+              <div className="relative w-full h-full px-3 flex items-center gap-3 overflow-hidden rounded-[24px]">
+                {/* Progress Bar */}
+                <div className="absolute bottom-0 left-4 right-4 h-[2px] bg-white/15 rounded-full overflow-hidden">
+                  <div
+                    className="h-full bg-gradient-to-r from-red-500 to-rose-400 transition-[width] duration-150"
+                    style={{ width: `${(currentTime / (duration || 1)) * 100}%` }}
+                  />
+                </div>
 
-            {/* Mini Art */}
-            <div className="w-11 h-11 shrink-0 rounded-full overflow-hidden shadow-md relative bg-white/5 border border-white/15">
-              <GridAlbumArt song={currentSongObj} />
-            </div>
+                {/* Mini Art */}
+                <div className="w-11 h-11 shrink-0 rounded-full overflow-hidden shadow-md relative bg-white/5 border border-white/15">
+                  <GridAlbumArt song={currentSongObj} />
+                </div>
 
-            {/* Mini Info */}
-            <div className="flex-1 min-w-0 flex flex-col justify-center">
-              <div className="text-[13px] font-bold text-white truncate">{currentSongObj.title}</div>
-              <div className="text-[11px] text-white/65 truncate">{getSongSubtitle(currentSongObj)}</div>
-            </div>
+                {/* Mini Info */}
+                <div className="flex-1 min-w-0 flex flex-col justify-center">
+                  <div className="text-[13px] font-bold text-white truncate">{currentSongObj.title}</div>
+                  <div className="text-[11px] text-white/65 truncate">{getSongSubtitle(currentSongObj)}</div>
+                </div>
 
-            {/* Mini Controls */}
-            <div className="flex items-center gap-1.5 pr-0.5 shrink-0 text-white" onClick={(e) => e.stopPropagation()}>
-              <PulseHeart
-                key={`mini-like-${currentSongObj.id || currentSongObj.title}`}
-                liked={likedSongs.includes(currentSongObj.id || currentSongObj.title)}
-                count={songLikeCounts[currentSongObj.id || currentSongObj.title] ?? currentSongObj.likesCount ?? 0}
-                onChange={(nextLiked, nextCount) => handleSongLike(currentSongObj, nextLiked, nextCount)}
-                showCount
-                size={18}
-                corner={24}
-                likedColor="#ff4d6d"
-                idleColor="rgba(255, 255, 255, 0.72)"
-                pillColor="rgba(255, 255, 255, 0.1)"
-                textColor="#ffffff"
-                className="shrink-0 backdrop-blur-md"
-              />
-              <button
-                type="button"
-                onClick={togglePlayback}
-                aria-label={isPlaying ? "Pause" : "Play"}
-                className="w-9 h-9 rounded-full bg-white/[0.1] hover:bg-white/[0.2] flex items-center justify-center hover:scale-105 transition-transform"
-              >
-                {isPlaying ? (
-                  <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M6 4h4v16H6V4zm8 0h4v16h-4V4z"/></svg>
-                ) : (
-                  <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" className="ml-0.5"><path d="M8 5v14l11-7z"/></svg>
-                )}
-              </button>
-              <button
-                type="button"
-                onClick={() => setIsPlayerExpanded(true)}
-                aria-label="Maximize player"
-                title="Expand player"
-                className="w-8 h-8 rounded-full hover:bg-white/[0.12] flex items-center justify-center text-white/70 hover:text-white transition-colors"
-              >
-                <ChevronUp className="w-4 h-4" />
-              </button>
-            </div>
+                {/* Mini Controls */}
+                <div className="flex items-center gap-1.5 pr-0.5 shrink-0 text-white" onClick={(e) => e.stopPropagation()}>
+                  <PulseHeart
+                    key={`mini-like-${currentSongObj.id || currentSongObj.title}`}
+                    liked={likedSongs.includes(currentSongObj.id || currentSongObj.title)}
+                    count={songLikeCounts[currentSongObj.id || currentSongObj.title] ?? currentSongObj.likesCount ?? 0}
+                    onChange={(nextLiked, nextCount) => handleSongLike(currentSongObj, nextLiked, nextCount)}
+                    showCount
+                    size={18}
+                    corner={24}
+                    likedColor="#ff4d6d"
+                    idleColor="rgba(255, 255, 255, 0.72)"
+                    pillColor="rgba(255, 255, 255, 0.1)"
+                    textColor="#ffffff"
+                    className="shrink-0 backdrop-blur-md"
+                  />
+                  <button
+                    type="button"
+                    onClick={togglePlayback}
+                    aria-label={isPlaying ? "Pause" : "Play"}
+                    className="w-9 h-9 rounded-full bg-white/[0.1] hover:bg-white/[0.2] flex items-center justify-center hover:scale-105 transition-transform"
+                  >
+                    {isPlaying ? (
+                      <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M6 4h4v16H6V4zm8 0h4v16h-4V4z"/></svg>
+                    ) : (
+                      <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" className="ml-0.5"><path d="M8 5v14l11-7z"/></svg>
+                    )}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setIsPlayerExpanded(true)}
+                    aria-label="Maximize player"
+                    title="Expand player"
+                    className="w-8 h-8 rounded-full hover:bg-white/[0.12] flex items-center justify-center text-white/70 hover:text-white transition-colors"
+                  >
+                    <ChevronUp className="w-4 h-4" />
+                  </button>
+                </div>
+              </div>
+            </GlassSurface>
           </motion.div>
         )}
       </AnimatePresence>
