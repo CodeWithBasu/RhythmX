@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { ObjectId } from 'mongodb';
-import clientPromise from '@/lib/mongodb';
+import { LRUCache } from 'lru-cache';
+import clientPromise, { ensureIndexes } from '@/lib/mongodb';
 import { verifyFirebaseToken } from '@/lib/firebase-verify';
 
 export const dynamic = 'force-dynamic';
@@ -10,6 +11,13 @@ interface SongDoc {
 }
 
 const GUEST_ID_REGEX = /^[a-zA-Z0-9_-]{8,64}$/;
+const likeRateCache = new LRUCache<string, number>({ max: 2000, ttl: 60_000 });
+
+function isRateLimited(key: string, maxRequests = 40): boolean {
+  const count = (likeRateCache.get(key) || 0) + 1;
+  likeRateCache.set(key, count);
+  return count > maxRequests;
+}
 
 /** Resolves a verified Firebase UID or validated anonymous guest ID for like tracking. */
 async function resolveActorKey(
@@ -30,8 +38,8 @@ async function resolveActorKey(
         if (decoded?.uid) {
           return { actorKey: `uid:${String(decoded.uid)}` };
         }
-      } catch (err: any) {
-        return { actorKey: null, authError: err?.message || 'Invalid token' };
+      } catch {
+        return { actorKey: null, authError: 'Invalid or expired authentication token' };
       }
     }
   }
@@ -55,6 +63,7 @@ export async function GET(request: Request) {
 
     const client = await clientPromise;
     const db = client.db('RhythmX');
+    void ensureIndexes(db);
 
     const docs = await db
       .collection<SongDoc>('songs')
@@ -77,17 +86,23 @@ export async function GET(request: Request) {
       { likedIds, counts },
       { headers: { 'Cache-Control': 'no-store' } }
     );
-  } catch (error: any) {
+  } catch (error) {
     console.error('[API Like] GET Error:', error);
-    return NextResponse.json(
-      { error: error?.message || 'Failed to fetch likes' },
-      { status: 500 }
-    );
+    return NextResponse.json({ error: 'Failed to fetch likes' }, { status: 500 });
   }
 }
 
 export async function POST(request: Request) {
   try {
+    const clientIp =
+      request.headers.get('x-forwarded-for')?.split(',')[0]?.trim() || 'unknown';
+    if (isRateLimited(`like:${clientIp}`, 60)) {
+      return NextResponse.json(
+        { error: 'Too many requests. Please slow down.' },
+        { status: 429 }
+      );
+    }
+
     const body = await request.json();
     const { songId, liked, guestId } = body as {
       songId?: string;
@@ -141,11 +156,8 @@ export async function POST(request: Request) {
       liked: likedBy.includes(actorKey),
       likesCount: likedBy.length,
     });
-  } catch (error: any) {
+  } catch (error) {
     console.error('[API Like] POST Error:', error);
-    return NextResponse.json(
-      { error: error?.message || 'Failed to update like' },
-      { status: 500 }
-    );
+    return NextResponse.json({ error: 'Failed to update like' }, { status: 500 });
   }
 }
