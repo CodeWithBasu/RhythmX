@@ -322,8 +322,8 @@ const companyLinks2: LinkItem[] = [
 		icon: Shield,
 	},
 	{
-		title: 'Support & Issues',
-		href: 'https://github.com/CodeWithBasu/RhythmX/issues',
+		title: 'Support & Feedback',
+		href: '/support',
 		icon: HelpCircle,
 	},
 ];

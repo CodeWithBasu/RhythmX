@@ -79,6 +79,7 @@ export function Footer() {
           {/* Column 3: Resources */}
           <div className="flex flex-col gap-4">
             <h3 className="font-semibold text-lg text-white">Resources</h3>
+            <Link href="/support" className="text-white/60 hover:text-white transition-colors text-sm">Support &amp; Chat</Link>
             <a href="https://github.com/CodeWithBasu/RhythmX/releases" target="_blank" rel="noreferrer" className="text-white/60 hover:text-white transition-colors text-sm">Mobile Releases</a>
             <a href="https://github.com/CodeWithBasu/RhythmX#readme" target="_blank" rel="noreferrer" className="text-white/60 hover:text-white transition-colors text-sm">Product Docs</a>
             <a href="https://github.com/CodeWithBasu/RhythmX" target="_blank" rel="noreferrer" className="text-white/60 hover:text-white transition-colors text-sm">GitHub Repo</a>

@@ -9,6 +9,7 @@ import Link from "next/link"
 import { ProfileDropdown } from "@/components/ui/profile-dropdown";
 import PulseHeart from "@/components/ui/pulse-heart";
 import FloatingMenu, { type FloatingMenuItem } from "@/components/ui/floating-menu";
+import { EngagementSuiteHub, LiveChatPanel, type ChatMessageItem } from "@/components/ui/engagement-suite";
 import { useAuth } from "@/contexts/AuthContext";
 import { useDevice } from "@/hooks/use-device"
 import { getPusherClient } from "@/lib/pusher-client"
@@ -302,15 +303,14 @@ export default function Component() {
   const [activeTab, setActiveTab] = useState("home");
   const [activeCategory, setActiveCategory] = useState<"all" | "flight" | "sad" | "romantic">("all");
   const [isPartyModalOpen, setIsPartyModalOpen] = useState(false);
+  const [partyModalTab, setPartyModalTab] = useState<'controls' | 'chat'>('controls');
+  const [partyChatMessages, setPartyChatMessages] = useState<ChatMessageItem[]>([]);
   const [joinPartyInput, setJoinPartyInput] = useState("");
   const [isContactModalOpen, setIsContactModalOpen] = useState(false);
+  const [contactModalTab, setContactModalTab] = useState<'support' | 'feedback' | 'chat'>('support');
   const [isNotificationsOpen, setIsNotificationsOpen] = useState(false);
   const [notificationsRead, setNotificationsRead] = useState(false);
   const notifContainerRef = useRef<HTMLDivElement | null>(null);
-  const [contactForm, setContactForm] = useState({ name: "", email: "", message: "" });
-  const [contactSubmitted, setContactSubmitted] = useState(false);
-  const [contactSubmitting, setContactSubmitting] = useState(false);
-  const [contactError, setContactError] = useState<string | null>(null);
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [followedArtists, setFollowedArtists] = useState<string[]>([]);
   const [editingTrack, setEditingTrack] = useState<any | null>(null);
@@ -686,7 +686,7 @@ export default function Component() {
   const [currentSongObj, setCurrentSongObj] = useState<any>(null)
   const [hasJoinedMobile, setHasJoinedMobile] = useState(false)
 
-  // Real-Time Social Reactions
+  // Real-Time Social Reactions & Party Chat
   const sharedChannelRef = useRef<any>(null);
   const [reactions, setReactions] = useState<{id: string, emoji: string, x: number}[]>([]);
 
@@ -703,6 +703,43 @@ export default function Component() {
       sharedChannelRef.current.trigger('client-reaction', { emoji });
     }
   };
+
+  const appendIncomingChatMessage = useCallback((payload: any) => {
+    if (!payload?.text) return;
+    setPartyChatMessages((prev) => [
+      ...prev.slice(-40),
+      {
+        id: payload.id || `peer-${Date.now()}`,
+        sender: 'peer',
+        author: payload.author || 'Guest',
+        text: String(payload.text).slice(0, 500),
+        time: payload.time || new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+      },
+    ]);
+  }, []);
+
+  const handleSendPartyChat = useCallback((text: string) => {
+    const trimmed = text.trim();
+    if (!trimmed) return;
+    const nowLabel = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    const author = user?.displayName || user?.email?.split('@')[0] || (isHost ? 'Host' : 'Listener');
+    const msg: ChatMessageItem = {
+      id: `chat-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      sender: 'user',
+      author,
+      text: trimmed,
+      time: nowLabel,
+    };
+    setPartyChatMessages((prev) => [...prev.slice(-40), msg]);
+    if (sharedChannelRef.current) {
+      sharedChannelRef.current.trigger('client-chat', {
+        id: msg.id,
+        author,
+        text: trimmed,
+        time: nowLabel,
+      });
+    }
+  }, [user?.displayName, user?.email, isHost]);
 
   useEffect(() => {
     if (typeof window !== 'undefined') {
@@ -837,6 +874,9 @@ export default function Component() {
     channel.bind('client-reaction', (data: any) => {
       addReaction(data.emoji);
     });
+    channel.bind('client-chat', (data: any) => {
+      appendIncomingChatMessage(data);
+    });
     channel.bind('party-ended', () => {
       toast.info('Host ended this Party Sync room.');
       leaveOrEndParty(false);
@@ -956,6 +996,9 @@ export default function Component() {
 
     channel.bind('client-reaction', (data: any) => {
       addReaction(data.emoji);
+    });
+    channel.bind('client-chat', (data: any) => {
+      appendIncomingChatMessage(data);
     });
 
     const broadcast = async () => {
@@ -2374,14 +2417,22 @@ export default function Component() {
       onClick: () => selectCategory("romantic"),
     },
     {
-      label: "Contact",
-      active: isContactModalOpen,
+      label: "Feedback",
+      active: isContactModalOpen && contactModalTab === 'feedback',
       onClick: () => {
-        setContactSubmitted(false);
+        setContactModalTab('feedback');
         setIsContactModalOpen(true);
       },
     },
-  ], [activeTab, activeCategory, isPartyModalOpen, partyId, isContactModalOpen, selectCategory]);
+    {
+      label: "Support & Chat",
+      active: isContactModalOpen && contactModalTab !== 'feedback',
+      onClick: () => {
+        setContactModalTab('support');
+        setIsContactModalOpen(true);
+      },
+    },
+  ], [activeTab, activeCategory, isPartyModalOpen, partyId, isContactModalOpen, contactModalTab, selectCategory]);
 
   const mainNavTabs = useMemo(() => [
     { id: 'home', label: 'Home', icon: <Home className="w-4 h-4 sm:w-5 sm:h-5" /> },
@@ -5525,75 +5576,118 @@ export default function Component() {
 
               {partyId ? (
                 <div className="space-y-4">
-                  <div className="p-4 rounded-2xl bg-white/[0.06] border border-white/10 space-y-2">
-                    <div className="flex items-center justify-between text-xs text-white/60">
-                      <span>Status</span>
-                      <span className="text-emerald-400 font-semibold">{isHost ? 'Hosting Live' : 'Joined Party'}</span>
-                    </div>
-                    <div className="text-xs font-mono text-white/80 truncate">Room: {partyId}</div>
-                  </div>
-
-                  {!isHost && !hasJoinedMobile && (
-                    <button
-                      type="button"
-                      onClick={() => setHasJoinedMobile(true)}
-                      className="w-full py-3 rounded-full bg-gradient-to-r from-red-600 to-rose-500 text-white font-semibold text-sm shadow-lg"
-                    >
-                      Enable Live Audio Sync
-                    </button>
-                  )}
-
-                  {!isHost && (
-                    <div className="space-y-1.5">
-                      <div className="flex justify-between text-xs text-white/60">
-                        <span>Sync Offset Calibration</span>
-                        <span>{syncOffset >= 0 ? `+${syncOffset.toFixed(2)}s` : `${syncOffset.toFixed(2)}s`}</span>
-                      </div>
-                      <input
-                        type="range"
-                        min="-1"
-                        max="1"
-                        step="0.05"
-                        value={syncOffset}
-                        onChange={(e) => setSyncOffset(parseFloat(e.target.value))}
-                        className="w-full accent-red-500"
-                      />
-                    </div>
-                  )}
-
-                  <div>
-                    <p className="text-xs text-white/60 mb-2">Send Live Reaction</p>
-                    <div className="flex gap-2 justify-between">
-                      {['🔥', '❤️', '🎉', '⚡', '🎧'].map((emoji) => (
+                  <div className="flex items-center justify-between gap-2 p-1 rounded-full bg-black/40 border border-white/10">
+                    {[
+                      { id: 'controls' as const, label: 'Sync Controls' },
+                      { id: 'chat' as const, label: `Room Chat (${partyChatMessages.length})` },
+                    ].map((t) => {
+                      const active = partyModalTab === t.id;
+                      return (
                         <button
-                          key={emoji}
+                          key={t.id}
                           type="button"
-                          onClick={() => handleSendReaction(emoji)}
-                          className="flex-1 py-2.5 rounded-xl bg-white/[0.07] hover:bg-white/[0.15] border border-white/10 text-xl transition-transform active:scale-90"
+                          onClick={() => setPartyModalTab(t.id)}
+                          className={`relative flex-1 py-1.5 rounded-full text-xs font-bold transition-colors cursor-pointer ${
+                            active ? 'text-white' : 'text-white/55 hover:text-white'
+                          }`}
                         >
-                          {emoji}
+                          {active && (
+                            <motion.span
+                              layoutId="party-modal-tab"
+                              transition={{ type: 'spring', stiffness: 360, damping: 28 }}
+                              className="absolute inset-0 rounded-full bg-gradient-to-r from-red-600 to-rose-500"
+                            />
+                          )}
+                          <span className="relative z-10">{t.label}</span>
                         </button>
-                      ))}
-                    </div>
+                      );
+                    })}
                   </div>
 
-                  <div className="flex gap-2.5">
-                    <button
-                      type="button"
-                      onClick={() => startParty()}
-                      className="flex-1 py-3 rounded-full bg-white/10 hover:bg-white/20 border border-white/15 text-white font-semibold text-sm flex items-center justify-center gap-2 transition-colors"
-                    >
-                      <Share2 className="w-4 h-4" />
-                      Copy Invite
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => leaveOrEndParty(true)}
-                      className="px-4 py-3 rounded-full bg-red-600/20 hover:bg-red-600/35 border border-red-500/35 text-rose-200 font-semibold text-sm transition-colors"
-                    >
-                      {isHost ? 'End Party' : 'Leave'}
-                    </button>
-                  </div>
+                  {partyModalTab === 'chat' ? (
+                    <LiveChatPanel
+                      mode="party"
+                      user={user}
+                      partyMessages={partyChatMessages}
+                      onSendPartyMessage={handleSendPartyChat}
+                    />
+                  ) : (
+                    <>
+                      <div className="p-4 rounded-2xl bg-white/[0.06] border border-white/10 space-y-2">
+                        <div className="flex items-center justify-between text-xs text-white/60">
+                          <span>Status</span>
+                          <span className="text-emerald-400 font-semibold">{isHost ? 'Hosting Live' : 'Joined Party'}</span>
+                        </div>
+                        <div className="text-xs font-mono text-white/80 truncate">Room: {partyId}</div>
+                      </div>
+
+                      {!isHost && !hasJoinedMobile && (
+                        <button
+                          type="button"
+                          onClick={() => setHasJoinedMobile(true)}
+                          className="w-full py-3 rounded-full bg-gradient-to-r from-red-600 to-rose-500 text-white font-semibold text-sm shadow-lg"
+                        >
+                          Enable Live Audio Sync
+                        </button>
+                      )}
+
+                      {!isHost && (
+                        <div className="space-y-1.5">
+                          <div className="flex justify-between text-xs text-white/60">
+                            <span>Sync Offset Calibration</span>
+                            <span>{syncOffset >= 0 ? `+${syncOffset.toFixed(2)}s` : `${syncOffset.toFixed(2)}s`}</span>
+                          </div>
+                          <input
+                            type="range"
+                            min="-1"
+                            max="1"
+                            step="0.05"
+                            value={syncOffset}
+                            onChange={(e) => setSyncOffset(parseFloat(e.target.value))}
+                            className="w-full accent-red-500"
+                          />
+                        </div>
+                      )}
+
+                      <div>
+                        <p className="text-xs text-white/60 mb-2">Send Live Reaction</p>
+                        <div className="flex gap-2 justify-between">
+                          {['🔥', '❤️', '🎉', '⚡', '🎧'].map((emoji) => (
+                            <button
+                              key={emoji}
+                              type="button"
+                              onClick={() => handleSendReaction(emoji)}
+                              className="flex-1 py-2.5 rounded-xl bg-white/[0.07] hover:bg-white/[0.15] border border-white/10 text-xl transition-transform active:scale-90"
+                            >
+                              {emoji}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+
+                      <div className="flex gap-2.5">
+                        <button
+                          type="button"
+                          onClick={() => startParty()}
+                          className="flex-1 py-3 rounded-full bg-white/10 hover:bg-white/20 border border-white/15 text-white font-semibold text-sm flex items-center justify-center gap-2 transition-colors"
+                        >
+                          <Share2 className="w-4 h-4" />
+                          Copy Invite
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setPartyChatMessages([]);
+                            setPartyModalTab('controls');
+                            leaveOrEndParty(true);
+                          }}
+                          className="px-4 py-3 rounded-full bg-red-600/20 hover:bg-red-600/35 border border-red-500/35 text-rose-200 font-semibold text-sm transition-colors"
+                        >
+                          {isHost ? 'End Party' : 'Leave'}
+                        </button>
+                      </div>
+                    </>
+                  )}
                 </div>
               ) : (
                 <div className="space-y-4">
@@ -5778,7 +5872,7 @@ export default function Component() {
         )}
       </AnimatePresence>
 
-      {/* Contact Modal */}
+      {/* Feedback6, Support5 & Chat6 Engagement Hub Modal */}
       <AnimatePresence>
         {isContactModalOpen && (
           <div
@@ -5786,124 +5880,33 @@ export default function Component() {
             onClick={() => setIsContactModalOpen(false)}
           >
             <motion.div
-              initial={{ opacity: 0, scale: 0.92, y: 12 }}
+              initial={{ opacity: 0, scale: 0.92, y: 14 }}
               animate={{ opacity: 1, scale: 1, y: 0 }}
-              exit={{ opacity: 0, scale: 0.92, y: 12 }}
+              exit={{ opacity: 0, scale: 0.92, y: 14 }}
+              transition={{ type: 'spring', stiffness: 320, damping: 28 }}
               onClick={(e) => e.stopPropagation()}
-              className="w-full max-w-md rounded-3xl bg-[#1a0207]/95 backdrop-blur-2xl border border-white/15 p-6 shadow-[0_20px_60px_rgba(0,0,0,0.6)] text-white space-y-5"
+              className="w-full max-w-2xl max-h-[88vh] overflow-y-auto hide-scrollbar rounded-3xl bg-[#1a0207]/95 backdrop-blur-2xl border border-white/15 p-5 sm:p-6 shadow-[0_24px_70px_rgba(0,0,0,0.68)] text-white space-y-4"
             >
               <div className="flex items-center justify-between">
-                <div className="flex items-center gap-3">
-                  <div className="w-10 h-10 rounded-full bg-red-600/20 border border-red-500/30 flex items-center justify-center text-red-400">
-                    <Mail className="w-5 h-5" />
-                  </div>
-                  <div>
-                    <h3 className="text-lg font-bold">Contact RhythmX</h3>
-                    <p className="text-xs text-white/60">Questions, feedback, or song requests</p>
-                  </div>
+                <div>
+                  <h3 className="text-lg font-bold text-white">RhythmX Studio Hub</h3>
+                  <p className="text-xs text-white/60">Support tickets, listener feedback &amp; live studio chat</p>
                 </div>
                 <button
                   type="button"
                   onClick={() => setIsContactModalOpen(false)}
+                  aria-label="Close Support and Feedback modal"
                   className="p-2 rounded-full bg-white/5 hover:bg-white/15 text-white/70 hover:text-white transition-colors"
                 >
                   <X className="w-4 h-4" />
                 </button>
               </div>
 
-              <div className="grid grid-cols-2 gap-2.5 text-xs">
-                <a
-                  href="mailto:basudevmuna111@gmail.com"
-                  className="p-3 rounded-2xl bg-white/[0.05] hover:bg-white/[0.1] border border-white/10 transition-colors"
-                >
-                  <span className="block text-white/40 mb-0.5">Email</span>
-                  <span className="font-semibold text-white truncate block">basudevmuna111@gmail.com</span>
-                </a>
-                <a
-                  href="https://github.com/CodeWithBasu/RhythmX"
-                  target="_blank"
-                  rel="noreferrer"
-                  className="p-3 rounded-2xl bg-white/[0.05] hover:bg-white/[0.1] border border-white/10 transition-colors"
-                >
-                  <span className="block text-white/40 mb-0.5">GitHub</span>
-                  <span className="font-semibold text-white truncate block">CodeWithBasu/RhythmX</span>
-                </a>
-              </div>
-
-              {contactSubmitted ? (
-                <div className="p-6 rounded-2xl bg-emerald-500/10 border border-emerald-500/25 text-center space-y-2">
-                  <Check className="w-8 h-8 text-emerald-400 mx-auto" />
-                  <p className="font-semibold text-sm text-white">Thanks for reaching out!</p>
-                  <p className="text-xs text-white/60">Your message has been saved and our team will review it soon.</p>
-                </div>
-              ) : (
-                <form
-                  onSubmit={async (e) => {
-                    e.preventDefault();
-                    setContactError(null);
-                    setContactSubmitting(true);
-                    try {
-                      const res = await fetch(`${API_BASE}/api/contact`, {
-                        method: 'POST',
-                        headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify(contactForm),
-                      });
-                      const data = await res.json().catch(() => ({}));
-                      if (!res.ok) {
-                        throw new Error(data.error || 'Failed to send message.');
-                      }
-                      setContactSubmitted(true);
-                      setContactForm({ name: "", email: "", message: "" });
-                      toast.success("Message sent! Thanks for reaching out.");
-                    } catch (err: any) {
-                      const msg = err?.message || "Failed to send message.";
-                      setContactError(msg);
-                      toast.error(msg);
-                    } finally {
-                      setContactSubmitting(false);
-                    }
-                  }}
-                  className="space-y-3"
-                >
-                  {contactError && (
-                    <p className="text-xs text-red-300 bg-red-500/15 border border-red-500/30 rounded-xl px-3 py-2">
-                      {contactError}
-                    </p>
-                  )}
-                  <input
-                    type="text"
-                    required
-                    placeholder="Your Name"
-                    value={contactForm.name}
-                    onChange={(e) => setContactForm((p) => ({ ...p, name: e.target.value }))}
-                    className="w-full bg-white/[0.06] border border-white/15 rounded-xl px-4 py-2.5 text-sm text-white placeholder-white/40 focus:outline-none focus:border-red-500/60"
-                  />
-                  <input
-                    type="email"
-                    required
-                    placeholder="Your Email"
-                    value={contactForm.email}
-                    onChange={(e) => setContactForm((p) => ({ ...p, email: e.target.value }))}
-                    className="w-full bg-white/[0.06] border border-white/15 rounded-xl px-4 py-2.5 text-sm text-white placeholder-white/40 focus:outline-none focus:border-red-500/60"
-                  />
-                  <textarea
-                    required
-                    rows={3}
-                    placeholder="Your message..."
-                    value={contactForm.message}
-                    onChange={(e) => setContactForm((p) => ({ ...p, message: e.target.value }))}
-                    className="w-full bg-white/[0.06] border border-white/15 rounded-xl px-4 py-2.5 text-sm text-white placeholder-white/40 focus:outline-none focus:border-red-500/60 resize-none"
-                  />
-                  <button
-                    type="submit"
-                    disabled={contactSubmitting}
-                    className="w-full py-3 rounded-full bg-gradient-to-r from-red-600 to-rose-500 hover:brightness-110 text-white font-bold text-sm flex items-center justify-center gap-2 shadow-[0_8px_24px_rgba(220,38,38,0.35)] transition-all disabled:opacity-50"
-                  >
-                    <Send className="w-4 h-4" />
-                    {contactSubmitting ? 'Sending...' : 'Send Message'}
-                  </button>
-                </form>
-              )}
+              <EngagementSuiteHub
+                key={contactModalTab}
+                user={user}
+                initialTab={contactModalTab}
+              />
             </motion.div>
           </div>
         )}
