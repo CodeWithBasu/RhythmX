@@ -11,24 +11,24 @@ const SLIDE_DURATION_MS = 5200;
 
 const ONBOARDING_SLIDES = [
   {
-    id: 'visualizer',
-    badge: 'Live Audio Engine',
+    id: 'activity',
+    badge: 'Live 3D Activity Deck',
     headline: (
       <>
-        Listen in pure{' '}
+        Start your{' '}
         <span className="text-transparent bg-clip-text bg-gradient-to-r from-rose-400 via-red-400 to-amber-300">
-          harmony
+          sonic journey
         </span>
       </>
     ),
     description:
-      'Zero-latency playback, 4096-FFT real-time spectrum bars, and a matte frosted glass stage built for every beat.',
-    highlights: ['60–120fps Canvas Equalizer', '4 Custom Color Themes', 'Matte Glass Player'],
+      'Tap floating 3D track cards for instant live audio previews, zero-latency streams, and frosted glass studio playback.',
+    highlights: ['Tap-to-Preview Tracks', '3D Tilted Depth Layers', 'Curved Matte Stage'],
     aura: 'from-rose-600/25 via-red-700/15 to-violet-700/15',
   },
   {
     id: 'moods',
-    badge: 'Curated Moods',
+    badge: '3D Curated Mixes',
     headline: (
       <>
         A soundtrack for{' '}
@@ -38,13 +38,13 @@ const ONBOARDING_SLIDES = [
       </>
     ),
     description:
-      'Switch effortlessly between Party, Flight, Sad, and Romantic mixes without missing a single beat.',
-    highlights: ['Instant Mood Switching', 'Smart Search Suggestions', 'Up Next Queue'],
+      'Explore fanned 3D mood cards with live room listener counts across Party, Flight, Sad, and Romantic playlists.',
+    highlights: ['Fanned 3D Cover Deck', 'Live Room Listeners', 'Instant Mix Switching'],
     aura: 'from-amber-500/20 via-rose-600/20 to-red-800/15',
   },
   {
     id: 'spatial',
-    badge: 'Spatial 8D & Lyrics',
+    badge: '3D Spatial Studio',
     headline: (
       <>
         Feel the beat{' '}
@@ -54,24 +54,24 @@ const ONBOARDING_SLIDES = [
       </>
     ),
     description:
-      'Immersive orbital stereo movement, live clickable lyrics, and responsive touch gestures right at your fingertips.',
-    highlights: ['Orbital Stereo Panning', 'Clickable Live Lyrics', 'Quick Volume & Crossfade'],
+      'Immersive 3D spatial headphones soundstage with real-time L/R stereo panning, clickable lyrics, and crisp studio clarity.',
+    highlights: ['Interactive 3D Listener', '8D Orbital Panning', 'Live Synced Lyrics'],
     aura: 'from-fuchsia-600/20 via-rose-600/15 to-indigo-700/20',
   },
   {
-    id: 'cloud',
-    badge: 'Cloud Studio & Sync',
+    id: 'visualizer',
+    badge: 'Live Neon & Party Sync',
     headline: (
       <>
-        Sync &amp; build{' '}
+        Sync &amp; pulse{' '}
         <span className="text-transparent bg-clip-text bg-gradient-to-r from-emerald-300 via-cyan-300 to-rose-400">
-          together
+          together live
         </span>
       </>
     ),
     description:
-      'Upload offline MP3 tracks with ID3 covers, react live with friends in Party Sync, and access your library anywhere.',
-    highlights: ['Pusher Party Rooms', 'Offline ID3 Audio Studio', 'Cloud Likes & Playlists'],
+      'High-speed 4096-FFT neon spectrum visualizer paired with real-time room activity feeds and live floating reactions.',
+    highlights: ['4096-FFT Neon Bars', 'Live Party Reactions', '<12ms Multi-Device Sync'],
     aura: 'from-emerald-500/20 via-red-600/15 to-cyan-600/15',
   },
 ];

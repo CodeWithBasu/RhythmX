@@ -1,24 +1,93 @@
 'use client';
 
-import React, { useEffect, useRef, useState } from 'react';
-import { motion, AnimatePresence } from 'framer-motion';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  AnimatePresence,
+  motion,
+  useMotionValue,
+  useSpring,
+  useTransform,
+} from 'framer-motion';
 import {
   AudioLines,
   Disc3,
   Flame,
   Headphones,
   Heart,
+  Pause,
   Play,
   Radio,
   Sparkles,
-  Upload,
   Users,
-  Volume2,
   Waves,
   Zap,
 } from 'lucide-react';
+import ListenerShowcase3D from '@/components/ui/listener-showcase-3d';
 
 type VisualizerThemeKey = 'neon' | 'synthwave' | 'matrix' | 'ocean';
+
+export interface LivePreviewTrack {
+  id: string;
+  title: string;
+  artist: string;
+  meta: string;
+  actionLabel: string;
+  url: string;
+  avatarText: string;
+  mood: string;
+  cardClass: string;
+  badgeClass: string;
+  tilt: number;
+  zDepth: number;
+}
+
+const PREVIEW_TRACKS: LivePreviewTrack[] = [
+  {
+    id: 'aankh-marey',
+    title: '~/ Aankh Marey',
+    artist: 'Neha Kakkar • Party EQ',
+    meta: '132 BPM',
+    actionLabel: 'Preview',
+    url: '/songs/Aankh Marey Simmba.mp3',
+    avatarText: 'NK',
+    mood: 'Party',
+    cardClass:
+      'bg-gradient-to-r from-[#ff7a45] via-[#fb4d6d] to-[#e11d48] text-white border-white/30 shadow-[0_18px_40px_rgba(225,29,72,0.42)]',
+    badgeClass: 'bg-black/30 text-white border-white/25',
+    tilt: -5.5,
+    zDepth: 34,
+  },
+  {
+    id: 'blinding-lights',
+    title: '~/ Blinding Lights',
+    artist: 'The Weeknd • 8D Spatial',
+    meta: '171 BPM',
+    actionLabel: 'Listen 8D',
+    url: '/songs/The Weeknd - Blinding Lights (Official Audio).mp3',
+    avatarText: 'TW',
+    mood: 'Flight',
+    cardClass:
+      'bg-gradient-to-r from-[#fff5f7] via-[#ffe4e9] to-[#ffd0da] text-[#1a0309] border-white shadow-[0_22px_50px_rgba(0,0,0,0.55)]',
+    badgeClass: 'bg-[#e11d48] text-white border-[#ff4d6d]',
+    tilt: 3.5,
+    zDepth: 62,
+  },
+  {
+    id: 'saiyaara',
+    title: '~/ Saiyaara',
+    artist: 'Mohit Chauhan • Sync Room',
+    meta: '<12ms sync',
+    actionLabel: 'Join Live',
+    url: '/songs/saiyaara.mp3',
+    avatarText: 'MC',
+    mood: 'Romantic',
+    cardClass:
+      'bg-gradient-to-r from-[#380b2a] via-[#270618] to-[#140209] text-white border-rose-400/35 shadow-[0_18px_44px_rgba(0,0,0,0.65)]',
+    badgeClass: 'bg-rose-500/25 text-rose-100 border-rose-400/40',
+    tilt: -2.5,
+    zDepth: 46,
+  },
+];
 
 const THEME_PALETTES: Record<
   VisualizerThemeKey,
@@ -63,53 +132,44 @@ const THEME_PALETTES: Record<
   },
 };
 
-const MOOD_DECKS = [
+const FANNED_ART_CARDS = [
   {
-    id: 'party',
-    name: 'Party',
-    track: '~/ Aankh Marey (Simmba)',
-    artist: 'Neha Kakkar • 132 BPM',
-    accent: 'from-rose-500 via-red-500 to-amber-400',
-    ring: 'border-rose-400/40 shadow-[0_0_45px_rgba(244,63,94,0.38)]',
-    badge: 'bg-rose-500/20 text-rose-200 border-rose-400/30',
-    bars: [0.68, 0.94, 0.82, 0.98, 0.74, 0.88, 0.62, 0.79],
+    id: 'aankh-marey',
+    tag: 'PARTY ROOM',
+    title: '~/ Aankh Marey',
+    subtitle: 'Simmba • 132 BPM',
+    listeners: '18 syncing',
+    gradient: 'from-rose-600 via-red-600 to-amber-500',
+    handle: '@basu',
+    initials: 'BA',
   },
   {
-    id: 'flight',
-    name: 'Flight',
-    track: '~/ Blinding Lights',
-    artist: 'The Weeknd • 171 BPM',
-    accent: 'from-indigo-500 via-sky-400 to-cyan-300',
-    ring: 'border-sky-400/40 shadow-[0_0_45px_rgba(56,189,248,0.34)]',
-    badge: 'bg-sky-500/20 text-sky-200 border-sky-400/30',
-    bars: [0.54, 0.76, 0.92, 0.68, 0.85, 0.94, 0.71, 0.6],
+    id: 'blinding-lights',
+    tag: '8D FLIGHT',
+    title: '~/ Blinding Lights',
+    subtitle: 'The Weeknd • Stereo',
+    listeners: '24 syncing',
+    gradient: 'from-indigo-600 via-rose-500 to-pink-500',
+    handle: '@ariya',
+    initials: 'AR',
   },
   {
-    id: 'sad',
-    name: 'Sad',
-    track: '~/ Saiyaara',
-    artist: 'Mohit Chauhan • 88 BPM',
-    accent: 'from-violet-500 via-purple-400 to-indigo-400',
-    ring: 'border-violet-400/40 shadow-[0_0_45px_rgba(167,139,250,0.34)]',
-    badge: 'bg-violet-500/20 text-violet-200 border-violet-400/30',
-    bars: [0.42, 0.6, 0.52, 0.72, 0.48, 0.63, 0.39, 0.45],
-  },
-  {
-    id: 'romantic',
-    name: 'Romantic',
-    track: '~/ Pal Pal Dil Ke Paas',
-    artist: 'Arijit Singh • 96 BPM',
-    accent: 'from-pink-500 via-rose-400 to-red-400',
-    ring: 'border-pink-400/40 shadow-[0_0_45px_rgba(244,114,182,0.35)]',
-    badge: 'bg-pink-500/20 text-pink-200 border-pink-400/30',
-    bars: [0.48, 0.68, 0.84, 0.76, 0.64, 0.78, 0.56, 0.52],
+    id: 'saiyaara',
+    tag: 'ROMANTIC MIX',
+    title: '~/ Saiyaara',
+    subtitle: 'Mohit Chauhan • Lossless',
+    listeners: '14 syncing',
+    gradient: 'from-fuchsia-700 via-rose-600 to-orange-500',
+    handle: '@kabir',
+    initials: 'KB',
   },
 ];
 
-const LYRICS_PREVIEW = [
-  'Feel the sub-bass drop in 4096-FFT clarity',
-  'Spatial 8D stereo sweeping seamlessly left to right',
-  'Zero-latency cloud sync locked to every single beat',
+const ACTIVITY_EVENTS = [
+  'Live • Party Room #RX-09 synced <11ms',
+  'Aarav dropped a beat on ~/ Aankh Marey',
+  'Riya toggled 8D Orbit on ~/ Blinding Lights',
+  '4096-FFT Visualizer running at 120fps',
 ];
 
 interface FloatingReaction {
@@ -119,22 +179,317 @@ interface FloatingReaction {
 }
 
 /**
- * Interactive Slide 0: Live animated medium-bar spectrum canvas that responds
- * to pointer frequency sweep, beat-drop clicks, and color theme toggles.
+ * Shared 3D perspective wrapper matching RhythmX dark crimson obsidian card framing
+ * with curved top glow arch and mouse-tracked tilt.
  */
-function VisualizerShowcase() {
+function Stage3DFrame({
+  children,
+  badgeText,
+  medallionLabel,
+  disableTilt = false,
+}: {
+  children: React.ReactNode;
+  badgeText: string;
+  medallionLabel: string;
+  disableTilt?: boolean;
+}) {
+  const frameRef = useRef<HTMLDivElement | null>(null);
+  const mouseX = useMotionValue(0);
+  const mouseY = useMotionValue(0);
+
+  const smoothX = useSpring(mouseX, { stiffness: 190, damping: 24, mass: 0.65 });
+  const smoothY = useSpring(mouseY, { stiffness: 190, damping: 24, mass: 0.65 });
+
+  const rotateX = useTransform(smoothY, [-0.5, 0.5], disableTilt ? [0, 0] : [9, -9]);
+  const rotateY = useTransform(smoothX, [-0.5, 0.5], disableTilt ? [0, 0] : [-9, 9]);
+
+  return (
+    <div
+      ref={frameRef}
+      style={{ perspective: '1200px' }}
+      onMouseMove={(e) => {
+        if (disableTilt) return;
+        const rect = frameRef.current?.getBoundingClientRect();
+        if (!rect) return;
+        mouseX.set(Math.max(-0.5, Math.min(0.5, (e.clientX - rect.left) / rect.width - 0.5)));
+        mouseY.set(Math.max(-0.5, Math.min(0.5, (e.clientY - rect.top) / rect.height - 0.5)));
+      }}
+      onMouseLeave={() => {
+        mouseX.set(0);
+        mouseY.set(0);
+      }}
+      className="relative w-full select-none"
+    >
+      <motion.div
+        style={{ rotateX, rotateY, transformStyle: 'preserve-3d' }}
+        className="relative w-full rounded-[34px] bg-[#0b0003]/90 backdrop-blur-2xl border border-white/15 shadow-[0_36px_100px_rgba(0,0,0,0.8),inset_0_1px_1px_rgba(255,255,255,0.16)] overflow-hidden"
+      >
+        {/* Top Glowing Status Strip */}
+        <div className="px-5 sm:px-6 pt-4 pb-2 flex items-center justify-between text-[11px] font-semibold text-white/70">
+          <div className="flex items-center gap-2">
+            <span className="w-2 h-2 rounded-full bg-[#ff4d6d] shadow-[0_0_10px_#ff4d6d] animate-pulse" />
+            <span>{badgeText}</span>
+          </div>
+          <span className="text-[10px] tracking-widest uppercase text-rose-300/75 font-bold">
+            {medallionLabel}
+          </span>
+        </div>
+
+        {/* Sculpted Content Stage */}
+        <div className="relative px-4 sm:px-6 pb-5 pt-2">{children}</div>
+      </motion.div>
+    </div>
+  );
+}
+
+/**
+ * Slide 0: Stacked 3D Floating Track Pills (Dribbble-style tilted Z-depth deck with live audio preview)
+ */
+function FloatingActivityPillsSlide({
+  playingId,
+  onToggleTrack,
+}: {
+  playingId: string | null;
+  onToggleTrack: (track: LivePreviewTrack) => void;
+}) {
+  return (
+    <Stage3DFrame badgeText="Live Listening Activity" medallionLabel="3D Interactive">
+      <div className="relative flex flex-col gap-3 py-2" style={{ transformStyle: 'preserve-3d' }}>
+        {PREVIEW_TRACKS.map((track) => {
+          const isPlaying = playingId === track.id;
+          return (
+            <motion.button
+              key={track.id}
+              type="button"
+              onClick={() => onToggleTrack(track)}
+              whileHover={{ scale: 1.03, rotate: track.tilt * 0.45 }}
+              whileTap={{ scale: 0.98 }}
+              style={{
+                rotate: track.tilt,
+                transform: `translateZ(${track.zDepth}px)`,
+              }}
+              className={`w-full rounded-2xl border px-3.5 py-3 flex items-center justify-between gap-3 text-left transition-shadow cursor-pointer ${track.cardClass}`}
+            >
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="w-10 h-10 rounded-full bg-black/25 border border-white/25 flex items-center justify-center font-black text-xs shrink-0 relative">
+                  {isPlaying ? (
+                    <span className="flex items-end gap-[2px] h-3.5">
+                      {[0.55, 1, 0.7].map((h, idx) => (
+                        <motion.span
+                          key={idx}
+                          animate={{ scaleY: [0.35, h, 0.45] }}
+                          transition={{ duration: 0.45 + idx * 0.12, repeat: Infinity }}
+                          style={{ originY: 1 }}
+                          className="w-[3px] h-full rounded-full bg-current"
+                        />
+                      ))}
+                    </span>
+                  ) : (
+                    track.avatarText
+                  )}
+                </div>
+                <div className="min-w-0">
+                  <p className="text-sm font-black truncate">{track.title}</p>
+                  <p className="text-[11px] opacity-80 truncate">
+                    {track.artist} • {track.meta}
+                  </p>
+                </div>
+              </div>
+
+              <span
+                className={`px-3 py-1.5 rounded-full text-[11px] font-bold border flex items-center gap-1.5 shrink-0 ${track.badgeClass}`}
+              >
+                {isPlaying ? <Pause className="w-3 h-3" /> : <Play className="w-3 h-3 ml-0.5" />}
+                <span>{isPlaying ? 'Playing' : track.actionLabel}</span>
+              </span>
+            </motion.button>
+          );
+        })}
+      </div>
+
+      {/* Curved Luminous Stage Arch & Centered Medallion */}
+      <div className="relative mt-4 pt-6 border-t border-rose-400/35 rounded-t-[36px] bg-gradient-to-b from-rose-950/45 to-black/60 -mx-4 sm:-mx-6 px-5 pb-1">
+        <div className="absolute -top-5 left-1/2 -translate-x-1/2 w-10 h-10 rounded-2xl bg-[#0e0004] border border-rose-300/40 shadow-[0_8px_24px_rgba(244,63,94,0.45)] flex items-center justify-center">
+          <Sparkles className="w-4 h-4 text-[#ff4d6d]" />
+        </div>
+        <div className="flex items-center justify-between text-[11px] text-white/65">
+          <span>Tap any tilted card to preview real audio</span>
+          <span className="font-bold text-rose-300">{playingId ? 'Audio Active' : 'Interactive Deck'}</span>
+        </div>
+      </div>
+    </Stage3DFrame>
+  );
+}
+
+/**
+ * Slide 1: Fanned 3D Sculpted Art Cards with Live Listener Badges
+ */
+function Fanned3DShowcaseSlide({
+  playingId,
+  onToggleTrack,
+}: {
+  playingId: string | null;
+  onToggleTrack: (track: LivePreviewTrack) => void;
+}) {
+  const [frontIndex, setFrontIndex] = useState(1);
+
+  return (
+    <Stage3DFrame badgeText="Curated Mood Drops" medallionLabel="3D Cover Stack">
+      <div className="flex items-center justify-center gap-1.5 py-2">
+        {FANNED_ART_CARDS.map((card, idx) => {
+          const isFront = idx === frontIndex;
+          const offset = idx - frontIndex;
+          const previewTrack = PREVIEW_TRACKS[idx] || PREVIEW_TRACKS[0];
+          const isPlaying = playingId === previewTrack.id;
+
+          return (
+            <motion.button
+              key={card.id}
+              type="button"
+              onClick={() => {
+                if (isFront) {
+                  onToggleTrack(previewTrack);
+                } else {
+                  setFrontIndex(idx);
+                }
+              }}
+              animate={{
+                rotate: offset * 10,
+                scale: isFront ? 1.05 : 0.88,
+                y: isFront ? -4 : 10,
+                opacity: isFront ? 1 : 0.72,
+              }}
+              transition={{ type: 'spring', stiffness: 250, damping: 22 }}
+              style={{ zIndex: isFront ? 20 : 10 }}
+              className={`relative flex-1 min-w-0 h-48 sm:h-52 rounded-[24px] p-3.5 text-left flex flex-col justify-between bg-gradient-to-br ${card.gradient} border border-white/25 shadow-[0_22px_50px_rgba(0,0,0,0.65)] cursor-pointer overflow-hidden`}
+            >
+              <div className="flex items-center justify-between gap-1">
+                <span className="px-2 py-0.5 rounded-full bg-black/30 text-[9px] font-bold tracking-wider uppercase text-white/95 truncate">
+                  {card.tag}
+                </span>
+                <span className="w-7 h-7 rounded-full bg-black/30 border border-white/25 text-[10px] font-black flex items-center justify-center text-white shrink-0">
+                  {card.initials}
+                </span>
+              </div>
+
+              <div className="my-auto flex items-center justify-center">
+                <motion.div
+                  animate={{ rotate: isFront ? 360 : 0 }}
+                  transition={{ duration: 8, repeat: Infinity, ease: 'linear' }}
+                  className="w-14 h-14 rounded-full bg-black/35 border border-white/25 flex items-center justify-center shadow-inner"
+                >
+                  <Disc3 className="w-8 h-8 text-white/85" />
+                </motion.div>
+              </div>
+
+              <div>
+                <p className="text-xs sm:text-sm font-black text-white truncate">{card.title}</p>
+                <div className="flex items-center justify-between gap-1 mt-1">
+                  <span className="text-[10px] text-white/85 truncate">{card.handle}</span>
+                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-white text-black shrink-0">
+                    {isPlaying ? 'Playing' : isFront ? 'Tap Play' : 'Focus'}
+                  </span>
+                </div>
+              </div>
+            </motion.button>
+          );
+        })}
+      </div>
+
+      {/* Curved Arch + Listener Avatar Cluster */}
+      <div className="relative mt-4 pt-6 border-t border-rose-400/35 rounded-t-[36px] bg-gradient-to-b from-rose-950/45 to-black/60 -mx-4 sm:-mx-6 px-5 pb-1 flex items-center justify-between gap-3">
+        <div className="absolute -top-5 left-1/2 -translate-x-1/2 w-10 h-10 rounded-2xl bg-[#0e0004] border border-rose-300/40 shadow-[0_8px_24px_rgba(244,63,94,0.45)] flex items-center justify-center">
+          <Disc3 className="w-4 h-4 text-[#ff4d6d]" />
+        </div>
+        <div className="flex items-center -space-x-2">
+          {FANNED_ART_CARDS.map((c) => (
+            <span
+              key={c.id}
+              className="w-6 h-6 rounded-full bg-[#24050e] border border-rose-300/40 text-[9px] font-bold flex items-center justify-center text-rose-100"
+            >
+              {c.initials}
+            </span>
+          ))}
+          <span className="pl-3.5 text-[11px] text-white/70 font-medium">
+            {FANNED_ART_CARDS[frontIndex].listeners}
+          </span>
+        </div>
+        <span className="text-[11px] font-bold text-rose-300">Click card to inspect</span>
+      </div>
+    </Stage3DFrame>
+  );
+}
+
+/**
+ * Slide 2: Real 3D Studio Headphone Showcase + 8D Orbital Spatial Telemetry
+ */
+function Spatial3DCharacterSlide() {
+  const [orbitFast, setOrbitFast] = useState(false);
+
+  return (
+    <Stage3DFrame badgeText="8D Immersion Engine" medallionLabel="3D Spatial Rig" disableTilt>
+      <div className="flex flex-col items-center gap-3">
+        <div className="w-[240px] sm:w-[270px] mx-auto">
+          <ListenerShowcase3D />
+        </div>
+
+        <div className="w-full rounded-2xl bg-black/40 border border-white/10 px-4 py-2.5 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2 min-w-0">
+            <Headphones className="w-4 h-4 text-[#ff4d6d] shrink-0" />
+            <div className="flex-1 min-w-[90px] h-1.5 rounded-full bg-white/10 overflow-hidden flex items-center justify-center">
+              <motion.div
+                key={`orbit-${orbitFast}`}
+                animate={{ x: ['-38%', '38%', '-38%'] }}
+                transition={{ duration: orbitFast ? 1.8 : 3.8, repeat: Infinity, ease: 'easeInOut' }}
+                className="w-full flex justify-center"
+              >
+                <span className="w-5 h-1.5 rounded-full bg-gradient-to-r from-rose-400 to-fuchsia-400" />
+              </motion.div>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => setOrbitFast((prev) => !prev)}
+            className="px-3 py-1 rounded-full bg-white/10 hover:bg-rose-500/30 border border-white/15 text-[11px] font-bold text-white cursor-pointer transition-colors shrink-0"
+          >
+            {orbitFast ? 'Orbit 2x' : 'Orbit 1x'}
+          </button>
+        </div>
+      </div>
+    </Stage3DFrame>
+  );
+}
+
+/**
+ * Slide 3: Real-Time Neon Visualizer Canvas + Live Party Activity Feed & Floating Reactions
+ */
+function LiveSpectrumActivitySlide({ isPreviewPlaying }: { isPreviewPlaying: boolean }) {
   const [theme, setTheme] = useState<VisualizerThemeKey>('neon');
-  const [pulseBoost, setPulseBoost] = useState(0);
+  const [reactions, setReactions] = useState<FloatingReaction[]>([]);
+  const [feedIdx, setFeedIdx] = useState(0);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const hoverNormRef = useRef<number | null>(null);
   const pulseRef = useRef(0);
-  const themeRef = useRef<VisualizerThemeKey>(theme);
+  const hoverNormRef = useRef<number | null>(null);
+  const themeRef = useRef(theme);
+  const nextIdRef = useRef(0);
 
   themeRef.current = theme;
 
-  const triggerDrop = () => {
+  useEffect(() => {
+    const timer = setInterval(() => {
+      setFeedIdx((prev) => (prev + 1) % ACTIVITY_EVENTS.length);
+    }, 2400);
+    return () => clearInterval(timer);
+  }, []);
+
+  const triggerReaction = (emoji: string) => {
     pulseRef.current = 1;
-    setPulseBoost((prev) => prev + 1);
+    const id = ++nextIdRef.current;
+    const xOffset = (id % 5) * 16 - 32;
+    setReactions((prev) => [...prev.slice(-7), { id, emoji, xOffset }]);
+    setTimeout(() => {
+      setReactions((prev) => prev.filter((item) => item.id !== id));
+    }, 1050);
   };
 
   useEffect(() => {
@@ -143,14 +498,14 @@ function VisualizerShowcase() {
     const parent = canvas.parentElement;
     if (!parent) return;
 
-    const bars = 40;
+    const bars = 42;
     const heights = new Array<number>(bars).fill(0.32);
     let width = 0;
     let height = 0;
     let gradCache: { theme: VisualizerThemeKey; width: number; grad: CanvasGradient } | null = null;
     let rafId = 0;
 
-    const syncCanvasSize = () => {
+    const syncSize = () => {
       const w = parent.clientWidth;
       const h = parent.clientHeight;
       if (w <= 0 || h <= 0) return;
@@ -164,8 +519,8 @@ function VisualizerShowcase() {
       gradCache = null;
     };
 
-    syncCanvasSize();
-    const observer = new ResizeObserver(syncCanvasSize);
+    syncSize();
+    const observer = new ResizeObserver(syncSize);
     observer.observe(parent);
 
     let last = performance.now();
@@ -184,36 +539,31 @@ function VisualizerShowcase() {
           gradCache = { theme: themeRef.current, width, grad: g };
         }
 
-        const t = now * 0.0032;
+        const t = now * 0.0034;
         const hoverNorm = hoverNormRef.current;
-        const dropWave = pulseRef.current;
+        const boost = pulseRef.current;
 
         for (let i = 0; i < bars; i++) {
           const norm = i / (bars - 1);
-          const bassTilt = norm < 0.35 ? 1.24 - norm * 0.35 : 0.94 + Math.sin(norm * Math.PI) * 0.14;
-          const beat = Math.pow(0.5 + 0.5 * Math.sin(t * 2.1 - norm * 2.4), 1.6);
+          const bassTilt = norm < 0.36 ? 1.24 - norm * 0.34 : 0.96 + Math.sin(norm * Math.PI) * 0.14;
           const wave =
-            0.28 +
-            0.26 * Math.sin(t * 1.45 + i * 0.34) +
-            0.22 * Math.cos(t * 2.35 - i * 0.21) +
-            0.18 * beat;
+            0.3 +
+            0.25 * Math.sin(t * 1.5 + i * 0.34) +
+            0.22 * Math.cos(t * 2.4 - i * 0.22) +
+            0.16 * Math.pow(0.5 + 0.5 * Math.sin(t * 2 - norm * 2.5), 1.6);
 
-          let hoverInfluence = 0;
-          if (hoverNorm !== null) {
-            const dist = Math.abs(norm - hoverNorm);
-            hoverInfluence = Math.max(0, 1 - dist * 4.5) * 0.42;
-          }
-
-          const dropImpact = dropWave * Math.max(0.18, 1 - norm * 0.55) * 0.45;
-          const target = Math.max(0.1, Math.min(0.95, wave * bassTilt * 0.74 + hoverInfluence + dropImpact));
+          const hoverBoost =
+            hoverNorm !== null ? Math.max(0, 1 - Math.abs(norm - hoverNorm) * 4.5) * 0.42 : 0;
+          const hit = boost * Math.max(0.2, 1 - norm * 0.5) * 0.45;
+          const target = Math.max(0.12, Math.min(0.95, wave * bassTilt * 0.72 + hoverBoost + hit));
           heights[i] += (target - heights[i]) * Math.min(1, 0.22 * dt);
         }
 
         ctx.clearRect(0, 0, width, height);
         const slotW = width / bars;
-        const barW = Math.min(6.4, Math.max(3, slotW * 0.52));
+        const barW = Math.min(6, Math.max(3, slotW * 0.52));
         const startX = (slotW - barW) * 0.5;
-        const maxH = Math.max(24, height - 8);
+        const maxH = Math.max(20, height - 6);
         const rad = Math.min(barW * 0.45, 3);
         const canRoundRect = typeof ctx.roundRect === 'function';
 
@@ -223,7 +573,7 @@ function VisualizerShowcase() {
           ctx.globalAlpha = alpha;
           ctx.beginPath();
           for (let i = 0; i < bars; i++) {
-            const barH = Math.max(6, heights[i] * maxH) + padY;
+            const barH = Math.max(5, heights[i] * maxH) + padY;
             const x = startX + i * slotW - padX;
             const y = Math.max(0, height - barH);
             const w = barW + padX * 2;
@@ -249,382 +599,175 @@ function VisualizerShowcase() {
   }, []);
 
   return (
-    <div className="flex flex-col gap-5 h-full justify-between">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-2.5">
-          <span className="w-8 h-8 rounded-xl bg-rose-500/20 border border-rose-400/30 flex items-center justify-center text-rose-300">
-            <AudioLines className="w-4 h-4" />
-          </span>
-          <div>
-            <p className="text-xs font-bold tracking-wide text-white">Live Spectrum Engine</p>
-            <p className="text-[11px] text-white/55">Move cursor over bars or drop a beat</p>
-          </div>
-        </div>
-        <button
-          type="button"
-          onClick={triggerDrop}
-          className="px-3 py-1.5 rounded-full bg-white/10 hover:bg-rose-500/30 border border-white/15 hover:border-rose-400/50 text-[11px] font-bold text-white flex items-center gap-1.5 transition-all active:scale-95 cursor-pointer"
+    <Stage3DFrame
+      badgeText={isPreviewPlaying ? 'Live Audio Stream Active' : 'Real-Time Neon Equalizer'}
+      medallionLabel="120fps Canvas"
+    >
+      <div className="flex flex-col gap-3.5 relative">
+        <div
+          onMouseMove={(e) => {
+            const rect = e.currentTarget.getBoundingClientRect();
+            if (rect.width > 0) {
+              hoverNormRef.current = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+            }
+          }}
+          onMouseLeave={() => {
+            hoverNormRef.current = null;
+          }}
+          onClick={() => triggerReaction('⚡')}
+          className="h-44 sm:h-48 w-full rounded-2xl bg-black/45 border border-white/10 p-3 cursor-crosshair overflow-hidden relative"
         >
-          <Zap className="w-3.5 h-3.5 text-amber-300" />
-          <span>{pulseBoost > 0 ? 'Beat Dropped!' : 'Drop Beat'}</span>
-        </button>
-      </div>
+          <canvas ref={canvasRef} className="w-full h-full block pointer-events-none" />
+        </div>
 
-      <div
-        className="relative h-48 sm:h-56 w-full rounded-2xl bg-black/35 border border-white/10 p-3 sm:p-4 cursor-crosshair overflow-hidden"
-        onMouseMove={(e) => {
-          const rect = e.currentTarget.getBoundingClientRect();
-          if (rect.width > 0) {
-            hoverNormRef.current = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
-          }
-        }}
-        onMouseLeave={() => {
-          hoverNormRef.current = null;
-        }}
-        onClick={triggerDrop}
-      >
-        <canvas ref={canvasRef} className="w-full h-full block pointer-events-none" />
-      </div>
-
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-1.5 flex-wrap">
-          {(Object.keys(THEME_PALETTES) as VisualizerThemeKey[]).map((key) => {
-            const active = theme === key;
-            return (
+        {/* Live Scrolling Activity & Theme Strip */}
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-1.5">
+            {(Object.keys(THEME_PALETTES) as VisualizerThemeKey[]).map((key) => (
               <button
                 key={key}
                 type="button"
                 onClick={() => setTheme(key)}
-                className={`px-3 py-1.5 rounded-full text-[11px] font-bold flex items-center gap-1.5 border transition-all cursor-pointer ${
-                  active
-                    ? 'bg-white text-black border-white shadow-[0_0_20px_rgba(255,255,255,0.28)]'
-                    : 'bg-white/[0.06] text-white/75 border-white/10 hover:bg-white/[0.12] hover:text-white'
+                className={`px-2.5 py-1 rounded-full text-[11px] font-bold border flex items-center gap-1.5 cursor-pointer transition-all ${
+                  theme === key
+                    ? 'bg-white text-black border-white'
+                    : 'bg-white/[0.06] text-white/75 border-white/10 hover:bg-white/[0.14]'
                 }`}
               >
                 <span className={`w-2 h-2 rounded-full ${THEME_PALETTES[key].dot}`} />
                 {THEME_PALETTES[key].label}
               </button>
-            );
-          })}
-        </div>
-        <span className="text-[11px] text-white/50 tabular-nums font-medium">4096-FFT • 120fps</span>
-      </div>
-    </div>
-  );
-}
-
-/**
- * Interactive Slide 1: Selectable mood decks with rotating vinyl sleeve & live level preview.
- */
-function MoodsShowcase() {
-  const [selectedIdx, setSelectedIdx] = useState(0);
-  const mood = MOOD_DECKS[selectedIdx];
-
-  return (
-    <div className="flex flex-col gap-5 h-full justify-between">
-      <div className="flex items-center justify-between gap-2">
-        <div className="flex items-center gap-2.5">
-          <span className="w-8 h-8 rounded-xl bg-amber-500/20 border border-amber-400/30 flex items-center justify-center text-amber-300">
-            <Sparkles className="w-4 h-4" />
-          </span>
-          <div>
-            <p className="text-xs font-bold tracking-wide text-white">Interactive Mood Decks</p>
-            <p className="text-[11px] text-white/55">Tap a mood pill to preview its energy</p>
+            ))}
           </div>
-        </div>
-        <span className={`px-2.5 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider border ${mood.badge}`}>
-          {mood.name} Mix
-        </span>
-      </div>
 
-      <div className="relative rounded-2xl bg-black/35 border border-white/10 p-4 sm:p-5 flex items-center gap-4 sm:gap-5 overflow-hidden">
-        <div className={`absolute -right-8 -top-10 w-36 h-36 rounded-full bg-gradient-to-br ${mood.accent} opacity-20 blur-2xl pointer-events-none`} />
-
-        <motion.button
-          type="button"
-          onClick={() => setSelectedIdx((prev) => (prev + 1) % MOOD_DECKS.length)}
-          aria-label="Cycle mood vinyl"
-          animate={{ rotate: 360 }}
-          transition={{ duration: 10, repeat: Infinity, ease: 'linear' }}
-          className={`w-20 h-20 sm:w-24 sm:h-24 shrink-0 rounded-full bg-[#120105] border-2 ${mood.ring} flex items-center justify-center relative cursor-pointer`}
-        >
-          <div className={`w-9 h-9 rounded-full bg-gradient-to-br ${mood.accent} flex items-center justify-center shadow-inner`}>
-            <div className="w-2.5 h-2.5 rounded-full bg-[#0a0002]" />
-          </div>
-          <Disc3 className="w-16 h-16 text-white/10 absolute pointer-events-none" />
-        </motion.button>
-
-        <div className="flex-1 min-w-0 z-10">
-          <p className="text-base sm:text-lg font-extrabold text-white truncate">{mood.track}</p>
-          <p className="text-xs text-white/60 truncate mb-3">{mood.artist}</p>
-          <div className="flex items-end gap-1.5 h-10">
-            {mood.bars.map((barVal, idx) => (
-              <motion.span
-                key={`${mood.id}-${idx}`}
-                animate={{
-                  scaleY: [barVal * 0.55, barVal, barVal * 0.7, barVal * 0.95],
-                }}
-                transition={{
-                  duration: 1.1 + idx * 0.12,
-                  repeat: Infinity,
-                  repeatType: 'reverse',
-                  ease: 'easeInOut',
-                }}
-                style={{ originY: 1 }}
-                className={`flex-1 h-full rounded-t-full bg-gradient-to-t ${mood.accent} opacity-90`}
-              />
+          <div className="flex items-center gap-1.5 relative">
+            <div className="pointer-events-none absolute right-2 bottom-7">
+              <AnimatePresence>
+                {reactions.map((r) => (
+                  <motion.span
+                    key={r.id}
+                    initial={{ opacity: 0.95, y: 0, x: r.xOffset, scale: 0.85 }}
+                    animate={{ opacity: 0, y: -72, x: r.xOffset * 1.4, scale: 1.4 }}
+                    exit={{ opacity: 0 }}
+                    transition={{ duration: 0.95, ease: 'easeOut' }}
+                    className="absolute text-lg"
+                  >
+                    {r.emoji}
+                  </motion.span>
+                ))}
+              </AnimatePresence>
+            </div>
+            {[
+              { icon: Heart, emoji: '❤️', label: 'Heart', cls: 'text-rose-400 hover:bg-rose-500/20' },
+              { icon: Flame, emoji: '🔥', label: 'Fire', cls: 'text-amber-400 hover:bg-amber-500/20' },
+              { icon: Zap, emoji: '⚡', label: 'Pulse', cls: 'text-cyan-300 hover:bg-cyan-500/20' },
+            ].map(({ icon: Icon, emoji, label, cls }) => (
+              <button
+                key={label}
+                type="button"
+                onClick={() => triggerReaction(emoji)}
+                aria-label={`Send ${label} reaction`}
+                className={`w-8 h-8 rounded-full bg-white/[0.08] border border-white/15 flex items-center justify-center transition-all active:scale-90 cursor-pointer ${cls}`}
+              >
+                <Icon className="w-3.5 h-3.5" />
+              </button>
             ))}
           </div>
         </div>
-      </div>
 
-      <div className="grid grid-cols-4 gap-2">
-        {MOOD_DECKS.map((item, idx) => {
-          const active = idx === selectedIdx;
-          return (
-            <button
-              key={item.id}
-              type="button"
-              onClick={() => setSelectedIdx(idx)}
-              className={`py-2 px-2 rounded-xl text-xs font-bold border transition-all cursor-pointer ${
-                active
-                  ? 'bg-white text-black border-white shadow-[0_0_20px_rgba(255,255,255,0.22)]'
-                  : 'bg-white/[0.05] text-white/75 border-white/10 hover:bg-white/[0.12] hover:text-white'
-              }`}
-            >
-              {item.name}
-            </button>
-          );
-        })}
-      </div>
-    </div>
-  );
-}
-
-/**
- * Interactive Slide 2: 8D Orbital spatial audio soundstage with speed toggle and live lyrics.
- */
-function Spatial8DShowcase() {
-  const [orbitFast, setOrbitFast] = useState(false);
-  const [lyricIdx, setLyricIdx] = useState(0);
-
-  useEffect(() => {
-    const timer = setInterval(() => {
-      setLyricIdx((prev) => (prev + 1) % LYRICS_PREVIEW.length);
-    }, 2200);
-    return () => clearInterval(timer);
-  }, []);
-
-  const cycleSec = orbitFast ? 2.2 : 4.5;
-
-  return (
-    <div className="flex flex-col gap-5 h-full justify-between">
-      <div className="flex items-center justify-between gap-2">
-        <div className="flex items-center gap-2.5">
-          <span className="w-8 h-8 rounded-xl bg-fuchsia-500/20 border border-fuchsia-400/30 flex items-center justify-center text-fuchsia-300">
-            <Headphones className="w-4 h-4" />
-          </span>
-          <div>
-            <p className="text-xs font-bold tracking-wide text-white">8D Spatial Soundstage</p>
-            <p className="text-[11px] text-white/55">Real-time L/R stereo panning &amp; lyrics</p>
-          </div>
-        </div>
-        <button
-          type="button"
-          onClick={() => setOrbitFast((prev) => !prev)}
-          className={`px-3 py-1 rounded-full text-[11px] font-bold border transition-all cursor-pointer ${
-            orbitFast
-              ? 'bg-fuchsia-500/25 border-fuchsia-400/50 text-fuchsia-100'
-              : 'bg-white/[0.08] border-white/15 text-white/80 hover:bg-white/[0.15]'
-          }`}
-        >
-          {orbitFast ? 'Orbit 2x' : 'Orbit 1x'}
-        </button>
-      </div>
-
-      <div className="relative h-44 rounded-2xl bg-black/35 border border-white/10 flex items-center justify-center overflow-hidden">
-        <span className="absolute left-4 text-[10px] font-black tracking-widest text-white/40">LEFT</span>
-        <span className="absolute right-4 text-[10px] font-black tracking-widest text-white/40">RIGHT</span>
-
-        <div className="w-36 h-36 rounded-full border border-fuchsia-400/20 flex items-center justify-center relative">
-          <div className="w-24 h-24 rounded-full border border-rose-400/25 flex items-center justify-center">
-            <div className="w-12 h-12 rounded-full bg-gradient-to-br from-rose-500 to-fuchsia-600 flex items-center justify-center shadow-[0_0_24px_rgba(236,72,153,0.5)]">
-              <Volume2 className="w-5 h-5 text-white" />
-            </div>
-          </div>
-
-          <motion.div
-            key={`orbit-${orbitFast}`}
-            animate={{ rotate: 360 }}
-            transition={{ duration: cycleSec, repeat: Infinity, ease: 'linear' }}
-            className="absolute inset-0"
-          >
-            <div className="w-4 h-4 rounded-full bg-white shadow-[0_0_16px_rgba(255,255,255,0.9)] border-2 border-rose-400 -mt-2 mx-auto" />
-          </motion.div>
-        </div>
-
-        <div className="absolute bottom-2.5 inset-x-4 flex items-center gap-2">
-          <span className="text-[10px] font-bold text-white/45 w-6">L</span>
-          <div className="flex-1 h-1.5 rounded-full bg-white/10 overflow-hidden flex items-center justify-center">
-            <motion.div
-              key={`pan-${orbitFast}`}
-              animate={{ x: ['-40%', '40%', '-40%'] }}
-              transition={{ duration: cycleSec, repeat: Infinity, ease: 'easeInOut' }}
-              className="w-full flex items-center justify-center"
-            >
-              <div className="w-5 h-1.5 rounded-full bg-gradient-to-r from-rose-400 to-fuchsia-400" />
-            </motion.div>
-          </div>
-          <span className="text-[10px] font-bold text-white/45 w-6 text-right">R</span>
-        </div>
-      </div>
-
-      <div className="rounded-xl bg-white/[0.04] border border-white/10 px-4 py-3 min-h-[54px] flex items-center justify-between gap-3">
-        <AnimatePresence mode="wait">
-          <motion.p
-            key={lyricIdx}
-            initial={{ opacity: 0, y: 6 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -6 }}
-            transition={{ duration: 0.25 }}
-            className="text-xs sm:text-[13px] font-semibold text-rose-100 truncate"
-          >
-            &ldquo;{LYRICS_PREVIEW[lyricIdx]}&rdquo;
-          </motion.p>
-        </AnimatePresence>
-        <span className="text-[10px] font-bold uppercase tracking-wider text-rose-300 shrink-0">Synced</span>
-      </div>
-    </div>
-  );
-}
-
-/**
- * Interactive Slide 3: Multi-device Party Sync & Cloud Studio with tap-to-send reactions.
- */
-function PartySyncShowcase() {
-  const [reactions, setReactions] = useState<FloatingReaction[]>([]);
-  const [reactionCount, setReactionCount] = useState(24);
-  const idRef = useRef(0);
-
-  const sendReaction = (emoji: string) => {
-    const id = ++idRef.current;
-    const xOffset = (id % 5) * 18 - 36;
-    setReactionCount((c) => c + 1);
-    setReactions((prev) => [...prev.slice(-8), { id, emoji, xOffset }]);
-    setTimeout(() => {
-      setReactions((prev) => prev.filter((item) => item.id !== id));
-    }, 1100);
-  };
-
-  return (
-    <div className="flex flex-col gap-5 h-full justify-between relative">
-      <div className="flex items-center justify-between gap-2">
-        <div className="flex items-center gap-2.5">
-          <span className="w-8 h-8 rounded-xl bg-emerald-500/20 border border-emerald-400/30 flex items-center justify-center text-emerald-300">
-            <Users className="w-4 h-4" />
-          </span>
-          <div>
-            <p className="text-xs font-bold tracking-wide text-white">Party Sync &amp; Cloud Studio</p>
-            <p className="text-[11px] text-white/55">Listen together &amp; send live reactions</p>
-          </div>
-        </div>
-        <span className="px-2.5 py-1 rounded-full bg-emerald-500/15 border border-emerald-400/30 text-emerald-300 text-[10px] font-bold flex items-center gap-1.5">
-          <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
-          IN SYNC
-        </span>
-      </div>
-
-      <div className="relative rounded-2xl bg-black/35 border border-white/10 p-4 flex flex-col gap-4 overflow-hidden">
-        <div className="flex items-center justify-between gap-3">
-          <div className="flex-1 rounded-xl bg-white/[0.06] border border-white/10 p-3">
-            <div className="flex items-center gap-2 mb-1">
-              <Radio className="w-3.5 h-3.5 text-rose-400" />
-              <span className="text-[11px] font-bold text-white">Host Studio</span>
-            </div>
-            <p className="text-[11px] text-white/55 tabular-nums">~/ 2 Million • 0:48</p>
-          </div>
-
-          <div className="flex flex-col items-center gap-1 shrink-0">
-            <Waves className="w-4 h-4 text-emerald-300 animate-pulse" />
-            <span className="text-[10px] font-bold text-emerald-300 tabular-nums">&lt;12ms</span>
-          </div>
-
-          <div className="flex-1 rounded-xl bg-white/[0.06] border border-white/10 p-3">
-            <div className="flex items-center gap-2 mb-1">
-              <Upload className="w-3.5 h-3.5 text-sky-400" />
-              <span className="text-[11px] font-bold text-white">Cloud Library</span>
-            </div>
-            <p className="text-[11px] text-white/55 tabular-nums">77+ Tracks Ready</p>
-          </div>
-        </div>
-
-        {/* Floating Reaction Stage */}
-        <div className="relative h-14 rounded-xl bg-white/[0.04] border border-white/10 flex items-center justify-between px-4">
-          <div className="flex items-center gap-2">
-            <Play className="w-3.5 h-3.5 text-rose-400 fill-rose-400" />
-            <span className="text-xs font-semibold text-white/80">Live Room Feed</span>
-          </div>
-          <span className="text-xs font-bold text-rose-300 tabular-nums">{reactionCount} reactions</span>
-
-          <div className="pointer-events-none absolute right-8 bottom-4">
-            <AnimatePresence>
-              {reactions.map((item) => (
-                <motion.span
-                  key={item.id}
-                  initial={{ opacity: 0.95, y: 0, x: item.xOffset, scale: 0.8 }}
-                  animate={{ opacity: 0, y: -64, x: item.xOffset * 1.3, scale: 1.35 }}
-                  exit={{ opacity: 0 }}
-                  transition={{ duration: 1, ease: 'easeOut' }}
-                  className="absolute text-lg"
-                >
-                  {item.emoji}
-                </motion.span>
-              ))}
+        {/* Bottom Curved Live Ticker */}
+        <div className="relative pt-5 border-t border-rose-400/35 rounded-t-[32px] bg-gradient-to-b from-rose-950/45 to-black/60 -mx-4 sm:-mx-6 px-5 pb-1 flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2 min-w-0">
+            <Radio className="w-3.5 h-3.5 text-emerald-400 shrink-0 animate-pulse" />
+            <AnimatePresence mode="wait">
+              <motion.span
+                key={feedIdx}
+                initial={{ opacity: 0, y: 4 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -4 }}
+                transition={{ duration: 0.2 }}
+                className="text-[11px] font-semibold text-white/80 truncate"
+              >
+                {ACTIVITY_EVENTS[feedIdx]}
+              </motion.span>
             </AnimatePresence>
           </div>
+          <span className="inline-flex items-center gap-1 text-[10px] font-bold text-emerald-300 shrink-0">
+            <Users className="w-3 h-3" />
+            <Waves className="w-3 h-3" />
+            Live
+          </span>
         </div>
       </div>
-
-      <div className="flex items-center justify-between gap-2">
-        <span className="text-[11px] text-white/55 font-medium">Tap to send live pulse:</span>
-        <div className="flex items-center gap-2">
-          {[
-            { icon: Heart, emoji: '❤️', label: 'Heart', cls: 'text-rose-400 hover:bg-rose-500/20' },
-            { icon: Flame, emoji: '🔥', label: 'Fire', cls: 'text-amber-400 hover:bg-amber-500/20' },
-            { icon: Zap, emoji: '⚡', label: 'Energy', cls: 'text-cyan-300 hover:bg-cyan-500/20' },
-          ].map(({ icon: Icon, emoji, label, cls }) => (
-            <button
-              key={label}
-              type="button"
-              onClick={() => sendReaction(emoji)}
-              aria-label={`Send ${label} reaction`}
-              className={`w-9 h-9 rounded-full bg-white/[0.07] border border-white/15 flex items-center justify-center transition-all active:scale-90 cursor-pointer ${cls}`}
-            >
-              <Icon className="w-4 h-4" />
-            </button>
-          ))}
-        </div>
-      </div>
-    </div>
+    </Stage3DFrame>
   );
 }
 
 export function LandingStage({ activeSlide }: { activeSlide: number }) {
+  const [playingTrackId, setPlayingTrackId] = useState<string | null>(null);
+  const previewAudioRef = useRef<HTMLAudioElement | null>(null);
+
+  useEffect(() => {
+    const audio = previewAudioRef.current;
+    return () => {
+      if (audio) {
+        audio.pause();
+        audio.removeAttribute('src');
+      }
+    };
+  }, []);
+
+  const handleToggleTrack = useCallback((track: LivePreviewTrack) => {
+    const audio = previewAudioRef.current;
+    if (!audio) return;
+
+    if (playingTrackId === track.id && !audio.paused) {
+      audio.pause();
+      setPlayingTrackId(null);
+      return;
+    }
+
+    audio.src = encodeURI(track.url);
+    audio.currentTime = 0;
+    audio.volume = 0.72;
+    audio.play().catch(() => {
+      setPlayingTrackId(null);
+    });
+    setPlayingTrackId(track.id);
+  }, [playingTrackId]);
+
   return (
-    <div className="w-full rounded-[28px] sm:rounded-[32px] bg-white/[0.06] backdrop-blur-2xl border border-white/15 shadow-[0_32px_90px_rgba(0,0,0,0.68),inset_0_1px_1px_rgba(255,255,255,0.16)] p-5 sm:p-7 min-h-[340px] sm:min-h-[372px] flex flex-col">
+    <div className="w-full relative">
+      <audio
+        ref={previewAudioRef}
+        onEnded={() => setPlayingTrackId(null)}
+        onError={() => setPlayingTrackId(null)}
+      />
+
       <AnimatePresence mode="wait">
         <motion.div
           key={activeSlide}
-          initial={{ opacity: 0, y: 12, scale: 0.985 }}
+          initial={{ opacity: 0, y: 14, scale: 0.985 }}
           animate={{ opacity: 1, y: 0, scale: 1 }}
-          exit={{ opacity: 0, y: -10, scale: 0.985 }}
-          transition={{ duration: 0.32, ease: [0.22, 1, 0.36, 1] }}
-          className="flex-1 flex flex-col"
+          exit={{ opacity: 0, y: -12, scale: 0.985 }}
+          transition={{ duration: 0.34, ease: [0.22, 1, 0.36, 1] }}
         >
-          {activeSlide === 0 && <VisualizerShowcase />}
-          {activeSlide === 1 && <MoodsShowcase />}
-          {activeSlide === 2 && <Spatial8DShowcase />}
-          {activeSlide === 3 && <PartySyncShowcase />}
+          {activeSlide === 0 && (
+            <FloatingActivityPillsSlide
+              playingId={playingTrackId}
+              onToggleTrack={handleToggleTrack}
+            />
+          )}
+          {activeSlide === 1 && (
+            <Fanned3DShowcaseSlide
+              playingId={playingTrackId}
+              onToggleTrack={handleToggleTrack}
+            />
+          )}
+          {activeSlide === 2 && <Spatial3DCharacterSlide />}
+          {activeSlide === 3 && (
+            <LiveSpectrumActivitySlide isPreviewPlaying={Boolean(playingTrackId)} />
+          )}
         </motion.div>
       </AnimatePresence>
     </div>
