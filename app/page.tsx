@@ -158,13 +158,11 @@ export default function Home() {
   const [activeSlide, setActiveSlide] = useState(0);
   const [direction, setDirection] = useState(1);
   const [isPaused, setIsPaused] = useState(false);
-  const [isStageHovered, setIsStageHovered] = useState(false);
   const remainingMsRef = useRef(SLIDE_DURATION_MS);
   const startTimeRef = useRef(0);
-  const rootRef = useRef<HTMLDivElement | null>(null);
 
   const currentSlide = ONBOARDING_SLIDES[activeSlide];
-  const isAutoPlaying = !isPaused && !isStageHovered;
+  const isAutoPlaying = !isPaused;
 
   const goToSlide = useCallback((nextIndex: number, dir?: number) => {
     const normalized = (nextIndex + ONBOARDING_SLIDES.length) % ONBOARDING_SLIDES.length;
@@ -182,7 +180,7 @@ export default function Home() {
     goToSlide(activeSlide - 1, -1);
   }, [activeSlide, goToSlide]);
 
-  // Synchronized auto-swipe timer that pauses cleanly while interacting with a slide
+  // Synchronized auto-swipe timer
   useEffect(() => {
     if (!isAutoPlaying) return;
 
@@ -210,13 +208,7 @@ export default function Home() {
 
   return (
     <div
-      ref={rootRef}
       tabIndex={0}
-      onMouseMove={(e) => {
-        if (!rootRef.current) return;
-        rootRef.current.style.setProperty('--mx', `${e.clientX}px`);
-        rootRef.current.style.setProperty('--my', `${e.clientY}px`);
-      }}
       onKeyDown={(e) => {
         if (e.key === 'ArrowRight') handleNextSlide();
         else if (e.key === 'ArrowLeft') handlePrevSlide();
@@ -234,15 +226,6 @@ export default function Home() {
           className={`pointer-events-none fixed inset-0 bg-gradient-to-br ${currentSlide.aura}`}
         />
       </AnimatePresence>
-
-      {/* Subtle Cursor Spotlight (CSS-variable driven, zero re-renders) */}
-      <div
-        className="pointer-events-none fixed inset-0 opacity-75 transition-opacity duration-500"
-        style={{
-          background:
-            'radial-gradient(520px circle at var(--mx, 50%) var(--my, 40%), rgba(244, 63, 94, 0.14), transparent 70%)',
-        }}
-      />
 
       {/* Top Navigation */}
       <header className="relative z-20 w-full max-w-6xl mx-auto px-5 sm:px-8 pt-6 sm:pt-8 flex items-center justify-between gap-4">
@@ -369,15 +352,13 @@ export default function Home() {
             </div>
           </div>
 
-          {/* Right Column: Swipeable & Interactive Frosted Showcase Card */}
+          {/* Right Column: Swipeable Open-Air 3D Stage */}
           <div className="lg:col-span-7 flex flex-col items-center gap-4">
             <motion.div
               drag="x"
               dragConstraints={{ left: 0, right: 0 }}
               dragElastic={0.14}
               onDragEnd={handleDragEnd}
-              onMouseEnter={() => setIsStageHovered(true)}
-              onMouseLeave={() => setIsStageHovered(false)}
               className="w-full touch-pan-y cursor-grab active:cursor-grabbing"
             >
               <LandingStage activeSlide={activeSlide} />

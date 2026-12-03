@@ -8,7 +8,13 @@ import { Music, Music2, AudioLines, Disc3, Sparkles } from "lucide-react";
  * Interactive 3D hover showcase depicting a stylized listener wearing studio
  * headphones with glowing music icons floating in mid-air.
  */
-export default function ListenerShowcase3D() {
+export default function ListenerShowcase3D({
+  variant = "card",
+  interactiveHover = true,
+}: {
+  variant?: "card" | "frameless";
+  interactiveHover?: boolean;
+} = {}) {
   const containerRef = useRef<HTMLDivElement>(null);
   const [hovered, setHovered] = useState(false);
 
@@ -19,12 +25,13 @@ export default function ListenerShowcase3D() {
   const smoothX = useSpring(mouseX, springConfig);
   const smoothY = useSpring(mouseY, springConfig);
 
-  const rotateX = useTransform(smoothY, [-0.5, 0.5], [14, -14]);
-  const rotateY = useTransform(smoothX, [-0.5, 0.5], [-14, 14]);
+  const rotateX = useTransform(smoothY, [-0.5, 0.5], interactiveHover ? [14, -14] : [0, 0]);
+  const rotateY = useTransform(smoothX, [-0.5, 0.5], interactiveHover ? [-14, 14] : [0, 0]);
   const glareX = useTransform(smoothX, [-0.5, 0.5], ["15%", "85%"]);
   const glareY = useTransform(smoothY, [-0.5, 0.5], ["15%", "85%"]);
 
   const handleMouseMove = (e: React.MouseEvent<HTMLDivElement>) => {
+    if (!interactiveHover) return;
     const rect = containerRef.current?.getBoundingClientRect();
     if (!rect) return;
     const nx = (e.clientX - rect.left) / rect.width - 0.5;
@@ -34,15 +41,20 @@ export default function ListenerShowcase3D() {
   };
 
   const handleMouseLeave = () => {
+    if (!interactiveHover) return;
     setHovered(false);
     mouseX.set(0);
     mouseY.set(0);
   };
 
+  const isFrameless = variant === "frameless";
+
   return (
     <div
       ref={containerRef}
-      onMouseEnter={() => setHovered(true)}
+      onMouseEnter={() => {
+        if (interactiveHover) setHovered(true);
+      }}
       onMouseMove={handleMouseMove}
       onMouseLeave={handleMouseLeave}
       className="relative w-full max-w-[390px] aspect-square select-none"
@@ -52,7 +64,7 @@ export default function ListenerShowcase3D() {
       <motion.div
         animate={{
           scale: hovered ? 1.08 : 1,
-          opacity: hovered ? 0.95 : 0.7,
+          opacity: hovered ? 0.95 : 0.72,
         }}
         transition={{ duration: 0.4 }}
         className="absolute -inset-6 rounded-full bg-[radial-gradient(circle,rgba(255,77,109,0.28)_0%,rgba(158,11,35,0.12)_48%,transparent_72%)] blur-2xl pointer-events-none"
@@ -61,24 +73,36 @@ export default function ListenerShowcase3D() {
       {/* Tilting 3D Stage */}
       <motion.div
         style={{
-          rotateX,
-          rotateY,
+          rotateX: interactiveHover ? rotateX : 5,
+          rotateY: interactiveHover ? rotateY : -8,
           transformStyle: "preserve-3d",
         }}
-        animate={{ scale: hovered ? 1.03 : 1 }}
+        animate={{ scale: interactiveHover && hovered ? 1.03 : 1 }}
         transition={{ scale: { type: "spring", stiffness: 260, damping: 22 } }}
-        className="relative w-full h-full rounded-[32px] bg-[radial-gradient(circle_at_30%_20%,rgba(158,11,35,0.34),rgba(28,3,10,0.86)_60%,rgba(10,0,2,0.95)_100%)] backdrop-blur-2xl border border-white/15 shadow-[0_28px_70px_rgba(0,0,0,0.65),inset_0_1px_1px_rgba(255,255,255,0.18)] overflow-visible"
+        className={
+          isFrameless
+            ? "relative w-full h-full overflow-visible"
+            : "relative w-full h-full rounded-[32px] bg-[radial-gradient(circle_at_30%_20%,rgba(158,11,35,0.34),rgba(28,3,10,0.86)_60%,rgba(10,0,2,0.95)_100%)] backdrop-blur-2xl border border-white/15 shadow-[0_28px_70px_rgba(0,0,0,0.65),inset_0_1px_1px_rgba(255,255,255,0.18)] overflow-visible"
+        }
       >
         {/* Dynamic hover specular glare clipped cleanly to card */}
-        <div className="absolute inset-0 rounded-[32px] overflow-hidden pointer-events-none">
-          <motion.div
-            style={{
-              left: glareX,
-              top: glareY,
-              opacity: hovered ? 0.42 : 0.14,
-            }}
-            className="absolute -translate-x-1/2 -translate-y-1/2 w-64 h-64 rounded-full bg-[radial-gradient(circle,rgba(255,140,165,0.45)_0%,rgba(255,77,109,0.12)_45%,transparent_70%)] blur-xl transition-opacity duration-300"
-          />
+        <div
+          className={
+            isFrameless
+              ? "absolute inset-0 overflow-visible pointer-events-none"
+              : "absolute inset-0 rounded-[32px] overflow-hidden pointer-events-none"
+          }
+        >
+          {interactiveHover && !isFrameless && (
+            <motion.div
+              style={{
+                left: glareX,
+                top: glareY,
+                opacity: hovered ? 0.42 : 0.14,
+              }}
+              className="absolute -translate-x-1/2 -translate-y-1/2 w-64 h-64 rounded-full bg-[radial-gradient(circle,rgba(255,140,165,0.45)_0%,rgba(255,77,109,0.12)_45%,transparent_70%)] blur-xl transition-opacity duration-300"
+            />
+          )}
           {/* Subtle architectural concentric soundwave rings */}
           <div
             className="absolute inset-0 flex items-center justify-center"
