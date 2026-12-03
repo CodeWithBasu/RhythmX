@@ -33,17 +33,20 @@ export const SlideTabs = ({
   const tabsRef = useRef<(HTMLButtonElement | null)[]>([]);
   const tabSignature = tabs.map((t) => `${t.id}:${t.label}`).join("|");
 
+  const moveCursorTo = useCallback((el: HTMLButtonElement | null) => {
+    if (!el) return;
+    setPosition({
+      left: el.offsetLeft,
+      width: el.offsetWidth,
+      opacity: 1,
+    });
+  }, []);
+
   const syncActivePosition = useCallback(() => {
     const activeIndex = tabs.findIndex((t) => t.id === activeId);
     const selectedTab = tabsRef.current[activeIndex !== -1 ? activeIndex : 0];
-    if (selectedTab) {
-      setPosition({
-        left: selectedTab.offsetLeft,
-        width: selectedTab.offsetWidth,
-        opacity: 1,
-      });
-    }
-  }, [activeId, tabSignature]);
+    moveCursorTo(selectedTab);
+  }, [activeId, tabSignature, moveCursorTo]);
 
   useEffect(() => {
     syncActivePosition();
@@ -75,12 +78,12 @@ export const SlideTabs = ({
         className="relative flex w-fit items-center rounded-full p-1.5"
       >
         {tabs.map((tab, i) => (
-          <li key={tab.id} role="presentation" className="relative z-10 list-none">
+          <li key={tab.id} role="presentation" className="list-none">
             <Tab
               ref={(el) => {
                 tabsRef.current[i] = el;
               }}
-              setPosition={setPosition}
+              onHover={moveCursorTo}
               onClick={() => onChange(tab.id)}
               isActive={activeId === tab.id}
             >
@@ -102,11 +105,11 @@ const Tab = React.forwardRef<
   HTMLButtonElement,
   {
     children: React.ReactNode;
-    setPosition: React.Dispatch<React.SetStateAction<PositionState>>;
+    onHover: (el: HTMLButtonElement | null) => void;
     onClick: () => void;
     isActive: boolean;
   }
->(({ children, setPosition, onClick, isActive }, ref) => {
+>(({ children, onHover, onClick, isActive }, ref) => {
   return (
     <button
       ref={ref}
@@ -114,14 +117,7 @@ const Tab = React.forwardRef<
       role="tab"
       aria-selected={isActive}
       onClick={onClick}
-      onMouseEnter={() => {
-        if (!ref || !("current" in ref) || !ref.current) return;
-        setPosition({
-          left: ref.current.offsetLeft,
-          width: ref.current.offsetWidth,
-          opacity: 1,
-        });
-      }}
+      onMouseEnter={(e) => onHover(e.currentTarget)}
       className={`relative z-10 block cursor-pointer px-3.5 py-2 sm:px-5 sm:py-2.5 transition-colors focus:outline-none focus-visible:text-white ${
         isActive ? "text-white" : "text-white/60 hover:text-white/90"
       }`}
