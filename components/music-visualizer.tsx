@@ -253,7 +253,7 @@ export default function Component() {
 
   const { user, loading: authLoading } = useAuth();
   const device = useDevice()
-  const activeBars = device === 'mobile' ? 56 : device === 'tablet' ? 80 : 104;
+  const activeBars = device === 'mobile' ? 48 : device === 'tablet' ? 68 : 88;
 
   const barsRef = useRef(activeBars)
 
@@ -263,7 +263,7 @@ export default function Component() {
   }, [activeBars])
 
   const [isPlaying, setIsPlaying] = useState(false)
-  const audioDataRef = useRef<number[]>(new Array(104).fill(0.02))
+  const audioDataRef = useRef<number[]>(new Array(88).fill(0.02))
   const [currentTrack, setCurrentTrack] = useState<string>("~/ 2 Million")
   const [hasAudio, setHasAudio] = useState(true)
   const [isInitialized, setIsInitialized] = useState(false)
@@ -1409,10 +1409,10 @@ export default function Component() {
 
     const maxBarHeight = Math.max(24, height - 10);
     const slotWidth = width / bars;
-    const maxBarW = bars >= 96 ? 4.8 : bars >= 72 ? 4.2 : 3.4;
-    const barW = Math.min(maxBarW, Math.max(2, slotWidth * 0.44));
+    const maxBarW = bars >= 84 ? 7.0 : bars >= 64 ? 5.8 : 4.6;
+    const barW = Math.min(maxBarW, Math.max(2.5, slotWidth * 0.52));
     const startX = (slotWidth - barW) * 0.5;
-    const radius = Math.min(barW * 0.5, 2.5);
+    const radius = Math.min(barW * 0.45, 3.2);
     const grad = getCanvasGradient(ctx, width, themeRef.current);
 
     const canRoundRect = typeof ctx.roundRect === 'function';
@@ -1437,8 +1437,8 @@ export default function Component() {
     if (playing && hardwareAccelRef.current) {
       ctx.save();
       ctx.fillStyle = grad;
-      ctx.globalAlpha = 0.14;
-      traceBars(0.75, 1.5, 4, radius + 0.5);
+      ctx.globalAlpha = 0.16;
+      traceBars(1.0, 1.5, 4, radius + 0.5);
       ctx.restore();
     }
 
