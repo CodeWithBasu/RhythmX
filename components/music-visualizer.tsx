@@ -97,7 +97,14 @@ const GridAlbumArt = ({ song }: { song: any }) => {
   }, [song.title, song.imageUrl, cleanTitle]);
 
   if (imgUrl) {
-    return <img src={imgUrl} alt={song.title} className="w-full h-full object-cover group-hover:scale-110 transition-transform duration-500" />;
+    return (
+      <img
+        src={imgUrl}
+        alt={song.title}
+        onError={() => setImgUrl(null)}
+        className="w-full h-full object-cover group-hover:scale-110 transition-transform duration-500"
+      />
+    );
   }
 
   return <Headphones className="text-white/25 w-6 h-6 m-auto absolute inset-0 group-hover:scale-110 transition-transform duration-500" />;
@@ -1256,7 +1263,7 @@ export default function Component() {
       }
 
       analyserRef.current = audioContextRef.current.createAnalyser();
-      analyserRef.current.fftSize = 2048;
+      analyserRef.current.fftSize = 4096;
       analyserRef.current.smoothingTimeConstant = 0.32;
 
       if (!sourceRef.current) {
@@ -1343,23 +1350,35 @@ export default function Component() {
       for (let i = 0; i < bars; i++) {
         const f0 = minFreq * Math.pow(ratio, i / bars);
         const f1 = minFreq * Math.pow(ratio, (i + 1) / bars);
-        const bin0 = Math.max(1, Math.min(bufferLength - 1, Math.floor((f0 / nyquist) * bufferLength)));
-        const bin1 = Math.max(bin0, Math.min(bufferLength - 1, Math.ceil((f1 / nyquist) * bufferLength)));
+        const exact0 = (f0 / nyquist) * bufferLength;
+        const exact1 = (f1 / nyquist) * bufferLength;
+        const bin0 = Math.max(1, Math.min(bufferLength - 1, Math.floor(exact0)));
+        const bin1 = Math.max(bin0, Math.min(bufferLength - 1, Math.ceil(exact1)));
 
-        let peakBin = 0;
-        let sumBin = 0;
-        for (let b = bin0; b <= bin1; b++) {
-          const val = dataArray[b] || 0;
-          if (val > peakBin) peakBin = val;
-          sumBin += val;
+        let combinedNorm = 0;
+        if (exact1 - exact0 < 1.2) {
+          // Smooth sub-bass interpolation across integer FFT bins so low bars never plateau identically
+          const center = (exact0 + exact1) * 0.5;
+          const lowIdx = Math.max(1, Math.min(bufferLength - 2, Math.floor(center)));
+          const frac = Math.max(0, Math.min(1, center - lowIdx));
+          const interp = (dataArray[lowIdx] || 0) * (1 - frac) + (dataArray[lowIdx + 1] || 0) * frac;
+          combinedNorm = interp / 255;
+        } else {
+          let peakBin = 0;
+          let sumBin = 0;
+          for (let b = bin0; b <= bin1; b++) {
+            const val = dataArray[b] || 0;
+            if (val > peakBin) peakBin = val;
+            sumBin += val;
+          }
+          const avgBin = sumBin / (bin1 - bin0 + 1);
+          combinedNorm = (peakBin * 0.65 + avgBin * 0.35) / 255;
         }
-        const avgBin = sumBin / (bin1 - bin0 + 1);
-        const combined = (peakBin * 0.65 + avgBin * 0.35) / 255;
 
         // Emphasize lower/bass bars without hard ceiling clamp so kicks stay punchy and expressive
         const normPos = i / Math.max(1, bars - 1);
         const bassWeight = normPos < 0.36 ? 1.32 - normPos * 0.35 : normPos > 0.68 ? 1.0 + (normPos - 0.68) * 0.36 : 1.04;
-        const cleanSignal = Math.max(0, combined - 0.08) / 0.92;
+        const cleanSignal = Math.max(0, combinedNorm - 0.08) / 0.92;
         const shaped = Math.tanh(Math.pow(cleanSignal * bassWeight, 0.84) * 1.58) * 0.97;
         targets[i] = Math.max(0.02, Math.min(0.98, shaped));
       }
@@ -4562,7 +4581,7 @@ export default function Component() {
                     </div>
                   )}
 
-                  <div className="w-full max-w-6xl mx-auto flex-1 flex items-end justify-center px-3 sm:px-6 pt-16 pb-2 z-10 max-h-[540px]">
+                  <div className="w-full max-w-6xl mx-auto flex-1 flex items-end justify-center px-3 sm:px-6 pt-16 pb-3 z-10 max-h-[540px]">
                     <div className="relative w-full h-[46vh] sm:h-[52vh] max-h-[520px]">
                       <canvas
                         ref={visualizerCanvasRef}
@@ -4580,7 +4599,12 @@ export default function Component() {
                     <div className="flex items-center gap-4 sm:gap-5 min-w-0 flex-1">
                       <div className="w-16 h-16 sm:w-24 sm:h-24 md:w-28 md:h-28 rounded-2xl overflow-hidden shadow-[0_0_30px_rgba(0,0,0,0.5)] border border-white/15 shrink-0 bg-white/5 flex items-center justify-center relative">
                           {albumArtUrl ? (
-                              <img src={albumArtUrl} alt="Album Art" className="w-full h-full object-cover" />
+                              <img
+                                src={albumArtUrl}
+                                alt="Album Art"
+                                onError={() => setAlbumArtUrl(null)}
+                                className="w-full h-full object-cover"
+                              />
                           ) : (
                               <Headphones className="w-8 h-8 sm:w-10 sm:h-10 text-white/40" />
                           )}
