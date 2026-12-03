@@ -1468,6 +1468,10 @@ export default function Component() {
   const visualizerSizeRef = useRef<{ width: number; height: number }>({ width: 0, height: 0 });
   const visualizerGradientRef = useRef<{ theme: string; width: number; gradient: CanvasGradient } | null>(null);
   const freqDataBufferRef = useRef<Uint8Array<ArrayBuffer> | null>(null);
+  const bgParticlesRef = useRef<Array<{ x: number; y: number; r: number; speed: number; drift: number; alpha: number; phase: number }>>([]);
+  const bgRipplesRef = useRef<Array<{ radius: number; maxRadius: number; alpha: number }>>([]);
+  const prevBassPulseRef = useRef(0);
+  const lastRippleAtRef = useRef(0);
 
   useEffect(() => {
     if (audioRef.current && !audioRef.current.src) {
@@ -1619,6 +1623,8 @@ export default function Component() {
     const attackAlpha = 1 - Math.pow(1 - 0.72, dtFactor);
     const releaseAlpha = 1 - Math.pow(1 - 0.28, dtFactor);
     let maxEnergy = 0;
+    let bassSum = 0;
+    const bassCount = Math.max(4, Math.floor(bars * 0.2));
 
     for (let i = 0; i < bars; i++) {
       const prev = audioDataRef.current[i] || 0.02;
@@ -1628,10 +1634,122 @@ export default function Component() {
         : prev + (tgt - prev) * releaseAlpha;
       audioDataRef.current[i] = next;
       if (next > maxEnergy) maxEnergy = next;
+      if (i < bassCount) bassSum += next;
     }
+    const bassPulse = bassSum / bassCount;
 
-    // Clear & Draw Pure Bold Rounded Vertical Bars from the bottom baseline
+    // Clear canvas & draw audio-reactive background atmosphere behind the bars
     ctx.clearRect(0, 0, width, height);
+
+    const activeTheme = themeRef.current;
+    const accentPrimary =
+      activeTheme === 'matrix'
+        ? 'rgba(74, 222, 128, '
+        : activeTheme === 'ocean'
+          ? 'rgba(56, 189, 248, '
+          : activeTheme === 'synthwave'
+            ? 'rgba(244, 114, 182, '
+            : 'rgba(251, 113, 133, ';
+    const accentSecondary =
+      activeTheme === 'matrix'
+        ? 'rgba(16, 185, 129, '
+        : activeTheme === 'ocean'
+          ? 'rgba(99, 102, 241, '
+          : activeTheme === 'synthwave'
+            ? 'rgba(251, 146, 60, '
+            : 'rgba(168, 85, 247, ';
+
+    if (hardwareAccelRef.current) {
+      // Seed ambient drifting ember particles once
+      if (bgParticlesRef.current.length === 0) {
+        for (let p = 0; p < 28; p++) {
+          bgParticlesRef.current.push({
+            x: Math.random(),
+            y: Math.random(),
+            r: 0.9 + Math.random() * 2.2,
+            speed: 0.0005 + Math.random() * 0.0011,
+            drift: (Math.random() - 0.5) * 0.0004,
+            alpha: 0.16 + Math.random() * 0.34,
+            phase: Math.random() * Math.PI * 2,
+          });
+        }
+      }
+
+      // Beat-synced center halo behind the spectrum bars
+      if (playing && bassPulse > 0.08) {
+        const cx = width * 0.5;
+        const cy = height * 0.66;
+        const glowRadius = Math.max(width, height) * (0.34 + bassPulse * 0.18);
+        const bgHalo = ctx.createRadialGradient(cx, cy, 4, cx, cy, glowRadius);
+        bgHalo.addColorStop(0, `${accentPrimary}${(0.08 + bassPulse * 0.14).toFixed(3)})`);
+        bgHalo.addColorStop(0.5, `${accentSecondary}${(0.04 + bassPulse * 0.08).toFixed(3)})`);
+        bgHalo.addColorStop(1, 'rgba(0,0,0,0)');
+        ctx.fillStyle = bgHalo;
+        ctx.fillRect(0, 0, width, height);
+      }
+
+      // Trigger expanding sonic shockwave ring on punchy bass transients
+      const nowMs = performance.now();
+      if (
+        playing &&
+        bassPulse > 0.62 &&
+        bassPulse - prevBassPulseRef.current > 0.035 &&
+        nowMs - lastRippleAtRef.current > 280
+      ) {
+        lastRippleAtRef.current = nowMs;
+        if (bgRipplesRef.current.length < 4) {
+          bgRipplesRef.current.push({
+            radius: Math.min(width, height) * 0.08,
+            maxRadius: Math.max(width, height) * 0.56,
+            alpha: 0.24,
+          });
+        }
+      }
+      prevBassPulseRef.current = bassPulse;
+
+      for (let rIdx = bgRipplesRef.current.length - 1; rIdx >= 0; rIdx--) {
+        const rp = bgRipplesRef.current[rIdx];
+        rp.radius += (2.8 + bassPulse * 3.2) * dtFactor;
+        rp.alpha -= 0.0045 * dtFactor;
+        if (rp.alpha <= 0.01 || rp.radius >= rp.maxRadius) {
+          bgRipplesRef.current.splice(rIdx, 1);
+          continue;
+        }
+        ctx.save();
+        ctx.beginPath();
+        ctx.ellipse(width * 0.5, height * 0.72, rp.radius, rp.radius * 0.52, 0, 0, Math.PI * 2);
+        ctx.strokeStyle = `${accentPrimary}${rp.alpha.toFixed(3)})`;
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      // Animate drifting atmospheric bokeh particles behind the spectrum
+      ctx.save();
+      for (let pIdx = 0; pIdx < bgParticlesRef.current.length; pIdx++) {
+        const pt = bgParticlesRef.current[pIdx];
+        const boost = playing ? 1 + bassPulse * 2.4 : 0.4;
+        pt.y -= pt.speed * boost * dtFactor;
+        pt.x += Math.sin(pt.phase + pt.y * 8) * 0.00035 * dtFactor + pt.drift * dtFactor;
+        if (pt.y < -0.04) {
+          pt.y = 1.04;
+          pt.x = Math.random();
+        }
+        if (pt.x < 0) pt.x += 1;
+        if (pt.x > 1) pt.x -= 1;
+
+        const px = pt.x * width;
+        const py = pt.y * height;
+        const pAlpha = pt.alpha * (playing ? 0.55 + bassPulse * 0.55 : 0.3);
+        ctx.fillStyle = `${pIdx % 2 === 0 ? accentPrimary : accentSecondary}${Math.min(0.65, pAlpha).toFixed(3)})`;
+        ctx.beginPath();
+        ctx.arc(px, py, pt.r * (playing ? 1 + bassPulse * 0.3 : 1), 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+    } else {
+      prevBassPulseRef.current = bassPulse;
+    }
 
     const maxBarHeight = Math.max(24, height - 10);
     const slotWidth = width / bars;
@@ -1639,7 +1757,7 @@ export default function Component() {
     const barW = Math.min(maxBarW, Math.max(2.5, slotWidth * 0.52));
     const startX = (slotWidth - barW) * 0.5;
     const radius = Math.min(barW * 0.45, 3.2);
-    const grad = getCanvasGradient(ctx, width, themeRef.current);
+    const grad = getCanvasGradient(ctx, width, activeTheme);
 
     const canRoundRect = typeof ctx.roundRect === 'function';
     const traceBars = (padX: number, padY: number, minH: number, rad: number) => {
@@ -4846,9 +4964,73 @@ export default function Component() {
                   )}
                 </div>
 
-                {/* Visualizer Canvas Stage */}
+                {/* Visualizer Canvas Stage & Living Aurora Backdrop */}
                 <div className="flex-1 relative flex flex-col items-center justify-center w-full min-h-[48vh] sm:min-h-[52vh] overflow-hidden max-w-full">
-                  <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_center,_var(--tw-gradient-stops))] from-red-900/15 via-[#1c0208]/45 to-[#0a0002] pointer-events-none" />
+                  {/* Soft album-art ambient wash */}
+                  {albumArtUrl && (
+                    <img
+                      src={albumArtUrl}
+                      alt=""
+                      onError={(e) => { (e.currentTarget as HTMLImageElement).style.display = 'none'; }}
+                      className="absolute inset-0 w-full h-full object-cover blur-3xl scale-125 opacity-[0.14] pointer-events-none select-none transition-opacity duration-700"
+                    />
+                  )}
+
+                  {/* Theme-reactive drifting aurora nebula orbs */}
+                  <div className="absolute inset-0 pointer-events-none overflow-hidden">
+                    <motion.div
+                      animate={{
+                        x: ['-6%', '8%', '-6%'],
+                        y: ['-4%', '6%', '-4%'],
+                        scale: isPlaying ? [1, 1.14, 1] : [0.96, 1.03, 0.96],
+                      }}
+                      transition={{ duration: 11, repeat: Infinity, ease: 'easeInOut' }}
+                      className={`absolute -top-12 left-[10%] w-[320px] sm:w-[460px] h-[320px] sm:h-[460px] rounded-full blur-[110px] opacity-40 transition-colors duration-700 ${
+                        theme === 'matrix'
+                          ? 'bg-emerald-500/35'
+                          : theme === 'ocean'
+                            ? 'bg-blue-600/40'
+                            : theme === 'synthwave'
+                              ? 'bg-pink-600/40'
+                              : 'bg-violet-600/35'
+                      }`}
+                    />
+                    <motion.div
+                      animate={{
+                        x: ['6%', '-8%', '6%'],
+                        y: ['4%', '-6%', '4%'],
+                        scale: isPlaying ? [1.08, 0.96, 1.08] : [1, 0.94, 1],
+                      }}
+                      transition={{ duration: 13, repeat: Infinity, ease: 'easeInOut' }}
+                      className={`absolute -bottom-12 right-[8%] w-[300px] sm:w-[440px] h-[300px] sm:h-[440px] rounded-full blur-[110px] opacity-40 transition-colors duration-700 ${
+                        theme === 'matrix'
+                          ? 'bg-lime-500/30'
+                          : theme === 'ocean'
+                            ? 'bg-cyan-500/35'
+                            : theme === 'synthwave'
+                              ? 'bg-amber-500/35'
+                              : 'bg-rose-600/40'
+                      }`}
+                    />
+
+                    {/* Rotating Studio Orbital Constellation Rings */}
+                    <div className="absolute inset-0 flex items-center justify-center">
+                      <motion.div
+                        animate={{ rotate: 360 }}
+                        transition={{ duration: isPlaying ? 26 : 48, repeat: Infinity, ease: 'linear' }}
+                        className="w-[320px] sm:w-[460px] h-[320px] sm:h-[460px] rounded-full border border-dashed border-white/[0.06]"
+                      />
+                      <motion.div
+                        animate={{ rotate: -360 }}
+                        transition={{ duration: isPlaying ? 38 : 64, repeat: Infinity, ease: 'linear' }}
+                        className="absolute w-[460px] sm:w-[680px] h-[460px] sm:h-[680px] rounded-full border border-rose-300/[0.05]"
+                      />
+                    </div>
+
+                    {/* Horizon Depth Vignette */}
+                    <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_center,transparent_25%,rgba(10,0,2,0.72)_100%)]" />
+                    <div className="absolute inset-x-0 bottom-0 h-24 bg-gradient-to-t from-[#120105] via-[#120105]/40 to-transparent" />
+                  </div>
                   
                   {!hasAudio && (
                     <div className="absolute inset-0 flex items-center justify-center flex-col pointer-events-none z-10 px-4">
