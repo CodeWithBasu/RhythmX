@@ -246,19 +246,17 @@ export default function Component() {
 
   const { user, loading: authLoading } = useAuth();
   const device = useDevice()
-  const activeBars = device === 'mobile' ? 76 : device === 'tablet' ? 108 : 140;
+  const activeBars = device === 'mobile' ? 48 : device === 'tablet' ? 64 : 80;
 
   const barsRef = useRef(activeBars)
 
   useEffect(() => {
     barsRef.current = activeBars
-    audioDataRef.current = new Array(activeBars).fill(0.015)
-    peakCapsRef.current = new Array(activeBars).fill(0.015)
+    audioDataRef.current = new Array(activeBars).fill(0.02)
   }, [activeBars])
 
   const [isPlaying, setIsPlaying] = useState(false)
-  const audioDataRef = useRef<number[]>(new Array(140).fill(0.015))
-  const peakCapsRef = useRef<number[]>(new Array(140).fill(0.015))
+  const audioDataRef = useRef<number[]>(new Array(80).fill(0.02))
   const [currentTrack, setCurrentTrack] = useState<string>("~/ 2 Million")
   const [hasAudio, setHasAudio] = useState(true)
   const [isInitialized, setIsInitialized] = useState(false)
@@ -1259,7 +1257,7 @@ export default function Component() {
 
       analyserRef.current = audioContextRef.current.createAnalyser();
       analyserRef.current.fftSize = 2048;
-      analyserRef.current.smoothingTimeConstant = 0.45;
+      analyserRef.current.smoothingTimeConstant = 0.32;
 
       if (!sourceRef.current) {
         sourceRef.current = audioContextRef.current.createMediaElementSource(audioRef.current);
@@ -1286,27 +1284,24 @@ export default function Component() {
     }
     const grad = ctx.createLinearGradient(0, 0, Math.max(1, width), 0);
     if (activeTheme === 'synthwave') {
-      grad.addColorStop(0, '#ec4899');
-      grad.addColorStop(0.32, '#a855f7');
-      grad.addColorStop(0.68, '#f97316');
-      grad.addColorStop(1, '#facc15');
+      grad.addColorStop(0, 'hsl(320, 92%, 62%)');
+      grad.addColorStop(0.5, 'hsl(10, 92%, 62%)');
+      grad.addColorStop(1, 'hsl(60, 92%, 62%)');
     } else if (activeTheme === 'matrix') {
-      grad.addColorStop(0, '#059669');
-      grad.addColorStop(0.45, '#22c55e');
-      grad.addColorStop(1, '#86efac');
+      grad.addColorStop(0, 'hsl(120, 100%, 52%)');
+      grad.addColorStop(1, 'hsl(120, 100%, 66%)');
     } else if (activeTheme === 'ocean') {
-      grad.addColorStop(0, '#1d4ed8');
-      grad.addColorStop(0.4, '#0ea5e9');
-      grad.addColorStop(0.75, '#06b6d4');
-      grad.addColorStop(1, '#67e8f9');
+      grad.addColorStop(0, 'hsl(220, 92%, 60%)');
+      grad.addColorStop(0.5, 'hsl(190, 92%, 62%)');
+      grad.addColorStop(1, 'hsl(160, 92%, 64%)');
     } else {
-      grad.addColorStop(0, '#9333ea');
-      grad.addColorStop(0.18, '#6366f1');
-      grad.addColorStop(0.38, '#3b82f6');
-      grad.addColorStop(0.56, '#06b6d4');
-      grad.addColorStop(0.74, '#22c55e');
-      grad.addColorStop(0.9, '#eab308');
-      grad.addColorStop(1, '#f97316');
+      // Classic neon spectrum: Violet (280) -> Blue (218) -> Cyan (172) -> Green (125) -> Yellow (72) -> Orange (30)
+      grad.addColorStop(0, 'hsl(280, 92%, 62%)');
+      grad.addColorStop(0.25, 'hsl(218, 92%, 62%)');
+      grad.addColorStop(0.45, 'hsl(172, 92%, 62%)');
+      grad.addColorStop(0.65, 'hsl(125, 92%, 62%)');
+      grad.addColorStop(0.84, 'hsl(72, 92%, 62%)');
+      grad.addColorStop(1, 'hsl(30, 92%, 62%)');
     }
     visualizerGradientRef.current = { theme: activeTheme, width, gradient: grad };
     return grad;
@@ -1322,17 +1317,14 @@ export default function Component() {
     if (width <= 0 || height <= 0) return false;
 
     const bars = barsRef.current;
-    const prevVals = audioDataRef.current;
-    const peaks = peakCapsRef.current;
-    if (prevVals.length !== bars) {
-      audioDataRef.current = new Array(bars).fill(0.015);
-      peakCapsRef.current = new Array(bars).fill(0.015);
+    if (audioDataRef.current.length !== bars) {
+      audioDataRef.current = new Array(bars).fill(0.02);
     }
 
     const dtFactor = Math.min(2.5, Math.max(0.4, dtMs / 16.667));
     const playing = isPlayingRef.current;
     const analyser = analyserRef.current;
-    const targets = new Array<number>(bars).fill(0.015);
+    const targets = new Array<number>(bars).fill(0.02);
 
     if (playing && analyser) {
       const bufferLength = analyser.frequencyBinCount;
@@ -1344,7 +1336,7 @@ export default function Component() {
 
       const sampleRate = audioContextRef.current?.sampleRate || 44100;
       const nyquist = sampleRate / 2;
-      const minFreq = 26;
+      const minFreq = 24;
       const maxFreq = Math.min(13500, nyquist * 0.85);
       const ratio = maxFreq / minFreq;
 
@@ -1362,149 +1354,86 @@ export default function Component() {
           sumBin += val;
         }
         const avgBin = sumBin / (bin1 - bin0 + 1);
-        const combined = (peakBin * 0.68 + avgBin * 0.32) / 255;
+        const combined = (peakBin * 0.65 + avgBin * 0.35) / 255;
 
+        // Emphasize lower/bass bars without hard ceiling clamp so kicks stay punchy and expressive
         const normPos = i / Math.max(1, bars - 1);
-        const bassBoost = normPos < 0.38 ? 1.24 - normPos * 0.28 : normPos > 0.62 ? 1.0 + (normPos - 0.62) * 0.38 : 1.0;
-        const cleanSignal = Math.max(0, combined - 0.1) / 0.9;
-        const shaped = Math.tanh(Math.pow(cleanSignal * bassBoost, 0.86) * 1.48) * 0.96;
-        targets[i] = Math.max(0.018, Math.min(0.98, shaped));
+        const bassWeight = normPos < 0.36 ? 1.32 - normPos * 0.35 : normPos > 0.68 ? 1.0 + (normPos - 0.68) * 0.36 : 1.04;
+        const cleanSignal = Math.max(0, combined - 0.08) / 0.92;
+        const shaped = Math.tanh(Math.pow(cleanSignal * bassWeight, 0.84) * 1.58) * 0.97;
+        targets[i] = Math.max(0.02, Math.min(0.98, shaped));
       }
 
-      // Light 3-tap spatial smoothing keeps valleys clean without jitter spikes
+      // Light 3-tap spatial smoothing keeps bar heights organic and jitter-free
       for (let i = 1; i < bars - 1; i++) {
         targets[i] = targets[i - 1] * 0.16 + targets[i] * 0.68 + targets[i + 1] * 0.16;
       }
     }
 
-    const attackAlpha = 1 - Math.pow(1 - 0.64, dtFactor);
-    const releaseAlpha = 1 - Math.pow(1 - 0.24, dtFactor);
+    // Fast beat attack + smooth elastic release compensated for 60-120fps refresh rates
+    const attackAlpha = 1 - Math.pow(1 - 0.72, dtFactor);
+    const releaseAlpha = 1 - Math.pow(1 - 0.28, dtFactor);
     let maxEnergy = 0;
 
     for (let i = 0; i < bars; i++) {
-      const prev = audioDataRef.current[i] || 0.015;
+      const prev = audioDataRef.current[i] || 0.02;
       const tgt = targets[i];
       const next = tgt > prev
         ? prev + (tgt - prev) * attackAlpha
         : prev + (tgt - prev) * releaseAlpha;
       audioDataRef.current[i] = next;
       if (next > maxEnergy) maxEnergy = next;
-
-      const prevPeak = peakCapsRef.current[i] || 0.015;
-      const nextPeak = next >= prevPeak ? next : Math.max(0.015, prevPeak - 0.0075 * dtFactor);
-      peakCapsRef.current[i] = nextPeak;
     }
 
-    // Clear & Draw High-DPI Spectrum Graph + Rounded Bars + Mirror Base Floor
+    // Clear & Draw Pure Bold Rounded Vertical Bars from the bottom baseline
     ctx.clearRect(0, 0, width, height);
 
-    const baseY = height * 0.78;
-    const maxUpHeight = Math.max(24, baseY - 14);
-    const maxReflectHeight = Math.max(10, height - baseY - 8);
+    const maxBarHeight = Math.max(24, height - 10);
     const slotWidth = width / bars;
-    const gap = bars > 100 ? Math.max(1.5, slotWidth * 0.24) : Math.max(1.5, slotWidth * 0.26);
-    const barW = Math.max(1.5, slotWidth - gap);
-    const radius = Math.min(barW / 2, 4);
+    const gap = Math.max(2, slotWidth * 0.24);
+    const barW = Math.min(10, Math.max(2.5, slotWidth - gap));
+    const totalGroupWidth = bars * slotWidth;
+    const startX = (width - totalGroupWidth) * 0.5 + (slotWidth - barW) * 0.5;
+    const radius = Math.min(barW * 0.45, 4);
     const grad = getCanvasGradient(ctx, width, themeRef.current);
 
-    // 1. Subtle glowing area waveform contour behind bars ("more graph")
-    ctx.save();
-    ctx.beginPath();
-    ctx.moveTo(0, baseY);
-    for (let i = 0; i < bars; i++) {
-      const cx = i * slotWidth + slotWidth * 0.5;
-      const topY = baseY - audioDataRef.current[i] * maxUpHeight;
-      if (i === 0) {
-        ctx.lineTo(cx, topY);
-      } else {
-        const prevX = (i - 1) * slotWidth + slotWidth * 0.5;
-        const prevY = baseY - audioDataRef.current[i - 1] * maxUpHeight;
-        const midX = (prevX + cx) * 0.5;
-        ctx.quadraticCurveTo(prevX, prevY, midX, (prevY + topY) * 0.5);
+    const canRoundRect = typeof ctx.roundRect === 'function';
+    const traceBars = (padX: number, padY: number, minH: number, rad: number) => {
+      ctx.beginPath();
+      for (let i = 0; i < bars; i++) {
+        const val = audioDataRef.current[i];
+        if (padX > 0 && val <= 0.04) continue;
+        const barH = Math.max(minH, val * maxBarHeight) + padY;
+        const x = startX + i * slotWidth - padX;
+        const y = Math.max(0, height - barH);
+        const w = barW + padX * 2;
+        if (canRoundRect) {
+          ctx.roundRect(x, y, w, barH, [rad, rad, 1, 1]);
+        } else {
+          ctx.rect(x, y, w, barH);
+        }
       }
-    }
-    const lastX = (bars - 1) * slotWidth + slotWidth * 0.5;
-    const lastY = baseY - audioDataRef.current[bars - 1] * maxUpHeight;
-    ctx.lineTo(lastX, lastY);
-    ctx.lineTo(width, baseY);
-    ctx.closePath();
-    ctx.globalAlpha = playing ? 0.14 : 0.05;
-    ctx.fillStyle = grad;
-    ctx.fill();
+      ctx.fill();
+    };
 
-    // Glowing top stroke along spectrum wave
-    ctx.beginPath();
-    for (let i = 0; i < bars; i++) {
-      const cx = i * slotWidth + slotWidth * 0.5;
-      const topY = baseY - audioDataRef.current[i] * maxUpHeight;
-      if (i === 0) ctx.moveTo(cx, topY);
-      else {
-        const prevX = (i - 1) * slotWidth + slotWidth * 0.5;
-        const prevY = baseY - audioDataRef.current[i - 1] * maxUpHeight;
-        ctx.quadraticCurveTo(prevX, prevY, (prevX + cx) * 0.5, (prevY + topY) * 0.5);
-      }
-    }
-    ctx.globalAlpha = playing ? 0.55 : 0.2;
-    ctx.strokeStyle = grad;
-    ctx.lineWidth = 1.5;
-    ctx.stroke();
-    ctx.restore();
-
-    // 2. Main crisp bars & grounded base floor
-    ctx.save();
-    ctx.fillStyle = grad;
     if (playing && hardwareAccelRef.current) {
-      ctx.shadowColor = 'rgba(244, 63, 94, 0.25)';
-      ctx.shadowBlur = 8;
+      ctx.save();
+      ctx.fillStyle = grad;
+      ctx.globalAlpha = 0.18;
+      traceBars(1.5, 2, 4, radius + 1);
+      ctx.restore();
     }
 
-    for (let i = 0; i < bars; i++) {
-      const val = audioDataRef.current[i];
-      const barH = Math.max(3, val * maxUpHeight);
-      const x = i * slotWidth + gap * 0.5;
-      const y = baseY - barH;
-      ctx.globalAlpha = playing ? 0.88 : 0.3;
-      ctx.beginPath();
-      ctx.roundRect(x, y, barW, barH, [radius, radius, 1, 1]);
-      ctx.fill();
-
-      // Floating peak cap
-      const peakVal = peakCapsRef.current[i];
-      if (peakVal > 0.06 && playing) {
-        const peakY = baseY - peakVal * maxUpHeight - 3.5;
-        ctx.globalAlpha = 0.72;
-        ctx.beginPath();
-        ctx.roundRect(x, Math.max(2, peakY), barW, 2, 1);
-        ctx.fill();
-      }
-    }
-    ctx.restore();
-
-    // 3. Soft lower-stage mirror reflection under the baseline
     ctx.save();
-    ctx.fillStyle = grad;
-    for (let i = 0; i < bars; i++) {
-      const val = audioDataRef.current[i];
-      const refH = Math.max(1.5, val * maxReflectHeight);
-      const x = i * slotWidth + gap * 0.5;
-      ctx.globalAlpha = playing ? 0.18 : 0.06;
-      ctx.beginPath();
-      ctx.roundRect(x, baseY + 2, barW, refH, [1, 1, radius, radius]);
-      ctx.fill();
-    }
-    ctx.restore();
-
-    // Subtle crisp baseline divider
-    ctx.save();
-    ctx.fillStyle = playing ? grad : 'rgba(255,255,255,0.16)';
-    ctx.globalAlpha = playing ? 0.35 : 0.2;
-    ctx.fillRect(0, baseY, width, 1);
+    ctx.fillStyle = playing ? grad : 'rgba(255, 255, 255, 0.22)';
+    ctx.globalAlpha = playing ? 0.96 : 0.45;
+    traceBars(0, 0, 3, radius);
     ctx.restore();
 
     return playing || maxEnergy > 0.025;
   }, [getCanvasGradient]);
 
-  // Size canvas cleanly to match container DPI without layout reads inside RAF
+  // Size canvas cleanly to match container DPI using true layout size (unaffected by expand scale)
   useEffect(() => {
     const canvas = visualizerCanvasRef.current;
     if (!canvas || !isPlayerExpanded) return;
@@ -1512,16 +1441,17 @@ export default function Component() {
     if (!parent) return;
 
     const syncSize = () => {
-      const rect = parent.getBoundingClientRect();
-      if (rect.width <= 0 || rect.height <= 0) return;
+      const w = parent.clientWidth;
+      const h = parent.clientHeight;
+      if (w <= 0 || h <= 0) return;
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
-      canvas.width = Math.round(rect.width * dpr);
-      canvas.height = Math.round(rect.height * dpr);
+      canvas.width = Math.round(w * dpr);
+      canvas.height = Math.round(h * dpr);
       const ctx = canvas.getContext('2d');
       if (ctx) {
         ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       }
-      visualizerSizeRef.current = { width: rect.width, height: rect.height };
+      visualizerSizeRef.current = { width: w, height: h };
       visualizerGradientRef.current = null;
       drawVisualizerFrame(16.667);
     };
@@ -4632,8 +4562,8 @@ export default function Component() {
                     </div>
                   )}
 
-                  <div className="w-full flex-1 flex items-end justify-center px-3 sm:px-6 pt-16 pb-2 z-10 max-h-[520px]">
-                    <div className="relative w-full h-full min-h-[38vh] sm:min-h-[44vh]">
+                  <div className="w-full max-w-6xl mx-auto flex-1 flex items-end justify-center px-3 sm:px-6 pt-16 pb-2 z-10 max-h-[540px]">
+                    <div className="relative w-full h-[46vh] sm:h-[52vh] max-h-[520px]">
                       <canvas
                         ref={visualizerCanvasRef}
                         className="w-full h-full block pointer-events-none"
