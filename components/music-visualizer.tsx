@@ -4,7 +4,7 @@ import { SlideTabs } from "@/components/ui/slide-tabs";
 import GlassSurface from "@/components/ui/glass-surface";
 import React, { useState, useEffect, useRef, useMemo, useCallback } from "react"
 import { motion, AnimatePresence } from "framer-motion"
-import { Upload, Home, Search, Library, PlusCircle, Database, Share2, Users, SkipBack, SkipForward, Shuffle, Repeat, Headphones, Github, Linkedin, Globe, ChevronDown, ChevronUp, User, ChevronLeft, ChevronRight, X, Mail, Send, Check, Heart, AlertCircle, RotateCcw, Sparkles, Clock, FolderOpen, ListMusic, Disc3, Play, Pause, FileAudio, ImagePlus, Trash2, Pencil, Volume2, VolumeX } from "lucide-react"
+import { Upload, Home, Search, Library, PlusCircle, Database, Share2, Users, SkipBack, SkipForward, Shuffle, Repeat, Headphones, Github, Linkedin, Globe, ChevronDown, ChevronUp, User, ChevronLeft, ChevronRight, X, Mail, Send, Check, Heart, AlertCircle, RotateCcw, Sparkles, Clock, FolderOpen, ListMusic, Disc3, Play, Pause, FileAudio, ImagePlus, Trash2, Pencil, Volume2, VolumeX, Calendar, Copy, ExternalLink, Gauge, Globe2, Music2, Radio, ArrowDown } from "lucide-react"
 import Link from "next/link"
 import { ProfileDropdown } from "@/components/ui/profile-dropdown";
 import PulseHeart from "@/components/ui/pulse-heart";
@@ -23,8 +23,21 @@ const DEFAULT_TEXT = [
 
 const API_BASE = process.env.NEXT_PUBLIC_BASE_URL || '';
 
+interface TrackInsights {
+  artistName?: string;
+  albumName?: string;
+  genre?: string;
+  releaseYear?: string;
+  country?: string;
+  artworkUrl?: string;
+  artistBio?: string;
+  wikiUrl?: string;
+  artistThumbnail?: string;
+}
+
 const artworkCache = new Map<string, string | null>();
 const artworkInFlight = new Map<string, Promise<string | null>>();
+const trackInsightsCache = new Map<string, TrackInsights>();
 
 const fetchCachedArtwork = (rawTitle: string): Promise<string | null> => {
   const cleanTitle = rawTitle.replace('~/', '').trim();
@@ -58,12 +71,23 @@ const formatRowDuration = (seconds?: number) => {
   return `${m}:${s.toString().padStart(2, '0')}`;
 };
 
-const getSongSubtitle = (song: any) => {
-  let artist = typeof song?.artist === 'string' ? song.artist.trim() : '';
-  if (!artist || artist.toLowerCase() === 'unknown artist') {
-    const parenMatch = typeof song?.title === 'string' ? song.title.match(/\(([^)]+)\)\s*$/) : null;
-    artist = parenMatch ? parenMatch[1].trim() : 'RhythmX';
+const resolveSongArtist = (song: any, fetchedArtistName?: string): string => {
+  const raw = typeof song?.artist === 'string' ? song.artist.trim() : '';
+  if (raw && !/^unknown artist|local audio file$/i.test(raw)) {
+    return raw;
   }
+  if (fetchedArtistName && fetchedArtistName.trim()) {
+    return fetchedArtistName.trim();
+  }
+  const parenMatch = typeof song?.title === 'string' ? song.title.match(/\(([^)]+)\)\s*$/) : null;
+  if (parenMatch?.[1]?.trim()) {
+    return parenMatch[1].trim();
+  }
+  return 'RhythmX';
+};
+
+const getSongSubtitle = (song: any) => {
+  const artist = resolveSongArtist(song);
   const parts = [artist];
   if (song?.language && song.language !== 'Unknown') parts.push(song.language);
   const dur = formatRowDuration(song?.duration);
@@ -536,8 +560,13 @@ export default function Component() {
   const [isShuffle, setIsShuffle] = useState(false)
   const [isRepeat, setIsRepeat] = useState(false)
   const [is8DMode, setIs8DMode] = useState(false)
+  const [playbackRate, setPlaybackRate] = useState<number>(1)
   const [albumArtUrl, setAlbumArtUrl] = useState<string | null>(null)
+  const [trackInsights, setTrackInsights] = useState<TrackInsights | null>(null)
+  const [isFetchingInsights, setIsFetchingInsights] = useState(false)
+  const [isArtistBioExpanded, setIsArtistBioExpanded] = useState(false)
   const [isPlayerExpanded, setIsPlayerExpanded] = useState(false)
+  const detailsSectionRef = useRef<HTMLDivElement | null>(null)
 
   const activeModal = editingTrack
     ? 'edit'
@@ -1124,40 +1153,105 @@ export default function Component() {
     }
   };
 
-  // Fetch Album Art fallback when track lacks embedded/saved artwork
-  const fetchAlbumArt = async (title: string, signal?: AbortSignal) => {
+  // Fetch real track metadata (iTunes) & artist biography summary (Wikipedia) with clean cache + abort support
+  const fetchTrackInsights = async (title: string, songObj: any, signal?: AbortSignal) => {
+    const cleanTitle = title.replace('~/', '').trim();
+    if (!cleanTitle) return;
+
+    setIsArtistBioExpanded(false);
+    const cached = trackInsightsCache.get(cleanTitle);
+    if (cached) {
+      setTrackInsights(cached);
+      if (!songObj?.imageUrl && cached.artworkUrl) {
+        setAlbumArtUrl(cached.artworkUrl);
+      }
+      return;
+    }
+
+    setTrackInsights(null);
+    setIsFetchingInsights(true);
     try {
-      const cleanTitle = title.replace('~/', '').trim();
-      const res = await fetch(
-        `https://itunes.apple.com/search?term=${encodeURIComponent(cleanTitle)}&entity=song&limit=1`,
-        { signal }
-      );
-      const data = await res.json();
-      if (signal?.aborted) return;
-      if (data.results && data.results.length > 0) {
-        const highResUrl = data.results[0].artworkUrl100.replace('100x100', '600x600');
-        setAlbumArtUrl(highResUrl);
-      } else {
+      const nextInsights: TrackInsights = {};
+      if (!songObj?.imageUrl && streamingQualityRef.current !== 'Data Saver') {
         setAlbumArtUrl(null);
       }
-    } catch (e: any) {
-      if (e?.name !== 'AbortError') {
-        console.error('Failed to fetch album art', e);
-        setAlbumArtUrl(null);
+
+      const rawArtist = resolveSongArtist(songObj);
+      const searchHint = rawArtist !== 'RhythmX' && !cleanTitle.toLowerCase().includes(rawArtist.toLowerCase())
+        ? `${cleanTitle} ${rawArtist}`
+        : cleanTitle;
+
+      try {
+        const res = await fetch(
+          `https://itunes.apple.com/search?term=${encodeURIComponent(searchHint)}&entity=song&limit=1`,
+          { signal }
+        );
+        const data = await res.json();
+        if (signal?.aborted) return;
+        const hit = data?.results?.[0];
+        if (hit) {
+          if (hit.artworkUrl100) {
+            nextInsights.artworkUrl = hit.artworkUrl100.replace('100x100', '600x600');
+            if (!songObj?.imageUrl && streamingQualityRef.current !== 'Data Saver') {
+              setAlbumArtUrl(nextInsights.artworkUrl || null);
+            }
+          }
+          if (hit.artistName) nextInsights.artistName = hit.artistName;
+          if (hit.collectionName) nextInsights.albumName = hit.collectionName;
+          if (hit.primaryGenreName) nextInsights.genre = hit.primaryGenreName;
+          if (typeof hit.releaseDate === 'string' && hit.releaseDate.length >= 4) {
+            nextInsights.releaseYear = hit.releaseDate.slice(0, 4);
+          }
+          if (hit.country) nextInsights.country = hit.country;
+        }
+      } catch (e: any) {
+        if (e?.name === 'AbortError') return;
+      }
+
+      const artistForWiki = resolveSongArtist(songObj, nextInsights.artistName)
+        .split(/[,&]|feat\.?|ft\.?/i)[0]
+        ?.trim();
+
+      if (artistForWiki && artistForWiki !== 'RhythmX' && streamingQualityRef.current !== 'Data Saver') {
+        try {
+          const wikiRes = await fetch(
+            `https://en.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(artistForWiki)}`,
+            { signal }
+          );
+          if (wikiRes.ok) {
+            const wikiData = await wikiRes.json();
+            if (signal?.aborted) return;
+            if (wikiData?.type !== 'disambiguation' && typeof wikiData?.extract === 'string' && wikiData.extract.trim()) {
+              nextInsights.artistBio = wikiData.extract.trim();
+              nextInsights.wikiUrl = wikiData?.content_urls?.desktop?.page;
+              nextInsights.artistThumbnail = wikiData?.thumbnail?.source;
+            }
+          }
+        } catch (e: any) {
+          if (e?.name === 'AbortError') return;
+        }
+      }
+
+      if (!signal?.aborted) {
+        trackInsightsCache.set(cleanTitle, nextInsights);
+        setTrackInsights(nextInsights);
+      }
+    } finally {
+      if (!signal?.aborted) {
+        setIsFetchingInsights(false);
       }
     }
   };
 
-  // Listen for track changes to refetch lyrics and missing album art cleanly
+  // Listen for track changes to refetch lyrics, album art, and artist/song insights cleanly
   useEffect(() => {
     if (!currentTrack || currentTrack === '~/ 2 Million') return;
     const controller = new AbortController();
     fetchSyncedLyrics(currentTrack, controller.signal, currentSongObjRef.current);
-    if (!currentSongObjRef.current?.imageUrl && streamingQualityRef.current !== 'Data Saver') {
-      fetchAlbumArt(currentTrack, controller.signal);
-    } else if (currentSongObjRef.current?.imageUrl) {
+    if (currentSongObjRef.current?.imageUrl) {
       setAlbumArtUrl(currentSongObjRef.current.imageUrl);
     }
+    fetchTrackInsights(currentTrack, currentSongObjRef.current, controller.signal);
     return () => controller.abort();
   }, [currentTrack]);
 
@@ -1629,6 +1723,16 @@ export default function Component() {
       return next;
     });
   }, []);
+
+  const cyclePlaybackRate = useCallback(() => {
+    setPlaybackRate((prev) => (prev === 1 ? 1.25 : prev === 1.25 ? 0.85 : 1));
+  }, []);
+
+  useEffect(() => {
+    if (audioRef.current) {
+      audioRef.current.playbackRate = playbackRate;
+    }
+  }, [playbackRate, currentTrack]);
 
   const addToQueue = useCallback((song: any) => {
     if (!song) return;
@@ -2163,6 +2267,40 @@ export default function Component() {
     () => (searchQuery.trim() ? songs.filter((s) => matchesSearchTerm(s, searchQuery)) : []),
     [songs, searchQuery, matchesSearchTerm]
   );
+
+  const resolvedArtistName = useMemo(
+    () => resolveSongArtist(currentSongObj, trackInsights?.artistName),
+    [currentSongObj, trackInsights?.artistName]
+  );
+
+  const { artistCatalogTracks, relatedMixTracks } = useMemo(() => {
+    const currentKey = currentSongObj?.id || currentSongObj?._id || currentSongObj?.title;
+    const artistLower = resolvedArtistName.toLowerCase();
+    const primaryArtistToken = artistLower.split(/[,&]|feat\.?|ft\.?/i)[0]?.trim() || '';
+    const hasRealArtist = artistLower !== 'rhythmx' && primaryArtistToken.length > 1;
+
+    const byArtist = hasRealArtist
+      ? songs.filter((s) => {
+          const sKey = s.id || s._id || s.title;
+          if (sKey === currentKey) return false;
+          const sArtist = resolveSongArtist(s).toLowerCase();
+          return sArtist.includes(primaryArtistToken) || String(s.title || '').toLowerCase().includes(primaryArtistToken);
+        })
+      : [];
+
+    const curLang = currentSongObj?.language;
+    const curMood = currentSongObj?.mood;
+    const byVibe = songs
+      .filter((s) => {
+        const sKey = s.id || s._id || s.title;
+        if (sKey === currentKey) return false;
+        if (byArtist.some((a) => (a.id || a._id || a.title) === sKey)) return false;
+        return (curMood && s.mood === curMood) || (curLang && s.language === curLang);
+      })
+      .slice(0, 6);
+
+    return { artistCatalogTracks: byArtist, relatedMixTracks: byVibe };
+  }, [songs, currentSongObj, resolvedArtistName]);
 
   const searchSuggestionChips = useMemo(() => {
     const baseMoods = ['Romantic', 'Sad', 'Flight', 'Party'];
@@ -4708,11 +4846,19 @@ export default function Component() {
                           <div className="text-lg sm:text-2xl md:text-3xl font-bold tracking-tight text-white truncate drop-shadow-md mb-1">
                             {currentTrack}
                           </div>
-                          {currentSongObj?.artist && (
-                            <div className="text-xs sm:text-sm md:text-base text-white/60 font-medium truncate">
-                              {currentSongObj.artist}
-                            </div>
-                          )}
+                          <button
+                            type="button"
+                            onClick={() => detailsSectionRef.current?.scrollIntoView({ behavior: 'smooth' })}
+                            className="text-left text-xs sm:text-sm md:text-base text-rose-200/80 hover:text-white font-medium truncate transition-colors flex items-center gap-1.5 max-w-full cursor-pointer"
+                          >
+                            <span className="truncate">{resolvedArtistName}</span>
+                            {trackInsights?.albumName && (
+                              <span className="text-white/45 truncate hidden sm:inline">• {trackInsights.albumName}</span>
+                            )}
+                            {trackInsights?.releaseYear && (
+                              <span className="text-white/45 shrink-0 hidden sm:inline">• {trackInsights.releaseYear}</span>
+                            )}
+                          </button>
                         </div>
                         
                         {currentSongObj && !currentSongObj.isLocal && (
@@ -4802,31 +4948,60 @@ export default function Component() {
               </div>
             )}
 
-            {/* Extras (Theme / 8D Audio / Mute) */}
-            <div className="flex flex-wrap items-center justify-center gap-3 pt-4 border-t border-white/5">
+            {/* Extras (Theme / 8D Audio / Mute / Speed / Details Jump) */}
+            <div className="flex flex-wrap items-center justify-center gap-2.5 sm:gap-3 pt-4 border-t border-white/10">
               <button
                 type="button"
                 onClick={toggleMute}
                 aria-label={isMuted ? 'Unmute audio' : 'Mute audio'}
-                className={`px-3.5 py-2 rounded-full text-[10px] sm:text-xs font-bold tracking-wider transition-all flex items-center gap-1.5 ${
+                className={`px-3.5 py-2 rounded-full text-[10px] sm:text-xs font-bold tracking-wider transition-all flex items-center gap-1.5 border ${
                   isMuted
-                    ? 'bg-red-600/80 text-white'
-                    : 'bg-white/5 text-white/60 hover:bg-white/10 hover:text-white'
+                    ? 'bg-red-600/80 border-red-400/50 text-white'
+                    : 'bg-white/[0.06] border-white/10 text-white/70 hover:bg-white/[0.14] hover:text-white'
                 }`}
               >
                 {isMuted ? <VolumeX className="w-3.5 h-3.5" /> : <Volume2 className="w-3.5 h-3.5" />}
                 {isMuted ? 'MUTED' : 'SOUND'}
               </button>
-              <button onClick={() => setIs8DMode(!is8DMode)} className={`px-4 py-2 rounded-full text-[10px] sm:text-xs font-bold tracking-wider transition-all ${is8DMode ? 'bg-red-600 text-white shadow-[0_0_15px_rgba(168,85,247,0.5)]' : 'bg-white/5 text-white/50 hover:bg-white/10 hover:text-white'}`}>
+              <button
+                type="button"
+                onClick={() => setIs8DMode(!is8DMode)}
+                className={`px-4 py-2 rounded-full text-[10px] sm:text-xs font-bold tracking-wider transition-all border ${
+                  is8DMode
+                    ? 'bg-gradient-to-r from-red-600 to-rose-500 border-rose-400/50 text-white shadow-[0_0_18px_rgba(244,63,94,0.45)]'
+                    : 'bg-white/[0.06] border-white/10 text-white/65 hover:bg-white/[0.14] hover:text-white'
+                }`}
+              >
                 <span className="flex items-center gap-2"><Headphones className="w-3 h-3 sm:w-4 sm:h-4" />8D AUDIO {is8DMode ? 'ON' : 'OFF'}</span>
               </button>
-              <div className="flex gap-2 bg-white/5 p-1 rounded-full">
+              <button
+                type="button"
+                onClick={cyclePlaybackRate}
+                aria-label="Cycle playback speed"
+                className={`px-3.5 py-2 rounded-full text-[10px] sm:text-xs font-bold tracking-wider transition-all border flex items-center gap-1.5 ${
+                  playbackRate !== 1
+                    ? 'bg-amber-500/20 border-amber-400/40 text-amber-200'
+                    : 'bg-white/[0.06] border-white/10 text-white/65 hover:bg-white/[0.14] hover:text-white'
+                }`}
+              >
+                <Gauge className="w-3.5 h-3.5" />
+                <span>{playbackRate}x</span>
+              </button>
+              <div className="flex gap-1.5 bg-white/[0.06] border border-white/10 p-1 rounded-full">
                 {["neon", "synthwave", "matrix", "ocean"].map((t) => (
-                  <button key={t} onClick={() => setTheme(t)} className={`px-3 sm:px-4 py-1.5 rounded-full text-[10px] sm:text-xs font-bold uppercase tracking-wider transition-all ${theme === t ? 'bg-white text-black shadow-md' : 'text-white/50 hover:text-white'}`}>
+                  <button key={t} onClick={() => setTheme(t)} className={`px-3 sm:px-4 py-1.5 rounded-full text-[10px] sm:text-xs font-bold uppercase tracking-wider transition-all ${theme === t ? 'bg-white text-black shadow-md' : 'text-white/55 hover:text-white'}`}>
                     {t}
                   </button>
                 ))}
               </div>
+              <button
+                type="button"
+                onClick={() => detailsSectionRef.current?.scrollIntoView({ behavior: 'smooth' })}
+                className="px-3.5 py-2 rounded-full text-[10px] sm:text-xs font-bold tracking-wider bg-white/[0.06] hover:bg-white/[0.14] border border-white/10 text-rose-200 hover:text-white transition-all flex items-center gap-1.5"
+              >
+                <span>Song &amp; Artist</span>
+                <ArrowDown className="w-3.5 h-3.5" />
+              </button>
             </div>
 
             {playQueue.length > 0 && (
@@ -4876,179 +5051,435 @@ export default function Component() {
         </div>
         </div>
 
-        {/* SCROLLABLE BELOW CARDS SECTION */}
+        {/* SCROLLABLE BELOW CARDS SECTION: MATTE-GLASS SONG & ARTIST BENTO */}
         {isPlayerExpanded && (
-          <div className={`w-full mx-auto px-4 sm:px-6 py-6 flex flex-col gap-8 relative z-20 pb-32 transition-all duration-500 ${isLyricsExpanded ? 'max-w-5xl' : 'max-w-2xl'}`}>
-            
-            {/* LYRICS PREVIEW CARD */}
-            {lyrics.length > 0 ? (
-              <div className={`shadow-2xl transition-all duration-500 ${isLyricsExpanded ? "rounded-3xl min-h-[85vh] flex flex-col pt-12 pb-24 px-6 sm:px-12 md:px-16" : "rounded-2xl relative p-6 max-h-[300px] overflow-hidden group"}`} style={{ backgroundColor: lyricsBgColor }}>
-                <div className="flex justify-between items-center mb-6 shrink-0">
-                  <h3 className="text-white font-bold text-lg md:text-2xl">Lyrics</h3>
-                    <div className="flex gap-2 sm:gap-3">
-                      <button 
-                        onClick={() => {
-                          const text = lyrics.map(l => l.text).join('\n');
-                          const blob = new Blob([text], { type: 'text/plain' });
-                          const url = URL.createObjectURL(blob);
-                          const a = document.createElement('a');
-                          a.href = url;
-                          a.download = `${currentTrack.replace('~/', '').trim()} - Lyrics.txt`;
-                          a.click();
-                          URL.revokeObjectURL(url);
-                        }}
-                        style={{ backgroundColor: lyricsBgColor }}
-                        className="text-white px-3 sm:px-4 py-1.5 rounded-full text-xs sm:text-sm font-bold border border-white/20 hover:bg-white/10 transition-colors flex items-center gap-2"
-                      >
-                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
-                        <span className="hidden sm:inline">Download</span>
-                      </button>
-                      <button 
-                        onClick={() => setIsLyricsExpanded(!isLyricsExpanded)}
-                        className="bg-white text-black px-4 py-1.5 rounded-full text-sm font-bold hover:scale-105 transition-transform"
-                      >
-                        {isLyricsExpanded ? 'Close' : 'Show full'}
-                      </button>
+          <div
+            ref={detailsSectionRef}
+            className="w-full max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-8 flex flex-col gap-6 relative z-20 pb-32"
+          >
+            {/* 1. SONG SPECS & QUICK ACTIONS MATTE-GLASS STRIP */}
+            {!isLyricsExpanded && (
+              <div className="rounded-3xl bg-white/[0.06] backdrop-blur-2xl border border-white/15 p-5 sm:p-6 shadow-[0_20px_50px_rgba(0,0,0,0.45)] flex flex-col gap-4">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex items-center gap-2.5">
+                    <span className="w-8 h-8 rounded-xl bg-rose-500/20 border border-rose-400/30 flex items-center justify-center text-rose-300">
+                      <Music2 className="w-4 h-4" />
+                    </span>
+                    <div>
+                      <h3 className="text-sm sm:text-base font-bold text-white leading-tight">Track Details &amp; Audio Profile</h3>
+                      <p className="text-[11px] text-white/55">
+                        {isFetchingInsights ? 'Fetching live discography & artist data...' : 'Synced live from RhythmX & global music metadata'}
+                      </p>
                     </div>
-                </div>
-                
-                <div
-                  className={`flex flex-col gap-3 relative ${isLyricsExpanded ? 'max-h-[60vh] overflow-y-auto pr-2 hide-scrollbar' : ''}`}
-                  id="lyrics-container"
-                >
-                  {lyrics.map((line, i) => {
-                    const isActive = i === currentLyricIndex;
-                    const isPast = i < currentLyricIndex;
-                    if (!isLyricsExpanded && Math.abs(i - currentLyricIndex) > 4 && currentLyricIndex !== -1) return null;
-                    return (
+                  </div>
+                  <div className="flex items-center gap-2">
+                    {currentSongObj && (
                       <button
                         type="button"
-                        key={i}
-                        id={`lyric-${i}`}
-                        onClick={() => {
-                          if (audioRef.current) {
-                            audioRef.current.currentTime = line.time;
-                            setCurrentTime(line.time);
-                          }
-                        }}
-                        className={`text-left font-bold transition-all duration-300 cursor-pointer ${
-                          isLyricsExpanded ? 'text-2xl sm:text-3xl md:text-4xl py-1' : 'text-lg sm:text-xl'
-                        } ${
-                          isActive ? 'text-white scale-[1.03] origin-left drop-shadow-md' :
-                          isPast ? 'text-white/80 hover:text-white' : 'text-white/65 hover:text-white'
-                        }`}
+                        onClick={() => addToQueue(currentSongObj)}
+                        className="px-3.5 py-1.5 rounded-full bg-white/[0.08] hover:bg-white/[0.16] border border-white/15 text-xs font-semibold text-white flex items-center gap-1.5 transition-colors"
                       >
-                        {line.text || '♪'}
+                        <ListMusic className="w-3.5 h-3.5 text-rose-300" />
+                        <span>+ Queue</span>
                       </button>
-                    )
-                  })}
-                  {currentLyricIndex === -1 && (
-                     <div className={`font-bold text-white/50 ${isLyricsExpanded ? 'text-2xl sm:text-3xl md:text-4xl' : 'text-lg sm:text-xl'}`}>
-                        {lyrics.slice(0, isLyricsExpanded ? lyrics.length : 4).map((l,i) => <div key={i} className="mb-3">{l.text || '♪'}</div>)}
-                     </div>
-                  )}
-                  {!isLyricsExpanded && <div className="absolute bottom-0 left-0 right-0 h-16 pointer-events-none" style={{ background: `linear-gradient(to top, ${lyricsBgColor}, transparent)` }} />}
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (partyId) {
+                          startParty();
+                        } else if (typeof window !== 'undefined') {
+                          navigator.clipboard?.writeText(window.location.href).catch(() => {});
+                          toast.success('Player link copied to share!');
+                        }
+                      }}
+                      className="px-3.5 py-1.5 rounded-full bg-gradient-to-r from-red-600/80 to-rose-500/80 hover:brightness-110 border border-rose-400/30 text-xs font-bold text-white flex items-center gap-1.5 transition-all"
+                    >
+                      <Share2 className="w-3.5 h-3.5" />
+                      <span>{partyId ? 'Invite Room' : 'Share Track'}</span>
+                    </button>
+                  </div>
                 </div>
-              </div>
-            ) : (
-              <div className="bg-white/5 rounded-2xl p-6 shadow-xl relative overflow-hidden text-center">
-                <h3 className="text-white font-bold text-lg mb-2">Lyrics</h3>
-                <p className="text-white/40">{isFetchingLyrics ? 'Loading lyrics...' : 'No lyrics available for this song.'}</p>
+
+                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
+                  {[
+                    {
+                      icon: User,
+                      label: 'Artist',
+                      value: resolvedArtistName,
+                    },
+                    {
+                      icon: Disc3,
+                      label: 'Album / Release',
+                      value: trackInsights?.albumName || currentSongObj?.album || 'RhythmX Single',
+                    },
+                    {
+                      icon: Sparkles,
+                      label: 'Genre / Mood',
+                      value: trackInsights?.genre || currentSongObj?.mood || 'Featured Mix',
+                    },
+                    {
+                      icon: Calendar,
+                      label: 'Year • Length',
+                      value: trackInsights?.releaseYear
+                        ? `${trackInsights.releaseYear} • ${formatTime(duration)}`
+                        : formatTime(duration) || 'Studio Master',
+                    },
+                    {
+                      icon: Globe2,
+                      label: 'Language',
+                      value: currentSongObj?.language && currentSongObj.language !== 'Unknown' ? currentSongObj.language : 'Global',
+                    },
+                    {
+                      icon: Radio,
+                      label: 'Sound Engine',
+                      value: is8DMode ? `8D Spatial • ${playbackRate}x` : `4096-FFT • ${playbackRate}x`,
+                    },
+                  ].map(({ icon: Icon, label, value }) => (
+                    <div
+                      key={label}
+                      className="rounded-2xl bg-black/25 border border-white/10 px-3.5 py-2.5 flex flex-col gap-1 min-w-0"
+                    >
+                      <div className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-white/45">
+                        <Icon className="w-3 h-3 text-rose-400 shrink-0" />
+                        <span className="truncate">{label}</span>
+                      </div>
+                      <p className="text-xs sm:text-[13px] font-bold text-white truncate" title={value}>
+                        {value}
+                      </p>
+                    </div>
+                  ))}
+                </div>
               </div>
             )}
 
-            {/* ABOUT THE ARTIST CARD */}
-            <div className={`bg-[#181818] rounded-2xl overflow-hidden shadow-2xl transition-opacity duration-500 ${isLyricsExpanded ? 'hidden' : 'block'}`}>
-               <div className="relative h-64 overflow-hidden">
-                  {albumArtUrl ? (
-                    <>
-                      <img src={albumArtUrl} className="absolute inset-0 w-full h-full object-cover blur-md brightness-50" />
-                      <img src={albumArtUrl} className="absolute inset-0 w-full h-full object-contain" />
-                    </>
-                  ) : (
-                    <div className="absolute inset-0 bg-white/10 flex items-center justify-center">
-                       <span className="text-white/20">No Image</span>
+            {/* 2. BENTO GRID: LYRICS STUDIO & ABOUT THE ARTIST */}
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
+              {/* SYNCED LYRICS CARD */}
+              <div className={isLyricsExpanded ? 'lg:col-span-12' : 'lg:col-span-7 flex flex-col'}>
+                {lyrics.length > 0 ? (
+                  <div
+                    className={`relative rounded-3xl bg-white/[0.06] backdrop-blur-2xl border border-white/15 shadow-[0_24px_60px_rgba(0,0,0,0.5)] overflow-hidden transition-all duration-500 flex-1 flex flex-col ${
+                      isLyricsExpanded ? 'min-h-[80vh] p-6 sm:p-10 md:p-12' : 'p-6 max-h-[440px]'
+                    }`}
+                  >
+                    <div
+                      className="pointer-events-none absolute -top-24 -right-24 w-72 h-72 rounded-full blur-3xl opacity-35"
+                      style={{ backgroundColor: lyricsBgColor }}
+                    />
+                    <div className="flex flex-wrap justify-between items-center gap-3 mb-5 relative z-10 shrink-0">
+                      <div className="flex items-center gap-2.5">
+                        <span className="w-2.5 h-2.5 rounded-full bg-rose-400 animate-pulse shadow-[0_0_10px_#fb7185]" />
+                        <h3 className="text-white font-bold text-lg sm:text-xl">Synced Lyrics</h3>
+                        <span className="px-2.5 py-0.5 rounded-full bg-white/10 text-[11px] font-semibold text-white/70 tabular-nums">
+                          {lyrics.length} lines
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const text = lyrics.map((l) => l.text).join('\n');
+                            navigator.clipboard?.writeText(text).catch(() => {});
+                            toast.success('Lyrics copied to clipboard!');
+                          }}
+                          className="text-white/80 hover:text-white px-3 py-1.5 rounded-full text-xs font-semibold bg-white/[0.08] hover:bg-white/[0.15] border border-white/15 transition-colors flex items-center gap-1.5"
+                        >
+                          <Copy className="w-3.5 h-3.5" />
+                          <span className="hidden sm:inline">Copy</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const text = lyrics.map((l) => l.text).join('\n');
+                            const blob = new Blob([text], { type: 'text/plain' });
+                            const url = URL.createObjectURL(blob);
+                            const a = document.createElement('a');
+                            a.href = url;
+                            a.download = `${currentTrack.replace('~/', '').trim()} - Lyrics.txt`;
+                            a.click();
+                            URL.revokeObjectURL(url);
+                          }}
+                          className="text-white/80 hover:text-white px-3 py-1.5 rounded-full text-xs font-semibold bg-white/[0.08] hover:bg-white/[0.15] border border-white/15 transition-colors flex items-center gap-1.5"
+                        >
+                          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
+                          <span className="hidden sm:inline">Save .txt</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setIsLyricsExpanded(!isLyricsExpanded)}
+                          className="bg-white text-black px-4 py-1.5 rounded-full text-xs font-bold hover:scale-105 transition-transform"
+                        >
+                          {isLyricsExpanded ? 'Close' : 'Show full'}
+                        </button>
+                      </div>
                     </div>
-                  )}
-                  <div className="absolute top-4 left-4 font-bold text-white shadow-sm drop-shadow-md z-10">
-                     About the artist
+
+                    <div
+                      className={`flex flex-col gap-3 relative z-10 overflow-y-auto pr-2 hide-scrollbar ${
+                        isLyricsExpanded ? 'max-h-[64vh]' : 'max-h-[320px]'
+                      }`}
+                      id="lyrics-container"
+                    >
+                      {lyrics.map((line, i) => {
+                        const isActive = i === currentLyricIndex;
+                        const isPast = i < currentLyricIndex;
+                        return (
+                          <button
+                            type="button"
+                            key={i}
+                            id={`lyric-${i}`}
+                            onClick={() => {
+                              if (audioRef.current) {
+                                audioRef.current.currentTime = line.time;
+                                setCurrentTime(line.time);
+                              }
+                            }}
+                            className={`text-left font-bold transition-all duration-300 cursor-pointer flex items-baseline gap-3 group ${
+                              isLyricsExpanded ? 'text-2xl sm:text-3xl md:text-4xl py-1.5' : 'text-base sm:text-lg py-0.5'
+                            } ${
+                              isActive
+                                ? 'text-white scale-[1.02] origin-left drop-shadow-[0_0_16px_rgba(255,77,109,0.5)]'
+                                : isPast
+                                  ? 'text-white/55 hover:text-white/90'
+                                  : 'text-white/40 hover:text-white/85'
+                            }`}
+                          >
+                            <span className={`text-[10px] font-mono tabular-nums shrink-0 ${isActive ? 'text-rose-400' : 'text-white/25 group-hover:text-white/55'}`}>
+                              {formatTime(line.time)}
+                            </span>
+                            <span>{line.text || '♪'}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
                   </div>
-               </div>
-               <div className="p-6">
-                 <div className="flex justify-between items-center mb-4">
+                ) : (
+                  <div className="rounded-3xl bg-white/[0.06] backdrop-blur-2xl border border-white/15 p-8 shadow-[0_24px_60px_rgba(0,0,0,0.45)] flex-1 flex flex-col items-center justify-center text-center min-h-[260px] relative overflow-hidden">
+                    <div
+                      className="pointer-events-none absolute -top-16 -right-16 w-56 h-56 rounded-full blur-3xl opacity-25"
+                      style={{ backgroundColor: lyricsBgColor }}
+                    />
+                    <Sparkles className="w-8 h-8 text-rose-400/70 mb-3" />
+                    <h3 className="text-white font-bold text-lg mb-1.5">Lyrics</h3>
+                    <p className="text-white/55 text-sm max-w-xs">
+                      {isFetchingLyrics
+                        ? 'Searching live synced lyrics...'
+                        : 'No timed lyrics found for this track yet — enjoy the real-time spectrum visualizer above.'}
+                    </p>
+                  </div>
+                )}
+              </div>
+
+              {/* ABOUT THE ARTIST FROSTED CARD */}
+              {!isLyricsExpanded && (
+                <div className="lg:col-span-5 rounded-3xl bg-white/[0.06] backdrop-blur-2xl border border-white/15 overflow-hidden shadow-[0_24px_60px_rgba(0,0,0,0.5)] flex flex-col">
+                  <div className="relative h-52 sm:h-56 overflow-hidden shrink-0">
+                    <div className="absolute inset-0 bg-gradient-to-br from-rose-900/50 via-[#2a030d] to-black flex items-center justify-center">
+                      <Headphones className="w-14 h-14 text-white/25" />
+                    </div>
+                    {(trackInsights?.artistThumbnail || albumArtUrl) && (
+                      <>
+                        <img
+                          src={trackInsights?.artistThumbnail || albumArtUrl || ''}
+                          alt=""
+                          onError={(e) => { (e.currentTarget as HTMLImageElement).style.display = 'none'; }}
+                          className="absolute inset-0 w-full h-full object-cover blur-lg scale-110 brightness-50"
+                        />
+                        <img
+                          src={trackInsights?.artistThumbnail || albumArtUrl || ''}
+                          alt={resolvedArtistName}
+                          onError={(e) => { (e.currentTarget as HTMLImageElement).style.display = 'none'; }}
+                          className="relative z-10 w-full h-full object-cover object-top"
+                        />
+                      </>
+                    )}
+                    <div className="absolute inset-0 bg-gradient-to-t from-[#120105] via-black/25 to-transparent z-10" />
+                    <div className="absolute top-3.5 left-4 z-20 flex items-center gap-2">
+                      <span className="px-3 py-1 rounded-full bg-black/50 backdrop-blur-md border border-white/15 text-[11px] font-bold text-white">
+                        About the artist
+                      </span>
+                      {trackInsights?.country && (
+                        <span className="px-2.5 py-1 rounded-full bg-rose-500/25 backdrop-blur-md border border-rose-400/30 text-[10px] font-bold text-rose-100">
+                          {trackInsights.country}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="p-5 sm:p-6 flex-1 flex flex-col justify-between gap-4">
                     <div>
-                      <p className="text-rose-300/80 text-xs font-semibold uppercase tracking-wider mb-1">RhythmX Library Artist</p>
-                      <h3 className="text-white font-bold text-2xl flex items-center gap-2">
-                         {currentSongObj?.artist || 'Unknown Artist'}
-                         <span className="bg-blue-500 text-white w-4 h-4 flex items-center justify-center rounded-full text-[10px]">✓</span>
-                      </h3>
-                      <p className="text-white/60 text-sm">
-                        {(() => {
-                          const artistName = currentSongObj?.artist || 'Unknown Artist';
-                          const count = songs.filter((s) => (s.artist || 'Unknown Artist') === artistName).length;
-                          return `${count} ${count === 1 ? 'track' : 'tracks'} in library`;
-                        })()}
+                      <div className="flex items-start justify-between gap-3 mb-3">
+                        <div className="min-w-0">
+                          <p className="text-rose-300/85 text-[11px] font-bold uppercase tracking-wider mb-1">
+                            {trackInsights?.genre ? `${trackInsights.genre} Artist` : 'RhythmX Featured Artist'}
+                          </p>
+                          <h3 className="text-white font-black text-xl sm:text-2xl flex items-center gap-2 truncate">
+                            <span className="truncate">{resolvedArtistName}</span>
+                            <span className="bg-gradient-to-br from-rose-500 to-red-600 text-white w-5 h-5 flex items-center justify-center rounded-full text-[10px] shrink-0 shadow-[0_0_12px_rgba(244,63,94,0.6)]">
+                              ✓
+                            </span>
+                          </h3>
+                          <p className="text-white/60 text-xs mt-0.5">
+                            {artistCatalogTracks.length + 1} {artistCatalogTracks.length === 0 ? 'track' : 'tracks'} in RhythmX library
+                            {trackInsights?.albumName ? ` • ${trackInsights.albumName}` : ''}
+                          </p>
+                        </div>
+
+                        {resolvedArtistName !== 'RhythmX' && (
+                          <button
+                            type="button"
+                            onClick={() => toggleFollowArtist(resolvedArtistName)}
+                            className={`rounded-full px-4 py-1.5 text-xs font-bold transition-all border shrink-0 cursor-pointer ${
+                              followedArtists.includes(resolvedArtistName)
+                                ? 'bg-red-600/25 border-red-400/60 text-rose-100 hover:bg-red-600/35'
+                                : 'bg-white/10 border-white/25 text-white hover:bg-white hover:text-black'
+                            }`}
+                          >
+                            {followedArtists.includes(resolvedArtistName) ? 'Following' : 'Follow'}
+                          </button>
+                        )}
+                      </div>
+
+                      <p className={`text-white/75 text-xs sm:text-[13px] leading-relaxed ${isArtistBioExpanded ? '' : 'line-clamp-4'}`}>
+                        {trackInsights?.artistBio ||
+                          (isFetchingInsights
+                            ? 'Loading artist profile & discography highlights...'
+                            : `${resolvedArtistName} brings expressive soundscapes to RhythmX${currentSongObj?.language ? ` in ${currentSongObj.language}` : ''}. Follow to keep track of their releases and play their catalog seamlessly.`)}
                       </p>
                     </div>
-                    {currentSongObj?.artist && (
+
+                    <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-white/10">
+                      <div className="flex items-center gap-2">
+                        {trackInsights?.artistBio && trackInsights.artistBio.length > 180 && (
+                          <button
+                            type="button"
+                            onClick={() => setIsArtistBioExpanded((prev) => !prev)}
+                            className="text-xs font-bold text-rose-300 hover:text-rose-200 transition-colors cursor-pointer"
+                          >
+                            {isArtistBioExpanded ? 'Show less' : 'Read full bio'}
+                          </button>
+                        )}
+                        {trackInsights?.wikiUrl && (
+                          <a
+                            href={trackInsights.wikiUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="text-xs font-semibold text-white/60 hover:text-white inline-flex items-center gap-1 transition-colors"
+                          >
+                            <span>Wikipedia</span>
+                            <ExternalLink className="w-3 h-3" />
+                          </a>
+                        )}
+                      </div>
                       <button
                         type="button"
-                        onClick={() => toggleFollowArtist(currentSongObj.artist)}
-                        className={`rounded-full px-4 py-1.5 text-sm font-bold transition-all border ${
-                          followedArtists.includes(currentSongObj.artist.trim())
-                            ? 'bg-red-600/20 border-red-400/60 text-rose-200 hover:bg-red-600/30'
-                            : 'border-white/40 text-white hover:scale-105 hover:border-white'
-                        }`}
+                        onClick={() => {
+                          setIsPlayerExpanded(false);
+                          setActiveTab('search');
+                          setSearchQuery(resolvedArtistName === 'RhythmX' ? '' : resolvedArtistName);
+                          mainScrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
+                        }}
+                        className="text-xs font-bold text-white/80 hover:text-white inline-flex items-center gap-1 cursor-pointer"
                       >
-                        {followedArtists.includes(currentSongObj.artist.trim()) ? 'Following' : 'Follow'}
+                        <span>Filter library</span>
+                        <ChevronRight className="w-3.5 h-3.5" />
                       </button>
-                    )}
-                 </div>
-                 <p className="text-white/80 text-sm line-clamp-3">
-                   Celebrating and sharing love for music with all of you. RhythmX exclusive insights.
-                 </p>
-               </div>
+                    </div>
+                  </div>
+                </div>
+              )}
             </div>
 
-            {/* EXPLORE ARTIST CARD */}
-            <div className={`bg-[#181818] rounded-2xl p-6 shadow-2xl mb-8 transition-opacity duration-500 ${isLyricsExpanded ? 'hidden' : 'block'}`}>
-               <h3 className="text-white font-bold text-lg mb-4">Explore {currentSongObj?.artist || 'Artist'}</h3>
-               <div className="flex gap-4 overflow-x-auto pb-4 snap-x hide-scrollbar">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const artistQuery = currentSongObj?.artist && currentSongObj.artist !== 'Unknown Artist' ? currentSongObj.artist : '';
-                      setIsPlayerExpanded(false);
-                      setActiveTab('search');
-                      setSearchQuery(artistQuery);
-                      mainScrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
-                    }}
-                    className="w-32 shrink-0 snap-start text-left group cursor-pointer"
-                  >
-                     <div className="w-full aspect-square bg-white/10 rounded-lg overflow-hidden relative group-hover:scale-[1.03] transition-transform">
-                       {albumArtUrl && <img src={albumArtUrl} alt={currentSongObj?.artist || 'Artist'} className="w-full h-full object-cover" />}
-                       <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/20 to-transparent" />
-                       <span className="absolute bottom-2 left-2 right-2 font-bold text-white text-sm line-clamp-2">Songs by {currentSongObj?.artist || 'Artist'}</span>
-                     </div>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setIsPlayerExpanded(false);
-                      setActiveTab('search');
-                      setSearchQuery('');
-                      mainScrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
-                    }}
-                    className="w-32 shrink-0 snap-start text-left group cursor-pointer"
-                  >
-                     <div className="w-full aspect-square bg-white/10 rounded-lg overflow-hidden relative group-hover:scale-[1.03] transition-transform">
-                       <div className="absolute inset-0 bg-gradient-to-br from-red-600/50 to-pink-500/50" />
-                       {albumArtUrl && <img src={albumArtUrl} alt="Discover similar artists" className="w-full h-full object-cover mix-blend-overlay opacity-50" />}
-                       <span className="absolute bottom-2 left-2 right-2 font-bold text-white text-sm line-clamp-2">Similar Artists</span>
-                     </div>
-                  </button>
-               </div>
-            </div>
+            {/* 3. MORE BY ARTIST & SIMILAR TRACKS INTERACTIVE DECK */}
+            {!isLyricsExpanded && (
+              <div className="rounded-3xl bg-white/[0.06] backdrop-blur-2xl border border-white/15 p-5 sm:p-6 shadow-[0_24px_60px_rgba(0,0,0,0.45)] flex flex-col gap-5">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <h3 className="text-white font-bold text-base sm:text-lg">
+                      {artistCatalogTracks.length > 0
+                        ? `More by ${resolvedArtistName} & Similar Vibes`
+                        : `Similar to ${currentTrack.replace('~/', '').trim()}`}
+                    </h3>
+                    <p className="text-xs text-white/55">
+                      Tap any track to switch instantly or queue it into Up Next
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setIsPlayerExpanded(false);
+                        setActiveTab('search');
+                        setSearchQuery(resolvedArtistName === 'RhythmX' ? '' : resolvedArtistName);
+                        mainScrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
+                      }}
+                      className="px-3.5 py-1.5 rounded-full bg-white/[0.08] hover:bg-white/[0.16] border border-white/15 text-xs font-semibold text-white transition-colors"
+                    >
+                      Search Artist
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setIsPlayerExpanded(false);
+                        setActiveTab('search');
+                        setSearchQuery(currentSongObj?.mood && currentSongObj.mood !== 'Auto' ? currentSongObj.mood : (currentSongObj?.language || ''));
+                        mainScrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
+                      }}
+                      className="px-3.5 py-1.5 rounded-full bg-rose-500/20 hover:bg-rose-500/35 border border-rose-400/35 text-xs font-bold text-rose-100 transition-colors"
+                    >
+                      Explore {currentSongObj?.mood && currentSongObj.mood !== 'Auto' ? currentSongObj.mood : (currentSongObj?.language || 'Mix')}
+                    </button>
+                  </div>
+                </div>
+
+                {(() => {
+                  const combinedRecommendations = [...artistCatalogTracks, ...relatedMixTracks].slice(0, 6);
+                  if (combinedRecommendations.length === 0) {
+                    return (
+                      <p className="text-xs text-white/45 py-2">
+                        Explore the Home or Search tabs to queue more songs into your session.
+                      </p>
+                    );
+                  }
+                  return (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                      {combinedRecommendations.map((item, idx) => (
+                        <div
+                          key={`rec-${item.id || item._id || idx}`}
+                          onClick={() => playSong(item)}
+                          className="group rounded-2xl bg-black/25 hover:bg-white/[0.1] border border-white/10 p-3 flex items-center gap-3 cursor-pointer transition-all"
+                        >
+                          <div className="w-12 h-12 rounded-xl overflow-hidden bg-white/5 border border-white/10 relative shrink-0">
+                            <GridAlbumArt song={item} />
+                          </div>
+                          <div className="flex-1 min-w-0">
+                            <p className="text-xs sm:text-sm font-bold text-white truncate group-hover:text-rose-200 transition-colors">
+                              {item.title}
+                            </p>
+                            <p className="text-[11px] text-white/55 truncate">
+                              {getSongSubtitle(item)}
+                            </p>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              addToQueue(item);
+                            }}
+                            title={`Queue ${item.title}`}
+                            aria-label={`Queue ${item.title}`}
+                            className="px-2.5 py-1.5 rounded-full bg-white/[0.08] hover:bg-rose-500/35 border border-white/15 text-[10px] font-bold text-white/85 hover:text-white shrink-0 transition-colors"
+                          >
+                            + Queue
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  );
+                })()}
+              </div>
+            )}
 
           </div>
         )}
