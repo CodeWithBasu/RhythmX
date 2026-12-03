@@ -1,7 +1,6 @@
 'use client';
 
 import React, { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
-import { FavouriteIcon, StarIcon, ThumbsUpIcon } from '@hugeicons/core-free-icons';
 
 export type PulseHeartIcon = 'heart' | 'star' | 'thumb';
 
@@ -29,12 +28,23 @@ export interface PulseHeartProps {
   className?: string;
 }
 
-type IconData = readonly (readonly [string, { readonly [key: string]: string | number }])[];
+type IconData = readonly (readonly [string, { readonly key: string; readonly d: string }])[];
 type Roll = { a: string; b: string; at: number; up: boolean };
 type Cell = { ch: string } | { top: string; bottom: string };
 
 const OUT = 0.4;
-const ICONS: Record<PulseHeartIcon, IconData> = { heart: FavouriteIcon, star: StarIcon, thumb: ThumbsUpIcon };
+const ICONS: Record<PulseHeartIcon, IconData> = {
+  heart: [
+    ['path', { key: 'h0', d: 'M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z' }],
+  ],
+  star: [
+    ['path', { key: 's0', d: 'M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z' }],
+  ],
+  thumb: [
+    ['path', { key: 't0', d: 'M7 10v12' }],
+    ['path', { key: 't1', d: 'M15 5.88 14 10h5.83a2 2 0 0 1 1.92 2.56l-2.33 8A2 2 0 0 1 17.5 22H4a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2h2.76a2 2 0 0 0 1.79-1.11L12 2a3.13 3.13 0 0 1 3 3.88Z' }],
+  ],
+};
 
 const back = (k: number, c: number) => {
   const u = k - 1;

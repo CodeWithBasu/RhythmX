@@ -1,11 +1,24 @@
 "use client"
 
-import { Toaster } from "@/components/ui/sonner"
+import { useEffect } from "react"
+import { Capacitor } from "@capacitor/core"
+import { Toaster } from "sonner"
 
 /**
  * Providers Wrapper
  */
 export default function Providers({ children }: { children: React.ReactNode }) {
+  useEffect(() => {
+    if (
+      typeof window !== "undefined" &&
+      "serviceWorker" in navigator &&
+      !Capacitor.isNativePlatform() &&
+      window.location.hostname !== "localhost"
+    ) {
+      navigator.serviceWorker.register("/sw.js").catch(() => {})
+    }
+  }, [])
+
   return (
     <>
       {children}

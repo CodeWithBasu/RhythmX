@@ -1808,6 +1808,8 @@ export default function Component() {
       if (!songUrl) {
         setIsBuffering(true);
         songUrl = `${API_BASE}/api/songs/${song.id}/stream`;
+      } else if (songUrl.startsWith('/') && API_BASE) {
+        songUrl = `${API_BASE}${songUrl}`;
       }
 
       audioRef.current.preload = streamingQualityRef.current === 'Data Saver' ? 'metadata' : 'auto';
@@ -2026,38 +2028,16 @@ export default function Component() {
 
       probeAudioDuration(file).then((dur) => setCreateDetectedDuration(dur));
 
-      try {
-        const jsmediatags = require('jsmediatags/dist/jsmediatags.min.js');
-        if (jsmediatags) {
-          jsmediatags.read(file, {
-            onSuccess: (tag: any) => {
-              const tags = tag?.tags || {};
-              const extractedTitle =
-                typeof tags.title === 'string' && tags.title.trim() ? tags.title.trim() : null;
-              const extractedArtist =
-                typeof tags.artist === 'string' && tags.artist.trim() ? tags.artist.trim() : null;
-              let extractedImage: string | null = null;
-              const picture = tags.picture;
-              if (picture?.data) {
-                let binary = '';
-                for (let i = 0; i < picture.data.length; i++) {
-                  binary += String.fromCharCode(picture.data[i]);
-                }
-                extractedImage = `data:${picture.format};base64,${btoa(binary)}`;
-              }
-              setNewSongMeta((prev) => ({
-                ...prev,
-                title: extractedTitle || prev.title,
-                artist: extractedArtist || prev.artist,
-                imageUrl: extractedImage || prev.imageUrl,
-              }));
-            },
-            onError: () => {},
-          });
-        }
-      } catch {}
+      extractFileMetadata(file).then(({ title: extractedTitle, artist: extractedArtist, imageUrl: extractedImage }) => {
+        setNewSongMeta((prev) => ({
+          ...prev,
+          title: extractedTitle || prev.title,
+          artist: extractedArtist || prev.artist,
+          imageUrl: extractedImage || prev.imageUrl,
+        }));
+      });
     },
-    [probeAudioDuration]
+    [probeAudioDuration, extractFileMetadata]
   );
 
   const handleCreateCoverSelect = useCallback((file: File | null | undefined) => {
@@ -2580,11 +2560,16 @@ export default function Component() {
     });
 
     if (currentSongObj) {
+      const resolvedArtwork = albumArtUrl
+        ? albumArtUrl
+        : API_BASE
+          ? `${API_BASE}/icon-512x512.png`
+          : '/icon-512x512.png';
       navigator.mediaSession.metadata = new MediaMetadata({
         title: currentSongObj.title || 'Unknown Track',
-        artist: currentSongObj.artist || 'RhythmX',
+        artist: resolveSongArtist(currentSongObj),
         artwork: [
-          { src: albumArtUrl || '/icon-512x512.png', sizes: '512x512', type: 'image/png' },
+          { src: resolvedArtwork, sizes: '512x512', type: 'image/png' },
         ],
       });
     }
@@ -2597,7 +2582,7 @@ export default function Component() {
       try {
         navigator.mediaSession.setPositionState({
           duration,
-          playbackRate: 1,
+          playbackRate,
           position: Math.min(Math.max(0, currentTime), duration),
         });
       } catch {}

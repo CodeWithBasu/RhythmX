@@ -17,6 +17,10 @@ import {
 } from 'lucide-react';
 import ListenerShowcase3D from '@/components/ui/listener-showcase-3d';
 
+const API_BASE = process.env.NEXT_PUBLIC_BASE_URL || '';
+const resolveMediaUrl = (url: string) =>
+  url.startsWith('/') && API_BASE ? `${API_BASE}${url}` : url;
+
 type VisualizerThemeKey = 'neon' | 'synthwave' | 'matrix' | 'ocean';
 
 export interface LivePreviewTrack {
@@ -679,7 +683,7 @@ export function LandingStage({ activeSlide }: { activeSlide: number }) {
       return;
     }
 
-    audio.src = encodeURI(track.url);
+    audio.src = encodeURI(resolveMediaUrl(track.url));
     audio.currentTime = 0;
     audio.volume = 0.72;
     audio.play().catch(() => {

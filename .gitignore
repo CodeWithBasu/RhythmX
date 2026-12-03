@@ -26,3 +26,10 @@ yarn-error.log*
 *.tsbuildinfo
 next-env.d.ts
 /lib/generated/prisma
+
+# mobile signing & export scratch
+*.jks
+*.keystore
+/android/keystore.properties
+/_mobile_stash_*
+/_mobile_build_stage/

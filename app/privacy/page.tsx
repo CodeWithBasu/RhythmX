@@ -22,6 +22,10 @@ const PRIVACY_PROVIDERS = [
     name: 'LRCLIB & iTunes Search',
     detail: 'Fetches public synchronized lyrics and fallback track artwork.',
   },
+  {
+    name: 'Google Analytics',
+    detail: 'Measures aggregate web traffic and feature reliability (measurement ID G-WZCBC7DNZ3).',
+  },
 ];
 
 export default function PrivacyPolicy() {
@@ -133,7 +137,11 @@ export default function PrivacyPolicy() {
               <Link href="/settings" className="text-rose-300 underline underline-offset-2 hover:text-rose-200">
                 Settings
               </Link>{' '}
-              or contact us at{' '}
+              or via our web{' '}
+              <Link href="/account-deletion" className="text-rose-300 underline underline-offset-2 hover:text-rose-200">
+                Account &amp; Data Deletion page
+              </Link>
+              , or contact us at{' '}
               <a href="mailto:basudevmuna111@gmail.com" className="text-rose-300 underline underline-offset-2 hover:text-rose-200">
                 basudevmuna111@gmail.com
               </a>

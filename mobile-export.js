@@ -2,21 +2,68 @@ const { execSync } = require('child_process');
 const fs = require('fs');
 const path = require('path');
 
-const appApiDir = path.join(__dirname, 'app', 'api');
-const backupApiDir = path.join(__dirname, 'app', '_api');
+const rootDir = __dirname;
+const stageDir = path.join(rootDir, '_mobile_build_stage');
+const outDir = path.join(rootDir, 'out');
 
-console.log('🚀 Starting Mobile Export Process...');
+const ROOT_FILES = [
+  'package.json',
+  'tsconfig.json',
+  'tailwind.config.ts',
+  'postcss.config.mjs',
+  'next.config.mjs',
+  'next-env.d.ts',
+  'capacitor.config.ts',
+  '.env',
+];
+
+const COPY_DIRS = ['app', 'components', 'contexts', 'hooks', 'lib', 'public'];
+const EXCLUDED_REL_PATHS = new Set([
+  path.normalize('app/api'),
+  path.normalize('app/admin'),
+  path.normalize('public/songs'),
+  path.normalize('public/google915002e3e9783099.html'),
+]);
+
+function copyFilteredDir(srcBase, destBase, relBase = '') {
+  fs.mkdirSync(destBase, { recursive: true });
+  for (const entry of fs.readdirSync(srcBase, { withFileTypes: true })) {
+    const relPath = path.normalize(path.join(relBase, entry.name));
+    if (EXCLUDED_REL_PATHS.has(relPath)) continue;
+
+    const srcPath = path.join(srcBase, entry.name);
+    const destPath = path.join(destBase, entry.name);
+    if (entry.isDirectory()) {
+      copyFilteredDir(srcPath, destPath, relPath);
+    } else if (entry.isFile()) {
+      fs.copyFileSync(srcPath, destPath);
+    }
+  }
+}
+
+console.log('🚀 Starting Play-Store Safe Mobile Export...');
 
 try {
-  // 1. Temporarily hide API routes from Next.js (output: export doesn't support them)
-  if (fs.existsSync(appApiDir)) {
-    console.log('📦 Hiding API routes...');
-    fs.renameSync(appApiDir, backupApiDir);
+  fs.rmSync(stageDir, { recursive: true, force: true });
+  fs.mkdirSync(stageDir, { recursive: true });
+
+  for (const file of ROOT_FILES) {
+    const src = path.join(rootDir, file);
+    if (fs.existsSync(src)) {
+      fs.copyFileSync(src, path.join(stageDir, file));
+    }
   }
 
-  // 2. Run the static export build for Capacitor webDir ("out")
-  console.log('🏗️ Building static frontend...');
-  execSync('npx next build', {
+  for (const dir of COPY_DIRS) {
+    const src = path.join(rootDir, dir);
+    if (fs.existsSync(src)) {
+      copyFilteredDir(src, path.join(stageDir, dir), dir);
+    }
+  }
+
+  console.log('🏗️ Building static mobile bundle (excluding server API routes, admin & local sample MP3s)...');
+  execSync('npx next build --webpack', {
+    cwd: stageDir,
     stdio: 'inherit',
     env: {
       ...process.env,
@@ -25,18 +72,21 @@ try {
     },
   });
 
-  // 3. Sync with Capacitor
-  console.log('📲 Syncing with Capacitor...');
-  execSync('npx cap sync', { stdio: 'inherit' });
+  const stageOut = path.join(stageDir, 'out');
+  if (!fs.existsSync(stageOut)) {
+    throw new Error('Static mobile export output folder was not produced.');
+  }
 
-  console.log('✅ Mobile build complete! Your "out" folder is ready and synced to Android/iOS projects.');
+  fs.rmSync(outDir, { recursive: true, force: true });
+  fs.cpSync(stageOut, outDir, { recursive: true });
 
+  console.log('📲 Syncing clean bundle with Capacitor...');
+  execSync('npx cap sync', { cwd: rootDir, stdio: 'inherit' });
+
+  console.log('✅ Mobile build complete! "out" and Android/iOS assets synced cleanly.');
 } catch (error) {
   console.error('❌ Export failed:', error.message);
+  process.exitCode = 1;
 } finally {
-  // 4. Restore API routes
-  if (fs.existsSync(backupApiDir)) {
-    console.log('⏪ Restoring API routes...');
-    fs.renameSync(backupApiDir, appApiDir);
-  }
+  fs.rmSync(stageDir, { recursive: true, force: true });
 }

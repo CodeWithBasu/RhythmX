@@ -1,20 +1,16 @@
 import { NextResponse } from 'next/server';
 import { ObjectId } from 'mongodb';
-import { randomBytes, timingSafeEqual } from 'crypto';
+import { randomBytes } from 'crypto';
 import clientPromise, { ensureIndexes } from '@/lib/mongodb';
 import { pusherServer } from '@/lib/pusher-server';
+import { createRateLimiter, getClientIp, handleCorsPreflight, safeSecretEqual, withCors } from '@/lib/api-utils';
 
 export const dynamic = 'force-dynamic';
 
+const partyCreateLimiter = createRateLimiter(1000, 10 * 60 * 1000);
+
 function isValidObjectId(id: unknown): id is string {
   return typeof id === 'string' && id.length === 24 && ObjectId.isValid(id);
-}
-
-function safeSecretEqual(a: string, b: string): boolean {
-  const bufA = Buffer.from(a);
-  const bufB = Buffer.from(b);
-  if (bufA.length !== bufB.length) return false;
-  return timingSafeEqual(bufA, bufB);
 }
 
 function sanitizePartySong(raw: any) {
@@ -32,12 +28,16 @@ function sanitizePartySong(raw: any) {
   };
 }
 
+export async function OPTIONS(request: Request) {
+  return handleCorsPreflight(request);
+}
+
 export async function GET(request: Request) {
   try {
     const { searchParams } = new URL(request.url);
     const id = searchParams.get('id');
     if (!isValidObjectId(id)) {
-      return NextResponse.json({ error: 'Invalid party ID' }, { status: 400 });
+      return withCors(request, NextResponse.json({ error: 'Invalid party ID' }, { status: 400 }));
     }
 
     const client = await clientPromise;
@@ -47,7 +47,7 @@ export async function GET(request: Request) {
       .findOne({ _id: new ObjectId(id) }, { projection: { hostKey: 0 } });
 
     if (!party) {
-      return NextResponse.json({ error: 'Party not found' }, { status: 404 });
+      return withCors(request, NextResponse.json({ error: 'Party not found' }, { status: 404 }));
     }
 
     const updatedAtMs =
@@ -57,29 +57,45 @@ export async function GET(request: Request) {
         ? party.updatedAt
         : Date.now();
 
-    return NextResponse.json({
-      ...party,
-      id: party._id.toString(),
-      updatedAt: updatedAtMs,
-      serverTime: Date.now(),
-    });
+    return withCors(
+      request,
+      NextResponse.json({
+        ...party,
+        id: party._id.toString(),
+        updatedAt: updatedAtMs,
+        serverTime: Date.now(),
+      })
+    );
   } catch (e) {
     console.error('GET Party Error:', e);
-    return NextResponse.json({ error: 'Failed to load party' }, { status: 500 });
+    return withCors(request, NextResponse.json({ error: 'Failed to load party' }, { status: 500 }));
   }
 }
 
 export async function POST(request: Request) {
   try {
+    if (partyCreateLimiter.checkAndIncrement(getClientIp(request), 30)) {
+      return withCors(
+        request,
+        NextResponse.json({ error: 'Too many party rooms created. Please slow down.' }, { status: 429 })
+      );
+    }
+
     const body = await request.json();
     const song = sanitizePartySong(body?.song);
     if (!song || !song.id) {
-      return NextResponse.json({ error: 'A valid track is required to start a party' }, { status: 400 });
+      return withCors(
+        request,
+        NextResponse.json({ error: 'A valid track is required to start a party' }, { status: 400 })
+      );
     }
     if (song.url.startsWith('blob:')) {
-      return NextResponse.json(
-        { error: 'Offline local tracks cannot be shared in Party Sync. Publish or choose a cloud track.' },
-        { status: 400 }
+      return withCors(
+        request,
+        NextResponse.json(
+          { error: 'Offline local tracks cannot be shared in Party Sync. Publish or choose a cloud track.' },
+          { status: 400 }
+        )
       );
     }
 
@@ -99,14 +115,17 @@ export async function POST(request: Request) {
       updatedAt: new Date(),
     });
 
-    return NextResponse.json({
-      id: result.insertedId.toString(),
-      hostKey,
-      serverTime: Date.now(),
-    });
+    return withCors(
+      request,
+      NextResponse.json({
+        id: result.insertedId.toString(),
+        hostKey,
+        serverTime: Date.now(),
+      })
+    );
   } catch (e) {
     console.error('POST Party Error:', e);
-    return NextResponse.json({ error: 'Failed to create party' }, { status: 500 });
+    return withCors(request, NextResponse.json({ error: 'Failed to create party' }, { status: 500 }));
   }
 }
 
@@ -115,7 +134,7 @@ export async function PUT(request: Request) {
     const body = await request.json();
     const id = body?.id;
     if (!isValidObjectId(id)) {
-      return NextResponse.json({ error: 'Invalid party ID' }, { status: 400 });
+      return withCors(request, NextResponse.json({ error: 'Invalid party ID' }, { status: 400 }));
     }
 
     const song = sanitizePartySong(body?.song);
@@ -131,7 +150,7 @@ export async function PUT(request: Request) {
       .findOne({ _id: new ObjectId(id) }, { projection: { hostKey: 1 } });
 
     if (!existing) {
-      return NextResponse.json({ error: 'Party not found' }, { status: 404 });
+      return withCors(request, NextResponse.json({ error: 'Party not found' }, { status: 404 }));
     }
 
     if (
@@ -139,7 +158,10 @@ export async function PUT(request: Request) {
       existing.hostKey &&
       (!providedHostKey || !safeSecretEqual(providedHostKey, existing.hostKey))
     ) {
-      return NextResponse.json({ error: 'Only the party host can update playback state' }, { status: 403 });
+      return withCors(
+        request,
+        NextResponse.json({ error: 'Only the party host can update playback state' }, { status: 403 })
+      );
     }
 
     const now = new Date();
@@ -164,14 +186,17 @@ export async function PUT(request: Request) {
       console.error('Pusher trigger error:', err);
     }
 
-    return NextResponse.json({
-      success: true,
-      updatedAt: now.getTime(),
-      serverTime: now.getTime(),
-    });
+    return withCors(
+      request,
+      NextResponse.json({
+        success: true,
+        updatedAt: now.getTime(),
+        serverTime: now.getTime(),
+      })
+    );
   } catch (e) {
     console.error('PUT Party Error:', e);
-    return NextResponse.json({ error: 'Failed to sync party' }, { status: 500 });
+    return withCors(request, NextResponse.json({ error: 'Failed to sync party' }, { status: 500 }));
   }
 }
 
@@ -180,7 +205,7 @@ export async function DELETE(request: Request) {
     const { searchParams } = new URL(request.url);
     const id = searchParams.get('id');
     if (!isValidObjectId(id)) {
-      return NextResponse.json({ error: 'Invalid party ID' }, { status: 400 });
+      return withCors(request, NextResponse.json({ error: 'Invalid party ID' }, { status: 400 }));
     }
 
     const client = await clientPromise;
@@ -190,7 +215,7 @@ export async function DELETE(request: Request) {
       .findOne({ _id: new ObjectId(id) }, { projection: { hostKey: 1 } });
 
     if (!existing) {
-      return NextResponse.json({ error: 'Party not found' }, { status: 404 });
+      return withCors(request, NextResponse.json({ error: 'Party not found' }, { status: 404 }));
     }
 
     const providedHostKey = request.headers.get('x-party-key') || '';
@@ -199,7 +224,10 @@ export async function DELETE(request: Request) {
       existing.hostKey &&
       (!providedHostKey || !safeSecretEqual(providedHostKey, existing.hostKey))
     ) {
-      return NextResponse.json({ error: 'Only the party host can end this party' }, { status: 403 });
+      return withCors(
+        request,
+        NextResponse.json({ error: 'Only the party host can end this party' }, { status: 403 })
+      );
     }
 
     await db.collection('parties').deleteOne({ _id: new ObjectId(id) });
@@ -208,9 +236,9 @@ export async function DELETE(request: Request) {
       await pusherServer.trigger(`private-party-${id}`, 'party-ended', { id });
     } catch {}
 
-    return NextResponse.json({ success: true });
+    return withCors(request, NextResponse.json({ success: true }));
   } catch (e) {
     console.error('DELETE Party Error:', e);
-    return NextResponse.json({ error: 'Failed to end party' }, { status: 500 });
+    return withCors(request, NextResponse.json({ error: 'Failed to end party' }, { status: 500 }));
   }
 }

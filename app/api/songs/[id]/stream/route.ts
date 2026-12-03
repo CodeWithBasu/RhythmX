@@ -2,6 +2,11 @@ import { NextResponse } from 'next/server';
 import clientPromise from '@/lib/mongodb';
 import { ObjectId } from 'mongodb';
 import { LRUCache } from 'lru-cache';
+import { handleCorsPreflight, withCors } from '@/lib/api-utils';
+
+export async function OPTIONS(request: Request) {
+  return handleCorsPreflight(request);
+}
 
 const audioCache = new LRUCache<string, { buffer: Buffer; mimeType: string }>({
   max: 30,

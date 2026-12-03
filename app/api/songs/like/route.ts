@@ -1,8 +1,8 @@
 import { NextResponse } from 'next/server';
 import { ObjectId } from 'mongodb';
-import { LRUCache } from 'lru-cache';
 import clientPromise, { ensureIndexes } from '@/lib/mongodb';
 import { verifyFirebaseToken } from '@/lib/firebase-verify';
+import { createRateLimiter, getClientIp, handleCorsPreflight, withCors } from '@/lib/api-utils';
 
 export const dynamic = 'force-dynamic';
 
@@ -11,13 +11,7 @@ interface SongDoc {
 }
 
 const GUEST_ID_REGEX = /^[a-zA-Z0-9_-]{8,64}$/;
-const likeRateCache = new LRUCache<string, number>({ max: 2000, ttl: 60_000 });
-
-function isRateLimited(key: string, maxRequests = 40): boolean {
-  const count = (likeRateCache.get(key) || 0) + 1;
-  likeRateCache.set(key, count);
-  return count > maxRequests;
-}
+const likeRateLimiter = createRateLimiter(2000, 60_000);
 
 /** Resolves a verified Firebase UID or validated anonymous guest ID for like tracking. */
 async function resolveActorKey(
@@ -51,6 +45,10 @@ async function resolveActorKey(
   return { actorKey: null };
 }
 
+export async function OPTIONS(request: Request) {
+  return handleCorsPreflight(request);
+}
+
 export async function GET(request: Request) {
   try {
     const { searchParams } = new URL(request.url);
@@ -58,7 +56,7 @@ export async function GET(request: Request) {
     const { actorKey, authError } = await resolveActorKey(request, guestId);
 
     if (authError) {
-      return NextResponse.json({ error: authError }, { status: 401 });
+      return withCors(request, NextResponse.json({ error: authError }, { status: 401 }));
     }
 
     const client = await clientPromise;
@@ -82,24 +80,26 @@ export async function GET(request: Request) {
       }
     }
 
-    return NextResponse.json(
-      { likedIds, counts },
-      { headers: { 'Cache-Control': 'no-store' } }
+    return withCors(
+      request,
+      NextResponse.json(
+        { likedIds, counts },
+        { headers: { 'Cache-Control': 'no-store' } }
+      )
     );
   } catch (error) {
     console.error('[API Like] GET Error:', error);
-    return NextResponse.json({ error: 'Failed to fetch likes' }, { status: 500 });
+    return withCors(request, NextResponse.json({ error: 'Failed to fetch likes' }, { status: 500 }));
   }
 }
 
 export async function POST(request: Request) {
   try {
-    const clientIp =
-      request.headers.get('x-forwarded-for')?.split(',')[0]?.trim() || 'unknown';
-    if (isRateLimited(`like:${clientIp}`, 60)) {
-      return NextResponse.json(
-        { error: 'Too many requests. Please slow down.' },
-        { status: 429 }
+    const clientIp = getClientIp(request);
+    if (likeRateLimiter.checkAndIncrement(`like:${clientIp}`, 60)) {
+      return withCors(
+        request,
+        NextResponse.json({ error: 'Too many requests. Please slow down.' }, { status: 429 })
       );
     }
 
@@ -111,22 +111,22 @@ export async function POST(request: Request) {
     };
 
     if (!songId || !ObjectId.isValid(songId) || songId.length !== 24) {
-      return NextResponse.json({ error: 'Valid songId is required' }, { status: 400 });
+      return withCors(request, NextResponse.json({ error: 'Valid songId is required' }, { status: 400 }));
     }
 
     if (typeof liked !== 'boolean') {
-      return NextResponse.json({ error: 'liked boolean is required' }, { status: 400 });
+      return withCors(request, NextResponse.json({ error: 'liked boolean is required' }, { status: 400 }));
     }
 
     const { actorKey, authError } = await resolveActorKey(request, guestId);
     if (authError) {
-      return NextResponse.json({ error: authError }, { status: 401 });
+      return withCors(request, NextResponse.json({ error: authError }, { status: 401 }));
     }
 
     if (!actorKey) {
-      return NextResponse.json(
-        { error: 'User session or guestId is required' },
-        { status: 400 }
+      return withCors(
+        request,
+        NextResponse.json({ error: 'User session or guestId is required' }, { status: 400 })
       );
     }
 
@@ -145,19 +145,22 @@ export async function POST(request: Request) {
     );
 
     if (!updated) {
-      return NextResponse.json({ error: 'Song not found' }, { status: 404 });
+      return withCors(request, NextResponse.json({ error: 'Song not found' }, { status: 404 }));
     }
 
     const likedBy = Array.isArray(updated.likedBy) ? updated.likedBy : [];
 
-    return NextResponse.json({
-      success: true,
-      songId,
-      liked: likedBy.includes(actorKey),
-      likesCount: likedBy.length,
-    });
+    return withCors(
+      request,
+      NextResponse.json({
+        success: true,
+        songId,
+        liked: likedBy.includes(actorKey),
+        likesCount: likedBy.length,
+      })
+    );
   } catch (error) {
     console.error('[API Like] POST Error:', error);
-    return NextResponse.json({ error: 'Failed to update like' }, { status: 500 });
+    return withCors(request, NextResponse.json({ error: 'Failed to update like' }, { status: 500 }));
   }
 }

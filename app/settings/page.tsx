@@ -12,6 +12,8 @@ import {
   CheckCircle2, AlertCircle, AlertTriangle, X, RefreshCw
 } from 'lucide-react';
 
+const API_BASE = process.env.NEXT_PUBLIC_BASE_URL || '';
+
 export default function SettingsPage() {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const { user, loading: authLoading, logout } = useAuth();
@@ -196,8 +198,21 @@ export default function SettingsPage() {
     setIsDeletingAccount(true);
     setNeedsReauth(false);
     try {
+      const idToken = await user.getIdToken();
       await deleteUser(user);
-      toast.success('Your RhythmX account has been deleted.');
+      await fetch(`${API_BASE}/api/account`, {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${idToken}` },
+      }).catch(() => {});
+      if (typeof window !== 'undefined') {
+        [
+          'rhythmx_recent_history',
+          'rhythmx_recent_searches',
+          'rhythmx_followed_artists',
+          'rhythmx_guest_id',
+        ].forEach((k) => localStorage.removeItem(k));
+      }
+      toast.success('Your RhythmX account and server data have been deleted.');
       setIsDeleteModalOpen(false);
       router.push('/');
     } catch (err: any) {

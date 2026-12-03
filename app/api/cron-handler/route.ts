@@ -1,15 +1,8 @@
 import { NextResponse } from 'next/server';
-import { timingSafeEqual } from 'crypto';
 import clientPromise from '@/lib/mongodb';
+import { safeSecretEqual } from '@/lib/api-utils';
 
 export const dynamic = 'force-dynamic';
-
-function safeEqual(a: string, b: string): boolean {
-  const bufA = Buffer.from(a);
-  const bufB = Buffer.from(b);
-  if (bufA.length !== bufB.length) return false;
-  return timingSafeEqual(bufA, bufB);
-}
 
 export async function GET(request: Request) {
   try {
@@ -19,7 +12,7 @@ export async function GET(request: Request) {
     }
 
     const authHeader = request.headers.get('authorization') || '';
-    if (!safeEqual(authHeader, `Bearer ${cronSecret}`)) {
+    if (!safeSecretEqual(authHeader, `Bearer ${cronSecret}`)) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
 

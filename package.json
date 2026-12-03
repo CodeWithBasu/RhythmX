@@ -1,12 +1,14 @@
 {
-  "name": "basudev-project",
-  "version": "0.1.0",
+  "name": "rhythmx",
+  "version": "1.0.0",
   "private": true,
   "scripts": {
     "build": "next build",
     "dev": "next dev",
     "lint": "tsc --noEmit",
-    "start": "next start"
+    "start": "next start",
+    "mobile:export": "node mobile-export.js",
+    "cap:sync": "npx cap sync"
   },
   "dependencies": {
     "@capacitor-firebase/authentication": "^8.5.0",
@@ -14,7 +16,6 @@
     "@capacitor/cli": "^8.3.4",
     "@capacitor/core": "^8.5.0",
     "@capacitor/ios": "^8.3.4",
-    "@hugeicons/core-free-icons": "^4.4.0",
     "@radix-ui/react-dropdown-menu": "2.1.4",
     "@radix-ui/react-navigation-menu": "1.2.3",
     "@radix-ui/react-slot": "1.1.1",
@@ -28,14 +29,12 @@
     "lucide-react": "^0.454.0",
     "mongodb": "^7.1.0",
     "next": "^16.2.0-canary.69",
-    "next-themes": "^0.4.6",
     "pusher": "^5.3.3",
     "pusher-js": "^8.4.3",
     "react": "^19",
     "react-dom": "^19",
     "sonner": "^1.7.4",
-    "tailwind-merge": "^2.5.5",
-    "tailwindcss-animate": "^1.0.7"
+    "tailwind-merge": "^2.5.5"
   },
   "devDependencies": {
     "@types/jsmediatags": "^3.9.6",
