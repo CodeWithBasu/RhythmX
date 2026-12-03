@@ -135,6 +135,11 @@
   100% { opacity: 1; transform: translateY(0); }
 }
 
+@keyframes landing-pill-fill {
+  0% { transform: scaleX(0); }
+  100% { transform: scaleX(1); }
+}
+
 .animate-scroll-horizontal {
   animation: scroll-horizontal var(--scroll-duration, 40s) linear infinite;
   width: max-content;
