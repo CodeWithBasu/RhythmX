@@ -539,6 +539,95 @@ export default function Component() {
   const [albumArtUrl, setAlbumArtUrl] = useState<string | null>(null)
   const [isPlayerExpanded, setIsPlayerExpanded] = useState(false)
 
+  const activeModal = editingTrack
+    ? 'edit'
+    : deletingTrack
+      ? 'delete'
+      : isPartyModalOpen
+        ? 'party'
+        : isContactModalOpen
+          ? 'contact'
+          : null;
+
+  const isHistoryInitRef = useRef(false);
+
+  const minimizePlayer = useCallback(() => {
+    const ui = typeof window !== 'undefined' ? window.history.state?.rhythmxUi : null;
+    if (ui?.expanded && !ui?.modal) {
+      window.history.back();
+      return;
+    }
+    setIsPlayerExpanded(false);
+  }, []);
+
+  // Sync browser/mobile back button & swipe-back gestures with player overlay, tabs, and modals
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    if (!window.history.state?.rhythmxUi) {
+      window.history.replaceState(
+        { ...window.history.state, rhythmxUi: { tab: activeTab, expanded: isPlayerExpanded, modal: activeModal } },
+        '',
+        window.location.href
+      );
+    }
+
+    const handlePopState = (e: PopStateEvent) => {
+      const ui = e.state?.rhythmxUi;
+      if (ui) {
+        setActiveTab(ui.tab || 'home');
+        setIsPlayerExpanded(Boolean(ui.expanded));
+        if (ui.modal !== 'edit') setEditingTrack(null);
+        if (ui.modal !== 'delete') setDeletingTrack(null);
+        setIsPartyModalOpen(ui.modal === 'party');
+        setIsContactModalOpen(ui.modal === 'contact');
+        return;
+      }
+      setIsPlayerExpanded(false);
+      setEditingTrack(null);
+      setDeletingTrack(null);
+      setIsPartyModalOpen(false);
+      setIsContactModalOpen(false);
+      setActiveTab('home');
+    };
+
+    window.addEventListener('popstate', handlePopState);
+    return () => window.removeEventListener('popstate', handlePopState);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    if (!isHistoryInitRef.current) {
+      isHistoryInitRef.current = true;
+      return;
+    }
+
+    const cur = window.history.state?.rhythmxUi;
+    const nextUi = { tab: activeTab, expanded: isPlayerExpanded, modal: activeModal };
+
+    if (
+      cur &&
+      cur.tab === nextUi.tab &&
+      Boolean(cur.expanded) === Boolean(nextUi.expanded) &&
+      (cur.modal ?? null) === nextUi.modal
+    ) {
+      return;
+    }
+
+    const wentDeeper =
+      !cur ||
+      (!cur.modal && nextUi.modal) ||
+      (!cur.expanded && nextUi.expanded) ||
+      (!nextUi.expanded && !nextUi.modal && nextUi.tab !== cur.tab);
+
+    const nextState = { ...window.history.state, rhythmxUi: nextUi };
+    if (wentDeeper) {
+      window.history.pushState(nextState, '', window.location.href);
+    } else {
+      window.history.replaceState(nextState, '', window.location.href);
+    }
+  }, [activeTab, isPlayerExpanded, activeModal]);
+
   
   const formatTime = (time: number) => {
     if (!time || isNaN(time)) return "0:00";
@@ -595,7 +684,7 @@ export default function Component() {
         params.delete('party');
         const nextUrl = new URL(window.location.href);
         nextUrl.search = params.toString();
-        window.history.replaceState({}, '', nextUrl.toString());
+        window.history.replaceState(window.history.state, '', nextUrl.toString());
       } else if (pId && /^[0-9a-fA-F]{24}$/.test(pId)) {
         setPartyId(pId);
         setIsHost(false);
@@ -627,7 +716,7 @@ export default function Component() {
     if (typeof window !== 'undefined') {
       const url = new URL(window.location.href);
       url.searchParams.delete('party');
-      window.history.replaceState({}, '', url.toString());
+      window.history.replaceState(window.history.state, '', url.toString());
     }
 
     if (wasHost && currentRoom && currentHostKey) {
@@ -670,7 +759,7 @@ export default function Component() {
       setJoinPartyInput('');
       const url = new URL(window.location.href);
       url.searchParams.set('party', extractedId);
-      window.history.replaceState({}, '', url.toString());
+      window.history.replaceState(window.history.state, '', url.toString());
       toast.success('Connected to Party Sync!');
     } catch {
       toast.error('Unable to reach Party Sync server.');
@@ -934,7 +1023,7 @@ export default function Component() {
 
       const url = new URL(window.location.href);
       url.searchParams.set('party', data.id);
-      window.history.pushState({}, '', url.toString());
+      window.history.replaceState(window.history.state, '', url.toString());
 
       navigator.clipboard?.writeText(url.toString()).catch(() => {});
       toast.success('Party started and invite link copied!');
@@ -2441,7 +2530,7 @@ export default function Component() {
         if (isPartyModalOpen) { setIsPartyModalOpen(false); return; }
         if (isContactModalOpen) { setIsContactModalOpen(false); return; }
         if (isNotificationsOpen) { setIsNotificationsOpen(false); return; }
-        if (isPlayerExpanded) { setIsPlayerExpanded(false); return; }
+        if (isPlayerExpanded) { minimizePlayer(); return; }
         if (activeTab === 'search' && searchQuery) { setSearchQuery(''); return; }
       }
 
@@ -4544,7 +4633,7 @@ export default function Component() {
                 <div className="absolute top-0 left-0 right-0 z-[60] flex items-center justify-between px-4 py-6 bg-gradient-to-b from-black/80 to-transparent">
                   <button
                     type="button"
-                    onClick={() => setIsPlayerExpanded(false)}
+                    onClick={minimizePlayer}
                     aria-label="Minimize player"
                     title="Minimize to tile"
                     className="p-2.5 rounded-full bg-black/35 hover:bg-black/55 text-white transition-transform border border-white/10 hover:scale-105"
@@ -4554,7 +4643,7 @@ export default function Component() {
 
                   <button
                     type="button"
-                    onClick={() => setIsPlayerExpanded(false)}
+                    onClick={minimizePlayer}
                     aria-label="Minimize player bar"
                     className="w-12 h-1.5 rounded-full bg-white/25 hover:bg-white/50 transition-colors cursor-pointer"
                   />
