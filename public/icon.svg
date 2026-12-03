@@ -1,1 +1,103 @@
-PHN2ZyB3aWR0aD0iMTgwIiBoZWlnaHQ9IjE4MCIgdmlld0JveD0iMCAwIDE4MCAxODAiIGZpbGw9Im5vbmUiIHhtbG5zPSJodHRwOi8vd3d3LnczLm9yZy8yMDAwL3N2ZyI+CiAgPHN0eWxlPgogICAgQG1lZGlhIChwcmVmZXJzLWNvbG9yLXNjaGVtZTogbGlnaHQpIHsKICAgICAgLmJhY2tncm91bmQgeyBmaWxsOiBibGFjazsgfQogICAgICAuZm9yZWdyb3VuZCB7IGZpbGw6IHdoaXRlOyB9CiAgICB9CiAgICBAbWVkaWEgKHByZWZlcnMtY29sb3Itc2NoZW1lOiBkYXJrKSB7CiAgICAgIC5iYWNrZ3JvdW5kIHsgZmlsbDogd2hpdGU7IH0KICAgICAgLmZvcmVncm91bmQgeyBmaWxsOiBibGFjazsgfQogICAgfQogIDwvc3R5bGU+CiAgPGcgY2xpcC1wYXRoPSJ1cmwoI2NsaXAwXzc5NjBfNDM5NDUpIj4KICAgIDxyZWN0IGNsYXNzPSJiYWNrZ3JvdW5kIiB3aWR0aD0iMTgwIiBoZWlnaHQ9IjE4MCIgcng9IjM3IiAvPgogICAgPGcgc3R5bGU9InRyYW5zZm9ybTogc2NhbGUoOTUlKTsgdHJhbnNmb3JtLW9yaWdpbjogY2VudGVyIj4KICAgICAgPHBhdGggY2xhc3M9ImZvcmVncm91bmQiCiAgICAgICAgZD0iTTEwMS4xNDEgNTNIMTM2LjYzMkMxNTEuMDIzIDUzIDE2Mi42ODkgNjQuNjY2MiAxNjIuNjg5IDc5LjA1NzNWMTEyLjkwNEgxNDguMTEyVjc5LjA1NzNDMTQ4LjExMiA3OC43MTA1IDE0OC4wOTggNzguMzY2MiAxNDguMDcyIDc4LjAyNTFMMTEyLjU4MSAxMTIuODk4QzExMi43MDEgMTEyLjkwMiAxMTIuODIxIDExMi45MDQgMTEyLjk0MSAxMTIuOTA0SDE0OC4xMTJWMTI2LjY3MkgxMTIuOTQxQzk4LjU1MDQgMTI2LjY3MiA4Ni41NjM4IDExNC44OTEgODYuNTYzOCAxMDAuNVY2Ni43NDM0SDEwMS4xNDFWMTAwLjVDMTAxLjE0MSAxMDEuMTUgMTAxLjE5MSAxMDEuNzkyIDEwMS4yODkgMTAyLjQyMkwxMzcuNTYgNjYuNzgxNkMxMzcuMjU1IDY2Ljc1NjMgMTM2Ljk0NSA2Ni43NDM0IDEzNi42MzIgNjYuNzQzNEgxMDEuMTQxVjUzWiIgLz4KICAgICAgPHBhdGggY2xhc3M9ImZvcmVncm91bmQiCiAgICAgICAgZD0iTTY1LjI5MjYgMTI0LjEzNkwxNCA2Ni43MzcySDM0LjYzNTVMNjQuNzQ5NSAxMDAuNDM2VjY2LjczNzJIODAuMTM2NVYxMTguNDdDODAuMTM2NSAxMjYuMjc4IDcwLjQ5NTMgMTI5Ljk1OCA2NS4yOTI2IDEyNC4xMzZaIiAvPgogICAgPC9nPgogIDwvZz4KICA8ZGVmcz4KICAgIDxjbGlwUGF0aCBpZD0iY2xpcDBfNzk2MF80Mzk0NSI+CiAgICAgIDxyZWN0IHdpZHRoPSIxODAiIGhlaWdodD0iMTgwIiBmaWxsPSJ3aGl0ZSIgLz4KICAgIDwvY2xpcFBhdGg+CiAgPC9kZWZzPgo8L3N2Zz4=
+<svg width="512" height="512" viewBox="0 0 512 512" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <clipPath id="squircleClip">
+      <rect x="16" y="16" width="480" height="480" rx="122" />
+    </clipPath>
+
+    <radialGradient id="bgCore" cx="50%" cy="32%" r="74%" fx="50%" fy="26%">
+      <stop offset="0%" stop-color="#3b0618" />
+      <stop offset="48%" stop-color="#140208" />
+      <stop offset="100%" stop-color="#05060a" />
+    </radialGradient>
+
+    <radialGradient id="auraGlow" cx="50%" cy="48%" r="46%">
+      <stop offset="0%" stop-color="#ff2e55" stop-opacity="0.38" />
+      <stop offset="52%" stop-color="#e11d48" stop-opacity="0.14" />
+      <stop offset="100%" stop-color="#ff2e55" stop-opacity="0" />
+    </radialGradient>
+
+    <linearGradient id="topGlass" x1="256" y1="16" x2="256" y2="170" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.14" />
+      <stop offset="100%" stop-color="#ffffff" stop-opacity="0" />
+    </linearGradient>
+
+    <linearGradient id="rimSheen" x1="36" y1="24" x2="476" y2="488" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.4" />
+      <stop offset="38%" stop-color="#ff4d6d" stop-opacity="0.32" />
+      <stop offset="100%" stop-color="#ffffff" stop-opacity="0.06" />
+    </linearGradient>
+
+    <linearGradient id="xBackGrad" x1="150" y1="120" x2="362" y2="332" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#c026d3" />
+      <stop offset="45%" stop-color="#e11d48" />
+      <stop offset="100%" stop-color="#9f1239" />
+    </linearGradient>
+
+    <linearGradient id="xFrontGrad" x1="154" y1="328" x2="364" y2="118" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#ff2e55" />
+      <stop offset="52%" stop-color="#ff5c7c" />
+      <stop offset="100%" stop-color="#ffe4ea" />
+    </linearGradient>
+
+    <linearGradient id="eqLeftOuter" x1="66" y1="218" x2="66" y2="294" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#a855f7" />
+      <stop offset="100%" stop-color="#ec4899" />
+    </linearGradient>
+
+    <linearGradient id="eqLeftInner" x1="104" y1="178" x2="104" y2="334" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#d946ef" />
+      <stop offset="100%" stop-color="#fb7185" />
+    </linearGradient>
+
+    <linearGradient id="eqRightInner" x1="408" y1="178" x2="408" y2="334" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#fda4af" />
+      <stop offset="100%" stop-color="#ff4d6d" />
+    </linearGradient>
+
+    <linearGradient id="eqRightOuter" x1="446" y1="218" x2="446" y2="294" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#ff8fa3" />
+      <stop offset="100%" stop-color="#fb923c" />
+    </linearGradient>
+
+    <linearGradient id="pulseBarGrad" x1="154" y1="396" x2="358" y2="396" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#f43f5e" />
+      <stop offset="50%" stop-color="#ff4d6d" />
+      <stop offset="100%" stop-color="#ffc2ce" />
+    </linearGradient>
+
+    <filter id="centerAura" x="100" y="75" width="312" height="312" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
+      <feDropShadow dx="0" dy="8" stdDeviation="14" flood-color="#ff2e55" flood-opacity="0.34" />
+    </filter>
+
+    <filter id="weaveShadow" x="120" y="95" width="272" height="272" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
+      <feDropShadow dx="-2" dy="4" stdDeviation="7" flood-color="#050003" flood-opacity="0.72" />
+    </filter>
+  </defs>
+
+  <!-- Deep crimson-obsidian squircle badge -->
+  <g clip-path="url(#squircleClip)">
+    <rect x="16" y="16" width="480" height="480" fill="url(#bgCore)" />
+    <rect x="16" y="16" width="480" height="480" fill="url(#auraGlow)" />
+    <ellipse cx="256" cy="40" rx="260" ry="120" fill="url(#topGlass)" />
+  </g>
+  <rect x="18.5" y="18.5" width="475" height="475" rx="119.5" stroke="url(#rimSheen)" stroke-width="5" />
+
+  <!-- Symmetric 4-column stepped acoustic equalizer cradle -->
+  <rect x="54" y="218" width="24" height="76" rx="12" fill="url(#eqLeftOuter)" opacity="0.88" />
+  <rect x="92" y="178" width="24" height="156" rx="12" fill="url(#eqLeftInner)" opacity="0.95" />
+  <rect x="396" y="178" width="24" height="156" rx="12" fill="url(#eqRightInner)" opacity="0.95" />
+  <rect x="434" y="218" width="24" height="76" rx="12" fill="url(#eqRightOuter)" opacity="0.88" />
+
+  <!-- Center sculpted 3D RhythmX 'X' monogram -->
+  <g filter="url(#centerAura)">
+    <line x1="168" y1="138" x2="344" y2="314" stroke="url(#xBackGrad)" stroke-width="52" stroke-linecap="round" />
+    <g filter="url(#weaveShadow)">
+      <line x1="168" y1="314" x2="344" y2="138" stroke="url(#xFrontGrad)" stroke-width="52" stroke-linecap="round" />
+    </g>
+    <line x1="173" y1="309" x2="339" y2="143" stroke="#ffffff" stroke-opacity="0.24" stroke-width="8" stroke-linecap="round" />
+  </g>
+
+  <!-- Signature RhythmX underline pulse bar -->
+  <rect x="154" y="382" width="204" height="26" rx="13" fill="url(#pulseBarGrad)" />
+  <rect x="172" y="387" width="168" height="5" rx="2.5" fill="#ffffff" fill-opacity="0.34" />
+</svg>
