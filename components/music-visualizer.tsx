@@ -9,7 +9,9 @@ import Link from "next/link"
 import { ProfileDropdown } from "@/components/ui/profile-dropdown";
 import PulseHeart from "@/components/ui/pulse-heart";
 import FloatingMenu, { type FloatingMenuItem } from "@/components/ui/floating-menu";
+import { HomeHeroCarousel } from "@/components/ui/home-hero-carousel";
 import { EngagementSuiteHub, LiveChatPanel, type ChatMessageItem } from "@/components/ui/engagement-suite";
+import { artworkCache, fetchCachedArtwork, resolveSongArtistName as resolveSongArtist } from "@/lib/artwork-cache";
 import { useAuth } from "@/contexts/AuthContext";
 import { useDevice } from "@/hooks/use-device"
 import { getPusherClient } from "@/lib/pusher-client"
@@ -36,55 +38,13 @@ interface TrackInsights {
   artistThumbnail?: string;
 }
 
-const artworkCache = new Map<string, string | null>();
-const artworkInFlight = new Map<string, Promise<string | null>>();
 const trackInsightsCache = new Map<string, TrackInsights>();
-
-const fetchCachedArtwork = (rawTitle: string): Promise<string | null> => {
-  const cleanTitle = rawTitle.replace('~/', '').trim();
-  if (!cleanTitle) return Promise.resolve(null);
-  if (artworkCache.has(cleanTitle)) return Promise.resolve(artworkCache.get(cleanTitle) ?? null);
-  const existing = artworkInFlight.get(cleanTitle);
-  if (existing) return existing;
-
-  const promise = fetch(`https://itunes.apple.com/search?term=${encodeURIComponent(cleanTitle)}&entity=song&limit=1`)
-    .then((res) => (res.ok ? res.json() : null))
-    .then((data) => {
-      const url = data?.results?.[0]?.artworkUrl100
-        ? data.results[0].artworkUrl100.replace('100x100', '300x300')
-        : null;
-      artworkCache.set(cleanTitle, url);
-      return url;
-    })
-    .catch(() => null)
-    .finally(() => {
-      artworkInFlight.delete(cleanTitle);
-    });
-
-  artworkInFlight.set(cleanTitle, promise);
-  return promise;
-};
 
 const formatRowDuration = (seconds?: number) => {
   if (!seconds || isNaN(seconds) || seconds <= 0) return null;
   const m = Math.floor(seconds / 60);
   const s = Math.floor(seconds % 60);
   return `${m}:${s.toString().padStart(2, '0')}`;
-};
-
-const resolveSongArtist = (song: any, fetchedArtistName?: string): string => {
-  const raw = typeof song?.artist === 'string' ? song.artist.trim() : '';
-  if (raw && !/^unknown artist|local audio file$/i.test(raw)) {
-    return raw;
-  }
-  if (fetchedArtistName && fetchedArtistName.trim()) {
-    return fetchedArtistName.trim();
-  }
-  const parenMatch = typeof song?.title === 'string' ? song.title.match(/\(([^)]+)\)\s*$/) : null;
-  if (parenMatch?.[1]?.trim()) {
-    return parenMatch[1].trim();
-  }
-  return 'RhythmX';
 };
 
 const getSongSubtitle = (song: any) => {
@@ -3166,6 +3126,72 @@ export default function Component() {
               </AnimatePresence>
             </div>
           </div>
+        </div>
+
+        {/* Echo-Style Mood Filter Strip + Centered 5s Auto-Sliding Hero Carousel */}
+        <div className="space-y-4">
+          <div className="px-6 flex items-center gap-2.5 overflow-x-auto hide-scrollbar pb-0.5">
+            {[
+              { id: 'all' as const, label: 'All Hits' },
+              { id: 'flight' as const, label: 'Flight' },
+              { id: 'sad' as const, label: 'Sad' },
+              { id: 'romantic' as const, label: 'Romantic' },
+            ].map((pill) => {
+              const active = activeCategory === pill.id;
+              return (
+                <button
+                  key={pill.id}
+                  type="button"
+                  onClick={() => selectCategory(pill.id)}
+                  className={`shrink-0 px-4 py-2 rounded-xl text-xs sm:text-sm font-medium transition-all border ${
+                    active
+                      ? 'bg-gradient-to-r from-red-600/90 to-rose-500/85 text-white border-rose-400/50 shadow-[0_4px_16px_rgba(225,29,72,0.35)]'
+                      : 'bg-white/[0.08] hover:bg-white/[0.14] text-white/80 hover:text-white border-white/10 backdrop-blur-xl'
+                  }`}
+                >
+                  {pill.label}
+                </button>
+              );
+            })}
+            <button
+              type="button"
+              onClick={() => setIsPartyModalOpen(true)}
+              className={`shrink-0 px-4 py-2 rounded-xl text-xs sm:text-sm font-medium transition-all border flex items-center gap-1.5 ${
+                partyId
+                  ? 'bg-emerald-500/20 text-emerald-200 border-emerald-400/40'
+                  : 'bg-white/[0.08] hover:bg-white/[0.14] text-white/80 hover:text-white border-white/10 backdrop-blur-xl'
+              }`}
+            >
+              <Radio className="w-3.5 h-3.5 text-rose-400" />
+              <span>Party</span>
+            </button>
+          </div>
+
+          {isLoadingSongs && (
+            <div className="w-full h-[290px] sm:h-[360px] flex items-center justify-center gap-3 overflow-hidden px-3 animate-pulse">
+              <div className="w-20 sm:w-44 h-full rounded-[24px] sm:rounded-[28px] bg-white/[0.06] shrink-0" />
+              <div className="w-[240px] sm:w-[300px] h-full rounded-[24px] sm:rounded-[28px] bg-white/[0.1] border border-white/10 shrink-0" />
+              <div className="w-20 sm:w-44 h-full rounded-[24px] sm:rounded-[28px] bg-white/[0.06] shrink-0" />
+            </div>
+          )}
+
+          {!isLoadingSongs && !error && songs.length > 0 && (
+            <HomeHeroCarousel
+              songs={
+                activeCategory === 'flight'
+                  ? flightSongs
+                  : activeCategory === 'sad'
+                    ? sadSongs
+                    : activeCategory === 'romantic'
+                      ? romanticSongs
+                      : songs
+              }
+              onPlay={handleSelectSong}
+              activeSongId={currentSongObj ? (currentSongObj.id || currentSongObj._id || currentSongObj.title) : null}
+              isPlaying={isPlaying}
+              autoIntervalMs={5000}
+            />
+          )}
         </div>
 
           {/* Network Error / Retry State */}
