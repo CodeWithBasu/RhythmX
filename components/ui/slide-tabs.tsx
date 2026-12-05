@@ -18,12 +18,12 @@ const ICON_BOX = 20;
 const LABEL_GAP = 7;
 const RIGHT_PAD = 15;
 
-// Critically damped-leaning spring (~0.92 damping ratio) for buttery deceleration
+// Soft, liquid spring (~0.88 damping ratio) for zero-jerk tab & collapse motion
 const FLUID_SPRING = {
   type: "spring" as const,
-  stiffness: 295,
-  damping: 28,
-  mass: 0.85,
+  stiffness: 265,
+  damping: 27,
+  mass: 0.88,
 };
 
 export const SlideTabs = ({

@@ -3000,10 +3000,41 @@ export default function Component() {
     );
   };
   
+  useEffect(() => {
+    if (!isLoadingSongs && typeof window !== 'undefined') {
+      (window as unknown as { __rhythmxPlayerReady?: boolean }).__rhythmxPlayerReady = true;
+      window.dispatchEvent(new CustomEvent('rhythmx:player-ready'));
+    }
+  }, [isLoadingSongs]);
+
+  useEffect(() => {
+    const isMobileViewport = typeof window !== 'undefined' ? window.innerWidth < 768 : device === 'mobile';
+    if (isMobileViewport) return;
+    const isSongActivelyPlaying = Boolean(hasAudio && currentSongObj && isPlaying);
+    if (isSongActivelyPlaying || !isDockCollapsed) return;
+
+    // Immediate uncollapse when no track is loaded; brief grace period while buffering between tracks
+    if (!hasAudio || !currentSongObj) {
+      setIsDockCollapsed(false);
+      return;
+    }
+    if (isBuffering) return;
+    const t = window.setTimeout(() => setIsDockCollapsed(false), 450);
+    return () => window.clearTimeout(t);
+  }, [device, hasAudio, currentSongObj, isPlaying, isBuffering, isDockCollapsed]);
+
   const handleMainScroll = useCallback((e: React.UIEvent<HTMLDivElement>) => {
     const top = e.currentTarget.scrollTop;
     const delta = top - lastScrollTopRef.current;
     lastScrollTopRef.current = top;
+
+    const isMobileViewport = typeof window !== 'undefined' ? window.innerWidth < 768 : device === 'mobile';
+    const canShrink = isMobileViewport || (Boolean(hasAudio && currentSongObj) && isPlaying);
+    if (!canShrink) {
+      scrollDirAccumRef.current = 0;
+      if (isDockCollapsed) setIsDockCollapsed(false);
+      return;
+    }
 
     if (top <= 24) {
       scrollDirAccumRef.current = 0;
@@ -3013,7 +3044,7 @@ export default function Component() {
 
     if (delta > 0) {
       scrollDirAccumRef.current = scrollDirAccumRef.current > 0 ? scrollDirAccumRef.current + delta : delta;
-      if (scrollDirAccumRef.current > 22 && top > 52) {
+      if (scrollDirAccumRef.current > 24 && top > 54) {
         setIsDockCollapsed(true);
       }
     } else if (delta < 0) {
@@ -3022,7 +3053,7 @@ export default function Component() {
         setIsDockCollapsed(false);
       }
     }
-  }, []);
+  }, [device, hasAudio, currentSongObj, isPlaying, isDockCollapsed]);
 
   const beginPullGesture = useCallback(
     (mode: 'touch' | 'mouse', x: number, y: number, target: EventTarget | null) => {
@@ -3202,7 +3233,7 @@ export default function Component() {
                 ? `translate3d(0, ${Math.round(pullDistance * 0.45)}px, 0)`
                 : undefined,
           }}
-          className="py-2 space-y-6 max-w-7xl mx-auto w-full transition-transform duration-200 ease-out"
+          className="py-2 space-y-6 max-w-[1560px] mx-auto w-full transition-transform duration-200 ease-out"
         >
             {activeTab === 'home' && (
               <div className="space-y-6">
@@ -4894,7 +4925,7 @@ export default function Component() {
               >
                 <motion.div
                   layout="position"
-                  transition={{ type: 'spring', stiffness: 295, damping: 28, mass: 0.85 }}
+                  transition={{ type: 'spring', stiffness: 265, damping: 27, mass: 0.88 }}
                   className={`pointer-events-auto flex shrink-0 ${isDockCollapsed ? 'justify-start' : 'justify-center w-full'}`}
                 >
                   <SlideTabs
@@ -4921,7 +4952,7 @@ export default function Component() {
                         initial={{ opacity: 0, scale: 0.96, y: 12 }}
                         animate={{ opacity: 1, scale: 1, y: 0 }}
                         exit={{ opacity: 0, scale: 0.96, y: 12 }}
-                        transition={{ type: 'spring', stiffness: 295, damping: 28, mass: 0.85 }}
+                        transition={{ type: 'spring', stiffness: 265, damping: 27, mass: 0.88 }}
                         style={{ willChange: 'transform, width, height, opacity' }}
                       className={`pointer-events-auto cursor-pointer ${
                         isDockCollapsed ? 'flex-1 min-w-0 h-[56px]' : 'w-full h-[64px]'
@@ -4939,7 +4970,7 @@ export default function Component() {
                         opacity={0.96}
                         blur={18}
                         style={{ colorScheme: 'dark' }}
-                        className="hover:brightness-110 transition-all shadow-[0_14px_40px_rgba(0,0,0,0.48)] [&>div:last-child]:!p-0"
+                        className="hover:brightness-110 transition-[filter,box-shadow] shadow-[0_14px_40px_rgba(0,0,0,0.48)] [&>div:last-child]:!p-0"
                       >
                         <div className="relative w-full h-full px-2.5 sm:px-3 flex items-center gap-2.5 sm:gap-3 overflow-hidden rounded-[inherit] bg-[#160208]/32">
                           {/* Circular Album Art with Radial Playback Progress Ring */}

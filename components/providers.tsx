@@ -3,6 +3,7 @@
 import { useEffect } from "react"
 import { Capacitor } from "@capacitor/core"
 import { Toaster } from "sonner"
+import { ReloadSplashController } from "@/components/ui/rhythmx-loader"
 
 /**
  * Providers Wrapper
@@ -20,7 +21,7 @@ export default function Providers({ children }: { children: React.ReactNode }) {
   }, [])
 
   return (
-    <>
+    <ReloadSplashController>
       {children}
       <Toaster
         theme="dark"
@@ -37,6 +38,6 @@ export default function Providers({ children }: { children: React.ReactNode }) {
           },
         }}
       />
-    </>
+    </ReloadSplashController>
   )
 }
