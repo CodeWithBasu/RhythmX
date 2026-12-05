@@ -1281,14 +1281,16 @@ export default function Component() {
   const fetchSongs = useCallback((opts?: { silent?: boolean; timeoutMs?: number }) => {
     const silent = Boolean(opts?.silent);
     if (!silent) setIsLoadingSongs(true);
-    const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
-    const timeoutId = controller
-      ? window.setTimeout(() => controller.abort(), opts?.timeoutMs ?? (silent ? 3500 : 12000))
-      : undefined;
-    return fetch(`${API_BASE}/api/songs`, {
-      cache: 'no-store',
-      signal: controller?.signal,
-    })
+    const timeoutMs = opts?.timeoutMs ?? (silent ? 3500 : 15000);
+    let timeoutId: number | undefined;
+    const timeoutPromise = new Promise<never>((_, reject) => {
+      timeoutId = window.setTimeout(() => reject(new Error('Songs request timed out')), timeoutMs);
+    });
+
+    return Promise.race([
+      fetch(`${API_BASE}/api/songs`, { cache: 'no-store' }),
+      timeoutPromise,
+    ])
       .then(res => {
         if (!res.ok) throw new Error(`HTTP error! status: ${res.status}`)
         return res.json()
@@ -1303,10 +1305,11 @@ export default function Component() {
         setError(null)
       })
       .catch(err => {
-        if (!silent || err?.name !== 'AbortError') {
-          console.error("Failed to load songs", err)
+        const isAbort = err?.name === 'AbortError' || String(err?.message || '').toLowerCase().includes('abort');
+        if (!isAbort && !silent) {
+          console.warn("Failed to load songs:", err?.message || err)
+          setError("Network error. Please check your connection.")
         }
-        if (!silent) setError("Network error. Please check your connection.")
       })
       .finally(() => {
         if (timeoutId !== undefined) window.clearTimeout(timeoutId);
