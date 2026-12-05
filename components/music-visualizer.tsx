@@ -3233,7 +3233,7 @@ export default function Component() {
                 ? `translate3d(0, ${Math.round(pullDistance * 0.45)}px, 0)`
                 : undefined,
           }}
-          className="py-2 space-y-6 max-w-[1560px] mx-auto w-full transition-transform duration-200 ease-out"
+          className="py-2 space-y-6 max-w-7xl mx-auto w-full transition-transform duration-200 ease-out"
         >
             {activeTab === 'home' && (
               <div className="space-y-6">

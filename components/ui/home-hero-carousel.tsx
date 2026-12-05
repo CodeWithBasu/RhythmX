@@ -18,38 +18,29 @@ const DEFAULT_INTERVAL_MS = 5000;
 function getCardWidths(containerWidth: number) {
   const isMobile = containerWidth < 640;
   if (isMobile) {
-    const centerW = Math.min(290, Math.round(containerWidth * 0.68));
-    const peekW = Math.max(84, Math.round(containerWidth * 0.25));
-    const outerW = Math.max(58, Math.round(containerWidth * 0.145));
+    const centerW = Math.min(Math.round(containerWidth * 0.64), 274);
+    const peekW = Math.max(80, Math.round((containerWidth - centerW) * 0.45));
     return {
       isMobile: true,
       centerW,
       peekW,
-      outerW,
+      outerW: 56,
       gap: 6,
-      height: Math.min(365, Math.max(296, Math.round(centerW * 1.24))),
+      height: Math.min(340, Math.max(280, Math.round(centerW * 1.24))),
     };
   }
 
   const isWide = containerWidth >= 1024;
-  const centerW = isWide
-    ? Math.min(460, Math.round(containerWidth * 0.315))
-    : Math.round(containerWidth * 0.39);
-  const peekW = isWide
-    ? Math.min(300, Math.round(containerWidth * 0.21))
-    : Math.round(containerWidth * 0.235);
-  const outerW = isWide
-    ? Math.min(205, Math.round(containerWidth * 0.142))
-    : Math.round(containerWidth * 0.145);
+  const centerW = isWide ? 326 : 284;
+  const peekW = isWide ? 190 : 150;
+  const outerW = isWide ? 112 : 84;
   return {
     isMobile: false,
     centerW,
     peekW,
     outerW,
-    gap: 7,
-    height: isWide
-      ? Math.min(440, Math.max(370, Math.round(centerW * 1.02)))
-      : Math.min(410, Math.max(335, Math.round(centerW * 1.1))),
+    gap: 8,
+    height: isWide ? 372 : 340,
   };
 }
 
@@ -61,7 +52,7 @@ function widthAtDistance(d: number, dims: ReturnType<typeof getCardWidths>): num
   if (abs <= 2) {
     return dims.peekW + (dims.outerW - dims.peekW) * (abs - 1);
   }
-  return Math.max(dims.isMobile ? 44 : 84, dims.outerW - (abs - 2) * 44);
+  return Math.max(44, dims.outerW - (abs - 2) * 34);
 }
 
 /** Computes exact cumulative horizontal center position so edge-to-edge card gap stays fixed at every offset. */
@@ -269,7 +260,7 @@ export const HomeHeroCarousel = React.memo(
 
     const dragShift = dragPx / Math.max(1, slotStepPx);
     const count = items.length;
-    const maxOffset = count === 1 ? 0 : dims.isMobile ? 3 : 4;
+    const maxOffset = count === 1 ? 0 : dims.isMobile ? 2 : 3;
     const activeMod = ((virtualIndex % count) + count) % count;
 
     const visibleOffsets: number[] = [];
@@ -302,16 +293,7 @@ export const HomeHeroCarousel = React.memo(
           onPointerMove={handlePointerMove}
           onPointerUp={finishDrag}
           onPointerCancel={finishDrag}
-          style={{
-            height: `${dims.height}px`,
-            touchAction: 'pan-y',
-            WebkitMaskImage: dims.isMobile
-              ? undefined
-              : 'linear-gradient(to right, transparent 0%, black 3.5%, black 96.5%, transparent 100%)',
-            maskImage: dims.isMobile
-              ? undefined
-              : 'linear-gradient(to right, transparent 0%, black 3.5%, black 96.5%, transparent 100%)',
-          }}
+          style={{ height: `${dims.height}px`, touchAction: 'pan-y' }}
           className="relative w-full overflow-hidden flex items-center justify-center outline-none cursor-grab active:cursor-grabbing"
         >
           {visibleOffsets.map((offset) => {
@@ -325,13 +307,13 @@ export const HomeHeroCarousel = React.memo(
             const songKey = song.id || song._id || song.title;
             const isCurrent = Boolean(activeSongId && songKey === activeSongId);
             const isFocused = offset === 0;
-            const edgeFadeLimit = dims.isMobile ? 2.15 : 3.45;
+            const edgeFadeLimit = dims.isMobile ? 1.55 : 2.35;
             const opacity =
-              absU <= (dims.isMobile ? 1.5 : 2.35)
+              absU <= 1.15
                 ? 1
                 : absU >= edgeFadeLimit + 0.75
                   ? 0
-                  : Math.max(0, 1 - (absU - (dims.isMobile ? 1.5 : 2.35)) / (edgeFadeLimit + 0.75 - (dims.isMobile ? 1.5 : 2.35)));
+                  : Math.max(0, 1 - (absU - 1.15) / (edgeFadeLimit + 0.75 - 1.15));
             const dimOpacity = isFocused ? 0 : Math.min(0.28, absU * 0.09);
             const artist = resolveSongArtistName(song);
 
