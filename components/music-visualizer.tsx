@@ -3,7 +3,7 @@
 import { SlideTabs } from "@/components/ui/slide-tabs";
 import GlassSurface from "@/components/ui/glass-surface";
 import React, { useState, useEffect, useRef, useMemo, useCallback } from "react"
-import { motion, AnimatePresence } from "framer-motion"
+import { motion, AnimatePresence, LayoutGroup } from "framer-motion"
 import { Upload, Home, Search, Library, PlusCircle, Database, Share2, Users, SkipBack, SkipForward, Shuffle, Repeat, Headphones, Github, Linkedin, Globe, ChevronDown, ChevronUp, User, ChevronLeft, ChevronRight, X, Mail, Send, Check, Heart, AlertCircle, RotateCcw, Sparkles, Clock, FolderOpen, ListMusic, Disc3, Play, Pause, FileAudio, ImagePlus, Trash2, Pencil, Volume2, VolumeX, Calendar, Copy, ExternalLink, Gauge, Globe2, Music2, Radio, ArrowDown } from "lucide-react"
 import Link from "next/link"
 import { ProfileDropdown } from "@/components/ui/profile-dropdown";
@@ -4884,40 +4884,45 @@ export default function Component() {
             </AnimatePresence>
 
             {/* Bottom Nav Pill (Shrinks to Circle Left) & Song Pill (Drops Down Alongside Right) */}
-            <div
-              className={`w-full flex ${
-                isDockCollapsed
-                  ? 'flex-row items-center gap-2.5 justify-start'
-                  : 'flex-col-reverse items-center gap-2.5'
-              }`}
-            >
-              <div className={`pointer-events-auto flex shrink-0 ${isDockCollapsed ? 'justify-start' : 'justify-center w-full'}`}>
-                <SlideTabs
-                  activeId={activeTab}
-                  collapsed={isDockCollapsed}
-                  onExpandClick={() => setIsDockCollapsed(false)}
-                  onChange={(id) => {
-                    setIsDockCollapsed(false);
-                    setActiveTab(id);
-                    mainScrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
-                  }}
-                  tabs={mainNavTabs}
-                />
-              </div>
+            <LayoutGroup id="player-bottom-dock">
+              <div
+                className={`w-full flex ${
+                  isDockCollapsed
+                    ? 'flex-row items-center gap-2.5 justify-start'
+                    : 'flex-col-reverse items-center gap-2.5'
+                }`}
+              >
+                <motion.div
+                  layout="position"
+                  transition={{ type: 'spring', stiffness: 295, damping: 28, mass: 0.85 }}
+                  className={`pointer-events-auto flex shrink-0 ${isDockCollapsed ? 'justify-start' : 'justify-center w-full'}`}
+                >
+                  <SlideTabs
+                    activeId={activeTab}
+                    collapsed={isDockCollapsed}
+                    onExpandClick={() => setIsDockCollapsed(false)}
+                    onChange={(id) => {
+                      setIsDockCollapsed(false);
+                      setActiveTab(id);
+                      mainScrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
+                    }}
+                    tabs={mainNavTabs}
+                  />
+                </motion.div>
 
-              <AnimatePresence>
-                {hasAudio && currentSongObj && (() => {
-                  const progressRatio = Math.min(1, Math.max(0, currentTime / (duration || 1)));
-                  const ringCirc = 2 * Math.PI * 19;
-                  return (
-                    <motion.div
-                      key="mini-player"
-                      layout
-                      initial={{ opacity: 0, scale: 0.96, y: 12 }}
-                      animate={{ opacity: 1, scale: 1, y: 0 }}
-                      exit={{ opacity: 0, scale: 0.96, y: 12 }}
-                      transition={{ type: 'spring', stiffness: 360, damping: 32, mass: 0.85 }}
-                      style={{ willChange: 'transform, width, height, opacity' }}
+                <AnimatePresence>
+                  {hasAudio && currentSongObj && (() => {
+                    const progressRatio = Math.min(1, Math.max(0, currentTime / (duration || 1)));
+                    const ringCirc = 2 * Math.PI * 19;
+                    return (
+                      <motion.div
+                        key="mini-player"
+                        layout
+                        initial={{ opacity: 0, scale: 0.96, y: 12 }}
+                        animate={{ opacity: 1, scale: 1, y: 0 }}
+                        exit={{ opacity: 0, scale: 0.96, y: 12 }}
+                        transition={{ type: 'spring', stiffness: 295, damping: 28, mass: 0.85 }}
+                        style={{ willChange: 'transform, width, height, opacity' }}
                       className={`pointer-events-auto cursor-pointer ${
                         isDockCollapsed ? 'flex-1 min-w-0 h-[56px]' : 'w-full h-[64px]'
                       }`}
@@ -5060,6 +5065,7 @@ export default function Component() {
                 })()}
               </AnimatePresence>
             </div>
+            </LayoutGroup>
           </div>
         </div>
       )}
