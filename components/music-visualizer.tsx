@@ -10,6 +10,7 @@ import { ProfileDropdown } from "@/components/ui/profile-dropdown";
 import PulseHeart from "@/components/ui/pulse-heart";
 import FloatingMenu, { type FloatingMenuItem } from "@/components/ui/floating-menu";
 import { HomeHeroCarousel } from "@/components/ui/home-hero-carousel";
+import { PullToRefreshBadge } from "@/components/ui/pull-to-refresh";
 import { EngagementSuiteHub, LiveChatPanel, type ChatMessageItem } from "@/components/ui/engagement-suite";
 import { artworkCache, fetchCachedArtwork, resolveSongArtistName as resolveSongArtist } from "@/lib/artwork-cache";
 import { useAuth } from "@/contexts/AuthContext";
@@ -335,22 +336,39 @@ export default function Component() {
     const localObjectUrlsRef = useRef<string[]>([])
     const searchInputRef = useRef<HTMLInputElement | null>(null)
     const [miniTileClip, setMiniTileClip] = useState("inset(78% 12px 96px 12px round 24px)")
+    const [isDockCollapsed, setIsDockCollapsed] = useState(false)
+    const lastScrollTopRef = useRef(0)
+    const scrollDirAccumRef = useRef(0)
+    const [pullDistance, setPullDistance] = useState(0)
+    const pullDistanceRef = useRef(0)
+    const [isRefreshing, setIsRefreshing] = useState(false)
+    const isRefreshingRef = useRef(false)
+    const pullGestureRef = useRef<{ active: boolean; mode: 'touch' | 'mouse'; startX: number; startY: number; pulling: boolean }>({
+      active: false,
+      mode: 'touch',
+      startX: 0,
+      startY: 0,
+      pulling: false,
+    })
+    const wheelOverscrollRef = useRef<{ accum: number; lastAt: number }>({ accum: 0, lastAt: 0 })
+    const PTR_THRESHOLD = 54
 
     useEffect(() => {
       const updateMiniClip = () => {
         const w = window.innerWidth;
         const h = window.innerHeight;
-        const bottom = w >= 640 ? 96 : 88;
-        const tileH = 66;
-        const tileW = Math.min(w - 24, 540);
-        const side = Math.max(12, Math.round((w - tileW) / 2));
+        const bottom = isDockCollapsed ? (w >= 640 ? 24 : 16) : (w >= 640 ? 96 : 88);
+        const tileH = isDockCollapsed ? 56 : 64;
+        const fullDockW = Math.min(w - 24, 540);
+        const side = Math.max(12, Math.round((w - fullDockW) / 2));
+        const left = isDockCollapsed ? side + 66 : side;
         const top = Math.max(0, h - bottom - tileH);
-        setMiniTileClip(`inset(${top}px ${side}px ${bottom}px ${side}px round 24px)`);
+        setMiniTileClip(`inset(${top}px ${side}px ${bottom}px ${left}px round 28px)`);
       };
       updateMiniClip();
       window.addEventListener("resize", updateMiniClip);
       return () => window.removeEventListener("resize", updateMiniClip);
-    }, []);
+    }, [isDockCollapsed]);
 
     const getOrCreateGuestId = useCallback(() => {
       if (typeof window === 'undefined') return '';
@@ -1260,8 +1278,17 @@ export default function Component() {
 
 
 
-  const fetchSongs = () => { setIsLoadingSongs(true);
-    fetch(`${API_BASE}/api/songs`)
+  const fetchSongs = useCallback((opts?: { silent?: boolean; timeoutMs?: number }) => {
+    const silent = Boolean(opts?.silent);
+    if (!silent) setIsLoadingSongs(true);
+    const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const timeoutId = controller
+      ? window.setTimeout(() => controller.abort(), opts?.timeoutMs ?? (silent ? 3500 : 12000))
+      : undefined;
+    return fetch(`${API_BASE}/api/songs`, {
+      cache: 'no-store',
+      signal: controller?.signal,
+    })
       .then(res => {
         if (!res.ok) throw new Error(`HTTP error! status: ${res.status}`)
         return res.json()
@@ -1276,14 +1303,46 @@ export default function Component() {
         setError(null)
       })
       .catch(err => {
-        console.error("Failed to load songs", err)
-        setError("Network error. Please check your connection.")
-      }).finally(() => setIsLoadingSongs(false))
-  }
+        if (!silent || err?.name !== 'AbortError') {
+          console.error("Failed to load songs", err)
+        }
+        if (!silent) setError("Network error. Please check your connection.")
+      })
+      .finally(() => {
+        if (timeoutId !== undefined) window.clearTimeout(timeoutId);
+        if (!silent) setIsLoadingSongs(false);
+      });
+  }, []);
+
+  const triggerPullRefresh = useCallback(() => {
+    if (isRefreshingRef.current) return;
+    isRefreshingRef.current = true;
+    setIsRefreshing(true);
+    pullDistanceRef.current = 0;
+    setPullDistance(0);
+    let settled = false;
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      isRefreshingRef.current = false;
+      setIsRefreshing(false);
+    };
+    const safetyTimer = window.setTimeout(finish, 3600);
+    Promise.all([
+      Promise.race([
+        fetchSongs({ silent: true, timeoutMs: 2800 }),
+        new Promise<void>((resolve) => setTimeout(resolve, 2800)),
+      ]),
+      new Promise<void>((resolve) => setTimeout(resolve, 850)),
+    ]).finally(() => {
+      window.clearTimeout(safetyTimer);
+      finish();
+    });
+  }, [fetchSongs]);
 
   useEffect(() => {
     fetchSongs()
-  }, [])
+  }, [fetchSongs])
 
   const handleDrag = (e: React.DragEvent) => {
     e.preventDefault()
@@ -2941,6 +3000,126 @@ export default function Component() {
     );
   };
   
+  const handleMainScroll = useCallback((e: React.UIEvent<HTMLDivElement>) => {
+    const top = e.currentTarget.scrollTop;
+    const delta = top - lastScrollTopRef.current;
+    lastScrollTopRef.current = top;
+
+    if (top <= 24) {
+      scrollDirAccumRef.current = 0;
+      setIsDockCollapsed(false);
+      return;
+    }
+
+    if (delta > 0) {
+      scrollDirAccumRef.current = scrollDirAccumRef.current > 0 ? scrollDirAccumRef.current + delta : delta;
+      if (scrollDirAccumRef.current > 22 && top > 52) {
+        setIsDockCollapsed(true);
+      }
+    } else if (delta < 0) {
+      scrollDirAccumRef.current = scrollDirAccumRef.current < 0 ? scrollDirAccumRef.current + delta : delta;
+      if (scrollDirAccumRef.current < -18) {
+        setIsDockCollapsed(false);
+      }
+    }
+  }, []);
+
+  const beginPullGesture = useCallback(
+    (mode: 'touch' | 'mouse', x: number, y: number, target: EventTarget | null) => {
+      if (isRefreshingRef.current || isPlayerExpanded) return;
+      const scroller = mainScrollRef.current;
+      if (!scroller || scroller.scrollTop > 2) return;
+      const el = target as HTMLElement | null;
+      if (el?.closest('input, textarea, select')) return;
+      pullGestureRef.current = { active: true, mode, startX: x, startY: y, pulling: false };
+    },
+    [isPlayerExpanded]
+  );
+
+  const updatePullGesture = useCallback(
+    (mode: 'touch' | 'mouse', x: number, y: number) => {
+      const g = pullGestureRef.current;
+      if (!g.active || g.mode !== mode) return;
+      const scroller = mainScrollRef.current;
+      if (!scroller || scroller.scrollTop > 2) {
+        g.active = false;
+        g.pulling = false;
+        pullDistanceRef.current = 0;
+        setPullDistance(0);
+        return;
+      }
+      const dx = x - g.startX;
+      const dy = y - g.startY;
+      if (!g.pulling) {
+        if (dy > 14 && dy > Math.abs(dx) * 1.45) {
+          if (mode === 'mouse' && window.getSelection()?.toString()) {
+            g.active = false;
+            return;
+          }
+          g.pulling = true;
+        } else if (dy < -10 || Math.abs(dx) > 16) {
+          g.active = false;
+        }
+        return;
+      }
+      const damped = Math.max(0, Math.min(104, (dy - 14) * 0.48));
+      pullDistanceRef.current = damped;
+      setPullDistance(damped);
+    },
+    []
+  );
+
+  const endPullGesture = useCallback(
+    (mode: 'touch' | 'mouse') => {
+      const g = pullGestureRef.current;
+      if (!g.active || g.mode !== mode) return;
+      const wasPulling = g.pulling;
+      g.active = false;
+      g.pulling = false;
+      if (wasPulling && pullDistanceRef.current >= PTR_THRESHOLD) {
+        triggerPullRefresh();
+      } else {
+        pullDistanceRef.current = 0;
+        setPullDistance(0);
+      }
+    },
+    [PTR_THRESHOLD, triggerPullRefresh]
+  );
+
+  const handleMainWheel = useCallback(
+    (e: React.WheelEvent<HTMLDivElement>) => {
+      if (isRefreshingRef.current || isPlayerExpanded) return;
+      const scroller = mainScrollRef.current;
+      if (!scroller || scroller.scrollTop > 1 || e.deltaY >= -8) {
+        wheelOverscrollRef.current.accum = 0;
+        return;
+      }
+      const now = Date.now();
+      if (now - wheelOverscrollRef.current.lastAt > 360) {
+        wheelOverscrollRef.current.accum = 0;
+      }
+      wheelOverscrollRef.current.lastAt = now;
+      wheelOverscrollRef.current.accum += Math.abs(e.deltaY);
+      const previewPull = Math.min(PTR_THRESHOLD - 4, wheelOverscrollRef.current.accum * 0.35);
+      pullDistanceRef.current = previewPull;
+      setPullDistance(previewPull);
+      if (wheelOverscrollRef.current.accum >= 150) {
+        wheelOverscrollRef.current.accum = 0;
+        triggerPullRefresh();
+      }
+    },
+    [isPlayerExpanded, PTR_THRESHOLD, triggerPullRefresh]
+  );
+
+  useEffect(() => {
+    if (isRefreshing || pullDistance <= 0 || pullGestureRef.current.pulling) return;
+    const t = window.setTimeout(() => {
+      pullDistanceRef.current = 0;
+      setPullDistance(0);
+    }, 320);
+    return () => window.clearTimeout(t);
+  }, [pullDistance, isRefreshing]);
+
   return (
     <div className="h-[100dvh] w-full bg-[#290008] bg-[radial-gradient(circle_at_20%_20%,_#9e0b23_0%,_#420210_50%,_#0a0002_100%)] text-white flex flex-col font-sans overflow-hidden relative">
       {/* Background Lighting Blurs */}
@@ -2950,6 +3129,15 @@ export default function Component() {
         {/* Bottom Blur */}
         <div className="absolute bottom-[-20%] left-[-10%] w-[120%] h-[30vh] bg-red-600/20 blur-[100px] rounded-[100%]"></div>
       </div>
+
+      {/* Material 3 Expressive Pull-to-Refresh Scalloped Rosette Loader */}
+      {!isPlayerExpanded && (
+        <PullToRefreshBadge
+          pullDistance={pullDistance}
+          threshold={PTR_THRESHOLD}
+          isRefreshing={isRefreshing}
+        />
+      )}
       
       {/* Top Floating Navbar Menu */}
       <FloatingMenu
@@ -2979,10 +3167,43 @@ export default function Component() {
       {/* Home Screen (Only visible if not expanded) */}
       <div
         ref={mainScrollRef}
+        onScroll={handleMainScroll}
+        onTouchStart={(e) => {
+          if (e.touches[0]) beginPullGesture('touch', e.touches[0].clientX, e.touches[0].clientY, e.target);
+        }}
+        onTouchMove={(e) => {
+          if (e.touches[0]) updatePullGesture('touch', e.touches[0].clientX, e.touches[0].clientY);
+        }}
+        onTouchEnd={() => endPullGesture('touch')}
+        onTouchCancel={() => endPullGesture('touch')}
+        onPointerDown={(e) => {
+          if (e.pointerType === 'mouse' && e.button === 0) {
+            beginPullGesture('mouse', e.clientX, e.clientY, e.target);
+          }
+        }}
+        onPointerMove={(e) => {
+          if (e.pointerType === 'mouse') updatePullGesture('mouse', e.clientX, e.clientY);
+        }}
+        onPointerUp={(e) => {
+          if (e.pointerType === 'mouse') endPullGesture('mouse');
+        }}
+        onPointerCancel={(e) => {
+          if (e.pointerType === 'mouse') endPullGesture('mouse');
+        }}
+        onWheel={handleMainWheel}
         className={`flex-1 overflow-y-auto overflow-x-hidden scroll-smooth transition-opacity duration-300 ${activeTab === 'search' ? 'pb-64' : 'pb-44'} ${isPlayerExpanded ? 'opacity-0 pointer-events-none absolute inset-0' : 'opacity-100 relative z-10'} bg-transparent`}
       >
         
-        <main className="py-2 space-y-6 max-w-7xl mx-auto w-full">
+        <main
+          style={{
+            transform: isRefreshing
+              ? 'translate3d(0, 44px, 0)'
+              : pullDistance > 0
+                ? `translate3d(0, ${Math.round(pullDistance * 0.45)}px, 0)`
+                : undefined,
+          }}
+          className="py-2 space-y-6 max-w-7xl mx-auto w-full transition-transform duration-200 ease-out"
+        >
             {activeTab === 'home' && (
               <div className="space-y-6">
               
@@ -3205,7 +3426,7 @@ export default function Component() {
                   </div>
                   <button
                     type="button"
-                    onClick={fetchSongs}
+                    onClick={() => fetchSongs()}
                     className="inline-flex items-center gap-2 px-5 py-2 rounded-full bg-gradient-to-r from-red-600 to-rose-500 text-white text-xs font-bold shadow-lg hover:brightness-110 transition-all"
                   >
                     <RotateCcw className="w-3.5 h-3.5" />
@@ -3584,7 +3805,7 @@ export default function Component() {
                           <p className="font-semibold text-white text-sm">{error}</p>
                           <button
                             type="button"
-                            onClick={fetchSongs}
+                            onClick={() => fetchSongs()}
                             className="inline-flex items-center gap-2 px-5 py-2 rounded-full bg-gradient-to-r from-red-600 to-rose-500 text-white text-xs font-bold shadow-lg hover:brightness-110 transition-all"
                           >
                             <RotateCcw className="w-3.5 h-3.5" />
@@ -4020,7 +4241,7 @@ export default function Component() {
                         <p className="font-semibold text-white text-sm">{error}</p>
                         <button
                           type="button"
-                          onClick={fetchSongs}
+                          onClick={() => fetchSongs()}
                           className="inline-flex items-center gap-2 px-5 py-2 rounded-full bg-gradient-to-r from-red-600 to-rose-500 text-white text-xs font-bold shadow-lg hover:brightness-110 transition-all"
                         >
                           <RotateCcw className="w-3.5 h-3.5" />
@@ -4595,198 +4816,253 @@ export default function Component() {
     </main>
       </div>
 
-      {/* BOTTOM FLOATING MATTE-GLASS SEARCH BAR (Active on Search Tab) */}
-      <AnimatePresence>
-        {activeTab === 'search' && !isPlayerExpanded && (
-          <motion.form
-            key="bottom-search-bar"
-            onSubmit={(e) => {
-              e.preventDefault();
-              if (searchQuery.trim()) addRecentSearch(searchQuery);
-              searchInputRef.current?.blur();
-            }}
-            initial={{ y: 20, opacity: 0, scale: 0.96 }}
-            animate={{ y: 0, opacity: 1, scale: 1 }}
-            exit={{ y: 18, opacity: 0, scale: 0.96 }}
-            transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
-            style={{ willChange: "transform, opacity" }}
-            className={`fixed inset-x-0 mx-auto w-[min(calc(100vw-24px),540px)] h-[54px] z-[56] transition-[bottom] duration-300 ease-out ${
-              hasAudio && currentSongObj
-                ? 'bottom-[166px] sm:bottom-[174px]'
-                : 'bottom-[88px] sm:bottom-[96px]'
-            }`}
-          >
-            <GlassSurface
-              width="100%"
-              height="100%"
-              borderRadius={28}
-              refraction={false}
-              backgroundOpacity={0.26}
-              saturation={1.08}
-              brightness={48}
-              opacity={0.96}
-              blur={18}
-              style={{ colorScheme: "dark" }}
-              className="shadow-[0_14px_40px_rgba(0,0,0,0.48)] [&>div:last-child]:!p-0"
+      {/* UNIFIED FLOATING GLASS DOCK: Search Bar + Mini Player + Expand/Shrink Nav Pill */}
+      {!isPlayerExpanded && (
+        <div className="fixed bottom-4 sm:bottom-6 inset-x-0 z-[55] pointer-events-none flex justify-center px-3 sm:px-6">
+          <div className="w-[min(calc(100vw-24px),540px)] flex flex-col gap-2.5">
+            {/* Search Bar (Active on Search Tab) */}
+            <AnimatePresence>
+              {activeTab === 'search' && (
+                <motion.form
+                  key="bottom-search-bar"
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    if (searchQuery.trim()) addRecentSearch(searchQuery);
+                    searchInputRef.current?.blur();
+                  }}
+                  layout
+                  initial={{ y: 18, opacity: 0, scale: 0.96 }}
+                  animate={{ y: 0, opacity: 1, scale: 1 }}
+                  exit={{ y: 14, opacity: 0, scale: 0.96 }}
+                  transition={{ duration: 0.26, ease: [0.22, 1, 0.36, 1] }}
+                  className="pointer-events-auto w-full h-[54px]"
+                >
+                  <GlassSurface
+                    width="100%"
+                    height="100%"
+                    borderRadius={28}
+                    refraction={false}
+                    backgroundOpacity={0.26}
+                    saturation={1.08}
+                    brightness={48}
+                    opacity={0.96}
+                    blur={18}
+                    style={{ colorScheme: "dark" }}
+                    className="shadow-[0_14px_40px_rgba(0,0,0,0.48)] [&>div:last-child]:!p-0"
+                  >
+                    <div className="w-full h-full px-4 flex items-center gap-3 rounded-[28px] bg-[#160208]/35">
+                      <Search className="w-5 h-5 text-white/65 shrink-0" />
+                      <input
+                        ref={searchInputRef}
+                        type="text"
+                        value={searchQuery}
+                        onChange={(e) => setSearchQuery(e.target.value)}
+                        placeholder="Search songs, artists, moods..."
+                        className="w-full bg-transparent text-white placeholder-white/55 focus:outline-none font-medium text-sm sm:text-base"
+                      />
+                      {searchQuery.length > 0 ? (
+                        <button
+                          type="button"
+                          aria-label="Clear search"
+                          onClick={() => {
+                            setSearchQuery('');
+                            searchInputRef.current?.focus();
+                          }}
+                          className="w-7 h-7 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center text-white/80 hover:text-white transition-colors shrink-0"
+                        >
+                          <X className="w-3.5 h-3.5" />
+                        </button>
+                      ) : (
+                        <span className="hidden sm:inline-flex items-center px-2 py-0.5 rounded-md bg-white/[0.08] border border-white/15 text-[10px] font-semibold text-white/55 shrink-0">
+                          /
+                        </span>
+                      )}
+                    </div>
+                  </GlassSurface>
+                </motion.form>
+              )}
+            </AnimatePresence>
+
+            {/* Bottom Nav Pill (Shrinks to Circle Left) & Song Pill (Drops Down Alongside Right) */}
+            <div
+              className={`w-full flex ${
+                isDockCollapsed
+                  ? 'flex-row items-center gap-2.5 justify-start'
+                  : 'flex-col-reverse items-center gap-2.5'
+              }`}
             >
-              <div className="w-full h-full px-4 flex items-center gap-3 rounded-[28px] bg-[#160208]/35">
-                <Search className="w-5 h-5 text-white/65 shrink-0" />
-                <input
-                  ref={searchInputRef}
-                  type="text"
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="Search songs, artists, moods..."
-                  className="w-full bg-transparent text-white placeholder-white/55 focus:outline-none font-medium text-sm sm:text-base"
+              <div className={`pointer-events-auto flex shrink-0 ${isDockCollapsed ? 'justify-start' : 'justify-center w-full'}`}>
+                <SlideTabs
+                  activeId={activeTab}
+                  collapsed={isDockCollapsed}
+                  onExpandClick={() => setIsDockCollapsed(false)}
+                  onChange={(id) => {
+                    setIsDockCollapsed(false);
+                    setActiveTab(id);
+                    mainScrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
+                  }}
+                  tabs={mainNavTabs}
                 />
-                {searchQuery.length > 0 ? (
-                  <button
-                    type="button"
-                    aria-label="Clear search"
-                    onClick={() => {
-                      setSearchQuery('');
-                      searchInputRef.current?.focus();
-                    }}
-                    className="w-7 h-7 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center text-white/80 hover:text-white transition-colors shrink-0"
-                  >
-                    <X className="w-3.5 h-3.5" />
-                  </button>
-                ) : (
-                  <span className="hidden sm:inline-flex items-center px-2 py-0.5 rounded-md bg-white/[0.08] border border-white/15 text-[10px] font-semibold text-white/55 shrink-0">
-                    /
-                  </span>
-                )}
               </div>
-            </GlassSurface>
-          </motion.form>
-        )}
-      </AnimatePresence>
 
-      {/* BOTTOM NAVIGATION BAR */}
-      <div className={`fixed bottom-4 sm:bottom-6 left-4 right-4 sm:left-0 sm:right-0 z-[45] flex justify-center transition-all duration-700 ease-[cubic-bezier(0.22,1,0.36,1)] ${isPlayerExpanded ? 'translate-y-[160%] opacity-0 pointer-events-none' : 'translate-y-0 opacity-100'}`}>
-         <SlideTabs 
-           activeId={activeTab}
-           onChange={(id) => {
-             setActiveTab(id);
-             mainScrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
-           }} 
-           tabs={mainNavTabs}
-         />
-      </div>
-
-      {/* MINI PLAYER (Transparent Liquid-Glass Tile above Dock) */}
-      <AnimatePresence>
-        {!isPlayerExpanded && hasAudio && currentSongObj && (
-          <motion.div
-            key="mini-player"
-            initial={{ opacity: 0, scale: 0.96 }}
-            animate={{
-              opacity: 1,
-              scale: 1,
-              transition: { duration: 0.42, delay: 0.24, ease: [0.22, 1, 0.36, 1] },
-            }}
-            exit={{
-              opacity: 0,
-              transition: { duration: 0.28, delay: 0.14, ease: [0.22, 1, 0.36, 1] },
-            }}
-            style={{ willChange: "transform, opacity" }}
-            className="fixed bottom-[88px] sm:bottom-[96px] inset-x-0 mx-auto w-[min(calc(100vw-24px),540px)] h-[66px] cursor-pointer z-[55]"
-            onClick={() => setIsPlayerExpanded(true)}
-          >
-            <GlassSurface
-              width="100%"
-              height="100%"
-              borderRadius={24}
-              refraction={false}
-              backgroundOpacity={0.24}
-              saturation={1.05}
-              brightness={46}
-              opacity={0.96}
-              blur={18}
-              style={{ colorScheme: "dark" }}
-              className="hover:brightness-110 transition-all shadow-[0_14px_40px_rgba(0,0,0,0.45)] [&>div:last-child]:!p-0"
-            >
-              <div className="relative w-full h-full px-3 flex items-center gap-3 overflow-hidden rounded-[24px] bg-[#160208]/30">
-                {/* Progress Bar */}
-                <div className="absolute bottom-0 left-4 right-4 h-[2px] bg-white/15 rounded-full overflow-hidden">
-                  <div
-                    className="h-full bg-gradient-to-r from-red-500 to-rose-400 transition-[width] duration-150"
-                    style={{ width: `${(currentTime / (duration || 1)) * 100}%` }}
-                  />
-                </div>
-
-                {/* Mini Art */}
-                <div className="w-11 h-11 shrink-0 rounded-full overflow-hidden shadow-md relative bg-white/5 border border-white/15">
-                  <GridAlbumArt song={currentSongObj} />
-                </div>
-
-                {/* Mini Info */}
-                <div className="flex-1 min-w-0 flex flex-col justify-center">
-                  <div className="text-[13px] font-bold text-white truncate">{currentSongObj.title}</div>
-                  <div className="text-[11px] text-white/65 truncate">
-                    {audioError ? <span className="text-rose-300">Stream error — tap retry</span> : getSongSubtitle(currentSongObj)}
-                  </div>
-                </div>
-
-                {/* Mini Controls */}
-                <div className="flex items-center gap-1.5 pr-0.5 shrink-0 text-white" onClick={(e) => e.stopPropagation()}>
-                  {audioError && (
-                    <button
-                      type="button"
-                      onClick={() => playSong(currentSongObj)}
-                      aria-label="Retry audio stream"
-                      title="Retry track"
-                      className="px-2.5 py-1 rounded-full bg-red-600/80 hover:bg-red-500 text-[10px] font-bold text-white flex items-center gap-1 shrink-0 transition-colors"
+              <AnimatePresence>
+                {hasAudio && currentSongObj && (() => {
+                  const progressRatio = Math.min(1, Math.max(0, currentTime / (duration || 1)));
+                  const ringCirc = 2 * Math.PI * 19;
+                  return (
+                    <motion.div
+                      key="mini-player"
+                      layout
+                      initial={{ opacity: 0, scale: 0.96, y: 12 }}
+                      animate={{ opacity: 1, scale: 1, y: 0 }}
+                      exit={{ opacity: 0, scale: 0.96, y: 12 }}
+                      transition={{ type: 'spring', stiffness: 360, damping: 32, mass: 0.85 }}
+                      style={{ willChange: 'transform, width, height, opacity' }}
+                      className={`pointer-events-auto cursor-pointer ${
+                        isDockCollapsed ? 'flex-1 min-w-0 h-[56px]' : 'w-full h-[64px]'
+                      }`}
+                      onClick={() => setIsPlayerExpanded(true)}
                     >
-                      <RotateCcw className="w-3 h-3" />
-                      Retry
-                    </button>
-                  )}
-                  {!currentSongObj.isLocal && !audioError && (
-                    <PulseHeart
-                      key={`mini-like-${currentSongObj.id || currentSongObj.title}`}
-                      liked={likedSongs.includes(currentSongObj.id || currentSongObj.title)}
-                      count={songLikeCounts[currentSongObj.id || currentSongObj.title] ?? currentSongObj.likesCount ?? 0}
-                      onChange={(nextLiked, nextCount) => handleSongLike(currentSongObj, nextLiked, nextCount)}
-                      showCount
-                      size={18}
-                      corner={24}
-                      likedColor="#ff4d6d"
-                      idleColor="rgba(255, 255, 255, 0.72)"
-                      pillColor="rgba(255, 255, 255, 0.1)"
-                      textColor="#ffffff"
-                      className="shrink-0 backdrop-blur-md"
-                    />
-                  )}
-                  <button
-                    type="button"
-                    onClick={togglePlayback}
-                    aria-label={isBuffering ? "Loading audio" : isPlaying ? "Pause" : "Play"}
-                    className="w-9 h-9 rounded-full bg-white/[0.1] hover:bg-white/[0.2] flex items-center justify-center hover:scale-105 transition-transform"
-                  >
-                    {isBuffering ? (
-                      <RotateCcw className="w-4 h-4 animate-spin text-rose-300" />
-                    ) : isPlaying ? (
-                      <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M6 4h4v16H6V4zm8 0h4v16h-4V4z"/></svg>
-                    ) : (
-                      <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" className="ml-0.5"><path d="M8 5v14l11-7z"/></svg>
-                    )}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setIsPlayerExpanded(true)}
-                    aria-label="Maximize player"
-                    title="Expand player"
-                    className="w-8 h-8 rounded-full hover:bg-white/[0.12] flex items-center justify-center text-white/70 hover:text-white transition-colors"
-                  >
-                    <ChevronUp className="w-4 h-4" />
-                  </button>
-                </div>
-              </div>
-            </GlassSurface>
-          </motion.div>
-        )}
-      </AnimatePresence>
+                      <GlassSurface
+                        width="100%"
+                        height="100%"
+                        borderRadius={isDockCollapsed ? 28 : 32}
+                        refraction={false}
+                        backgroundOpacity={0.25}
+                        saturation={1.08}
+                        brightness={48}
+                        opacity={0.96}
+                        blur={18}
+                        style={{ colorScheme: 'dark' }}
+                        className="hover:brightness-110 transition-all shadow-[0_14px_40px_rgba(0,0,0,0.48)] [&>div:last-child]:!p-0"
+                      >
+                        <div className="relative w-full h-full px-2.5 sm:px-3 flex items-center gap-2.5 sm:gap-3 overflow-hidden rounded-[inherit] bg-[#160208]/32">
+                          {/* Circular Album Art with Radial Playback Progress Ring */}
+                          <div className={`relative shrink-0 flex items-center justify-center ${isDockCollapsed ? 'w-10 h-10' : 'w-11 h-11'}`}>
+                            <svg className="absolute inset-0 w-full h-full -rotate-90 pointer-events-none" viewBox="0 0 44 44">
+                              <circle
+                                cx="22"
+                                cy="22"
+                                r="19"
+                                fill="none"
+                                stroke="rgba(255,255,255,0.16)"
+                                strokeWidth="2.5"
+                              />
+                              <circle
+                                cx="22"
+                                cy="22"
+                                r="19"
+                                fill="none"
+                                stroke="#ff4d6d"
+                                strokeWidth="2.5"
+                                strokeLinecap="round"
+                                strokeDasharray={ringCirc}
+                                strokeDashoffset={ringCirc * (1 - progressRatio)}
+                                className="transition-[stroke-dashoffset] duration-150"
+                              />
+                            </svg>
+                            <div className={`rounded-full overflow-hidden shadow-md relative bg-white/5 ${isDockCollapsed ? 'w-8 h-8' : 'w-9 h-9'}`}>
+                              <GridAlbumArt song={currentSongObj} />
+                            </div>
+                          </div>
+
+                          {/* Track Title & Subtitle */}
+                          <div className="flex-1 min-w-0 flex flex-col justify-center">
+                            <div className="text-[13px] font-bold text-white truncate leading-tight">{currentSongObj.title}</div>
+                            <div className="text-[11px] text-white/65 truncate mt-0.5">
+                              {audioError ? <span className="text-rose-300">Stream error — tap retry</span> : getSongSubtitle(currentSongObj)}
+                            </div>
+                          </div>
+
+                          {/* Controls (Echo-style Prev / Bold White Play-Pause / Next + Like & Expand when expanded) */}
+                          <div className="flex items-center gap-1 sm:gap-1.5 pr-0.5 shrink-0 text-white" onClick={(e) => e.stopPropagation()}>
+                            {audioError ? (
+                              <button
+                                type="button"
+                                onClick={() => playSong(currentSongObj)}
+                                aria-label="Retry audio stream"
+                                title="Retry track"
+                                className="px-2.5 py-1 rounded-full bg-red-600/80 hover:bg-red-500 text-[10px] font-bold text-white flex items-center gap-1 shrink-0 transition-colors"
+                              >
+                                <RotateCcw className="w-3 h-3" />
+                                Retry
+                              </button>
+                            ) : (
+                              !isDockCollapsed && !currentSongObj.isLocal && (
+                                <PulseHeart
+                                  key={`mini-like-${currentSongObj.id || currentSongObj.title}`}
+                                  liked={likedSongs.includes(currentSongObj.id || currentSongObj.title)}
+                                  count={songLikeCounts[currentSongObj.id || currentSongObj.title] ?? currentSongObj.likesCount ?? 0}
+                                  onChange={(nextLiked, nextCount) => handleSongLike(currentSongObj, nextLiked, nextCount)}
+                                  showCount
+                                  size={16}
+                                  corner={22}
+                                  likedColor="#ff4d6d"
+                                  idleColor="rgba(255, 255, 255, 0.72)"
+                                  pillColor="rgba(255, 255, 255, 0.1)"
+                                  textColor="#ffffff"
+                                  className="shrink-0 backdrop-blur-md"
+                                />
+                              )
+                            )}
+
+                            <button
+                              type="button"
+                              onClick={skipBackward}
+                              aria-label="Previous track"
+                              className="w-7 h-7 sm:w-8 sm:h-8 rounded-full hover:bg-white/[0.12] flex items-center justify-center text-white/80 hover:text-white transition-colors"
+                            >
+                              <SkipBack className="w-3.5 h-3.5 sm:w-4 sm:h-4 fill-current" />
+                            </button>
+
+                            <button
+                              type="button"
+                              onClick={togglePlayback}
+                              aria-label={isBuffering ? 'Loading audio' : isPlaying ? 'Pause' : 'Play'}
+                              className={`rounded-full bg-white text-[#120105] hover:scale-105 transition-transform flex items-center justify-center shadow-[0_2px_12px_rgba(255,255,255,0.28)] ${
+                                isDockCollapsed ? 'w-8 h-8 sm:w-9 sm:h-9' : 'w-9 h-9'
+                              }`}
+                            >
+                              {isBuffering ? (
+                                <RotateCcw className="w-4 h-4 animate-spin text-rose-600" />
+                              ) : isPlaying ? (
+                                <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor"><path d="M6 4h4v16H6V4zm8 0h4v16h-4V4z"/></svg>
+                              ) : (
+                                <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor" className="ml-0.5"><path d="M8 5v14l11-7z"/></svg>
+                              )}
+                            </button>
+
+                            <button
+                              type="button"
+                              onClick={skipForward}
+                              aria-label="Next track"
+                              className="w-7 h-7 sm:w-8 sm:h-8 rounded-full hover:bg-white/[0.12] flex items-center justify-center text-white/80 hover:text-white transition-colors"
+                            >
+                              <SkipForward className="w-3.5 h-3.5 sm:w-4 sm:h-4 fill-current" />
+                            </button>
+
+                            {!isDockCollapsed && (
+                              <button
+                                type="button"
+                                onClick={() => setIsPlayerExpanded(true)}
+                                aria-label="Maximize player"
+                                title="Expand player"
+                                className="w-7 h-7 sm:w-8 sm:h-8 rounded-full hover:bg-white/[0.12] flex items-center justify-center text-white/70 hover:text-white transition-colors"
+                              >
+                                <ChevronUp className="w-4 h-4" />
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      </GlassSurface>
+                    </motion.div>
+                  );
+                })()}
+              </AnimatePresence>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* EXPANDED PLAYER (Slow, Seamless Pixel-Matched Tile <-> Full-Screen Clip Morph) */}
       <AnimatePresence>
