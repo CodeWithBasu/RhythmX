@@ -3011,6 +3011,14 @@ export default function Component() {
   }, [isLoadingSongs]);
 
   useEffect(() => {
+    return () => {
+      if (typeof window !== 'undefined') {
+        (window as unknown as { __rhythmxPlayerReady?: boolean }).__rhythmxPlayerReady = false;
+      }
+    };
+  }, []);
+
+  useEffect(() => {
     const isMobileViewport = typeof window !== 'undefined' ? window.innerWidth < 768 : device === 'mobile';
     if (isMobileViewport) return;
     const isSongActivelyPlaying = Boolean(hasAudio && currentSongObj && isPlaying);

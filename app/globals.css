@@ -182,3 +182,40 @@
     scrollbar-color: rgba(255, 255, 255, 0.18) transparent;
   }
 }
+
+@keyframes rhythmx-eq {
+  0%, 100% {
+    transform: scaleY(0.32);
+    opacity: 0.72;
+  }
+  50% {
+    transform: scaleY(1);
+    opacity: 1;
+  }
+}
+
+@keyframes rhythmx-orbit {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes rhythmx-glow {
+  0%, 100% {
+    transform: scale(0.94);
+    opacity: 0.35;
+  }
+  50% {
+    transform: scale(1.08);
+    opacity: 0.62;
+  }
+}
+
+@keyframes rhythmx-shimmer {
+  0% {
+    transform: translate3d(-100%, 0, 0);
+  }
+  100% {
+    transform: translate3d(240%, 0, 0);
+  }
+}
