@@ -1,9 +1,29 @@
 import { NextResponse } from 'next/server';
 import { createHmac, timingSafeEqual } from 'crypto';
+import { ObjectId } from 'mongodb';
 import { LRUCache } from 'lru-cache';
 
 export const ADMIN_COOKIE = 'rhythmx_admin';
 export const ADMIN_TTL_MS = 8 * 60 * 60 * 1000;
+export const ALLOWED_MEDIA_URL_PATTERN = /^(\/|https?:\/\/)/i;
+
+export function isValidObjectId(id: unknown): id is string {
+  return typeof id === 'string' && id.length === 24 && ObjectId.isValid(id);
+}
+
+export function extractBearerToken(request: Request): string | null {
+  const authHeader = request.headers.get('Authorization');
+  if (
+    !authHeader ||
+    !authHeader.startsWith('Bearer ') ||
+    authHeader === 'Bearer undefined' ||
+    authHeader === 'Bearer null'
+  ) {
+    return null;
+  }
+  const token = authHeader.slice('Bearer '.length).trim();
+  return token || null;
+}
 
 const BASE_ALLOWED_ORIGINS = new Set<string>([
   'https://localhost',
@@ -90,7 +110,7 @@ function resolveCorsOrigin(request: Request): string {
   return 'https://rhythm-x.vercel.app';
 }
 
-export function getCorsHeaders(request: Request): Record<string, string> {
+function getCorsHeaders(request: Request): Record<string, string> {
   const origin = resolveCorsOrigin(request);
   const headers: Record<string, string> = {
     'Access-Control-Allow-Origin': origin,

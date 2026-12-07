@@ -278,11 +278,8 @@ export default function FloatingMenu({
           width="100%"
           height="100%"
           borderRadius={isOpen ? 26 : 22}
-          refraction={false}
           backgroundOpacity={isOpen ? 0.36 : 0.26}
           saturation={1.08}
-          brightness={48}
-          opacity={0.96}
           blur={18}
           style={{ colorScheme: "dark" }}
           className="w-full h-full [&>div:last-child]:!p-0"

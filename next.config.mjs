@@ -8,6 +8,7 @@ const isMobileExport = process.env.CAPACITOR_EXPORT === 'true';
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   output: isMobileExport ? 'export' : 'standalone',
+  outputFileTracingRoot: __dirname,
   images: {
     unoptimized: true,
   },

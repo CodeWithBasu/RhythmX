@@ -1,7 +1,7 @@
 import PusherClient from 'pusher-js';
+import { API_BASE } from '@/lib/api-base';
 
 let pusherClientInstance: PusherClient | null = null;
-const API_BASE = process.env.NEXT_PUBLIC_BASE_URL || '';
 
 export const getPusherClient = () => {
   if (!pusherClientInstance) {

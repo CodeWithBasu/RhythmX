@@ -2,7 +2,7 @@ import { pusherServer } from '@/lib/pusher-server';
 import clientPromise from '@/lib/mongodb';
 import { ObjectId } from 'mongodb';
 import { NextResponse } from 'next/server';
-import { handleCorsPreflight, withCors } from '@/lib/api-utils';
+import { handleCorsPreflight, isValidObjectId, withCors } from '@/lib/api-utils';
 
 const PARTY_CHANNEL_RE = /^private-party-([0-9a-fA-F]{24})$/;
 const SOCKET_ID_RE = /^\d+\.\d+$/;
@@ -28,7 +28,7 @@ export async function POST(req: Request) {
     }
 
     const partyId = match[1];
-    if (!ObjectId.isValid(partyId)) {
+    if (!isValidObjectId(partyId)) {
       return withCors(req, new NextResponse('Forbidden channel', { status: 403 }));
     }
 

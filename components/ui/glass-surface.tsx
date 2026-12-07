@@ -1,34 +1,15 @@
 'use client';
 
-import type { CSSProperties, ReactNode, RefObject } from 'react';
-
-export type GlassSurfaceChannel = 'R' | 'G' | 'B';
-export type GlassSurfaceRenderer = 'auto' | 'svg' | 'webgl';
-export type GlassSurfaceBackdrop = HTMLImageElement | HTMLVideoElement | HTMLCanvasElement;
+import type { CSSProperties, ReactNode } from 'react';
 
 export interface GlassSurfaceProps {
   children?: ReactNode;
   width?: number | string;
   height?: number | string;
   borderRadius?: number;
-  borderWidth?: number;
-  brightness?: number;
-  opacity?: number;
   blur?: number;
-  displace?: number;
   backgroundOpacity?: number;
   saturation?: number;
-  distortionScale?: number;
-  redOffset?: number;
-  greenOffset?: number;
-  blueOffset?: number;
-  xChannel?: GlassSurfaceChannel;
-  yChannel?: GlassSurfaceChannel;
-  mixBlendMode?: CSSProperties['mixBlendMode'];
-  refraction?: boolean;
-  renderer?: GlassSurfaceRenderer;
-  backdrop?: RefObject<GlassSurfaceBackdrop | null> | GlassSurfaceBackdrop | null;
-  shape?: string;
   className?: string;
   style?: CSSProperties;
 }
@@ -56,13 +37,14 @@ const GlassSurface = ({
   width = 200,
   height = 80,
   borderRadius = 20,
+  blur = 12,
   backgroundOpacity = 0,
   saturation = 1,
   className = '',
   style = {}
 }: GlassSurfaceProps) => {
   const frost = `light-dark(hsl(0 0% 100% / ${0.12 + backgroundOpacity * 0.5}), hsl(0 0% 100% / ${0.04 + backgroundOpacity * 0.3}))`;
-  const backdropFilter = `blur(12px) saturate(${saturation * 1.4}) brightness(1.04)`;
+  const backdropFilter = `blur(${blur}px) saturate(${saturation * 1.4}) brightness(1.04)`;
 
   const containerStyle: CSSProperties = {
     ...style,

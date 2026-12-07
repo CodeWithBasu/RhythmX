@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import clientPromise from '@/lib/mongodb';
 import { ObjectId } from 'mongodb';
 import { LRUCache } from 'lru-cache';
-import { handleCorsPreflight, withCors } from '@/lib/api-utils';
+import { handleCorsPreflight, isValidObjectId, withCors } from '@/lib/api-utils';
 
 export async function OPTIONS(request: Request) {
   return handleCorsPreflight(request);
@@ -75,20 +75,20 @@ export async function GET(
   try {
     const { id } = await params;
 
-    if (!id || id.length !== 24 || !ObjectId.isValid(id)) {
-      return new NextResponse('Invalid Song ID', { status: 400 });
+    if (!isValidObjectId(id)) {
+      return withCors(request, new NextResponse('Invalid Song ID', { status: 400 }));
     }
 
     const rangeHeader = request.headers.get('range');
 
     const cachedData = audioCache.get(id);
     if (cachedData) {
-      return buildStreamResponse(cachedData.buffer, cachedData.mimeType, rangeHeader);
+      return withCors(request, buildStreamResponse(cachedData.buffer, cachedData.mimeType, rangeHeader));
     }
 
     const cachedRedirect = redirectCache.get(id);
     if (cachedRedirect) {
-      return NextResponse.redirect(new URL(cachedRedirect, request.url));
+      return withCors(request, NextResponse.redirect(new URL(cachedRedirect, request.url)));
     }
 
     const client = await clientPromise;
@@ -98,28 +98,28 @@ export async function GET(
       .findOne({ _id: new ObjectId(id) }, { projection: { url: 1 } });
 
     if (!song || !song.url) {
-      return new NextResponse('Song not found', { status: 404 });
+      return withCors(request, new NextResponse('Song not found', { status: 404 }));
     }
 
     const dataUrl = song.url as string;
 
     if (!dataUrl.startsWith('data:')) {
       redirectCache.set(id, dataUrl);
-      return NextResponse.redirect(new URL(dataUrl, request.url));
+      return withCors(request, NextResponse.redirect(new URL(dataUrl, request.url)));
     }
 
     const match = dataUrl.match(/^data:(.*?);base64,(.*)$/);
     if (!match) {
-      return new NextResponse('Invalid audio format in database', { status: 500 });
+      return withCors(request, new NextResponse('Invalid audio format in database', { status: 500 }));
     }
 
     const mimeType = match[1];
     const buffer = Buffer.from(match[2], 'base64');
     audioCache.set(id, { buffer, mimeType });
 
-    return buildStreamResponse(buffer, mimeType, rangeHeader);
+    return withCors(request, buildStreamResponse(buffer, mimeType, rangeHeader));
   } catch (error) {
     console.error('[API Stream] Error:', error);
-    return new NextResponse('Internal Server Error', { status: 500 });
+    return withCors(request, new NextResponse('Internal Server Error', { status: 500 }));
   }
 }

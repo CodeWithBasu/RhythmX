@@ -1,7 +1,13 @@
 import { NextResponse } from 'next/server';
 import clientPromise from '@/lib/mongodb';
 import { verifyFirebaseToken } from '@/lib/firebase-verify';
-import { createRateLimiter, getClientIp, handleCorsPreflight, withCors } from '@/lib/api-utils';
+import {
+  createRateLimiter,
+  extractBearerToken,
+  getClientIp,
+  handleCorsPreflight,
+  withCors,
+} from '@/lib/api-utils';
 
 export const dynamic = 'force-dynamic';
 
@@ -20,17 +26,10 @@ export async function DELETE(request: Request) {
       );
     }
 
-    const authHeader = request.headers.get('Authorization');
-    if (
-      !authHeader ||
-      !authHeader.startsWith('Bearer ') ||
-      authHeader === 'Bearer undefined' ||
-      authHeader === 'Bearer null'
-    ) {
+    const token = extractBearerToken(request);
+    if (!token) {
       return withCors(request, NextResponse.json({ error: 'Unauthorized.' }, { status: 401 }));
     }
-
-    const token = authHeader.slice('Bearer '.length).trim();
     let uid: string;
     try {
       const decoded = await verifyFirebaseToken(token);

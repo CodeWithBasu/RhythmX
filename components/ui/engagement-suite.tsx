@@ -19,9 +19,8 @@ import {
   ThumbsUp,
   Users,
 } from 'lucide-react';
+import { API_BASE } from '@/lib/api-base';
 import { toast } from 'sonner';
-
-const API_BASE = process.env.NEXT_PUBLIC_BASE_URL || '';
 
 export interface ChatMessageItem {
   id: string;

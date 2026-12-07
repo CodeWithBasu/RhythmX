@@ -2,11 +2,16 @@ import { NextResponse } from 'next/server';
 import { ObjectId } from 'mongodb';
 import clientPromise, { ensureIndexes } from '@/lib/mongodb';
 import { verifyFirebaseToken } from '@/lib/firebase-verify';
-import { handleCorsPreflight, isValidAdminRequest, withCors } from '@/lib/api-utils';
+import {
+  ALLOWED_MEDIA_URL_PATTERN,
+  extractBearerToken,
+  handleCorsPreflight,
+  isValidAdminRequest,
+  isValidObjectId,
+  withCors,
+} from '@/lib/api-utils';
 
 export const dynamic = 'force-dynamic';
-
-const ALLOWED_URL_PATTERN = /^(\/|https?:\/\/)/i;
 
 function sanitizeSongForClient(song: Record<string, any>) {
   const { likedBy, uploadedByEmail: _email, ...safe } = song;
@@ -51,19 +56,13 @@ export async function GET(request: Request) {
 
 export async function POST(request: Request) {
   try {
-    const authHeader = request.headers.get('Authorization');
-    if (
-      !authHeader ||
-      !authHeader.startsWith('Bearer ') ||
-      authHeader === 'Bearer undefined' ||
-      authHeader === 'Bearer null'
-    ) {
+    const token = extractBearerToken(request);
+    if (!token) {
       return withCors(
         request,
         NextResponse.json({ error: 'Unauthorized. Please log in.' }, { status: 401 })
       );
     }
-    const token = authHeader.slice('Bearer '.length).trim();
     let decodedToken;
     try {
       decodedToken = await verifyFirebaseToken(token);
@@ -85,14 +84,14 @@ export async function POST(request: Request) {
     const url = typeof body?.url === 'string' ? body.url.trim().slice(0, 2048) : '';
     const rawImageUrl =
       typeof body?.imageUrl === 'string' ? body.imageUrl.trim().slice(0, 2048) : '';
-    const imageUrl = rawImageUrl && ALLOWED_URL_PATTERN.test(rawImageUrl) ? rawImageUrl : null;
+    const imageUrl = rawImageUrl && ALLOWED_MEDIA_URL_PATTERN.test(rawImageUrl) ? rawImageUrl : null;
     const language =
       typeof body?.language === 'string' && body.language.trim()
         ? body.language.trim().slice(0, 40)
         : 'Unknown';
     const duration = Math.max(0, Math.min(86400, Number(body?.duration) || 0));
 
-    if (!title || !url || !ALLOWED_URL_PATTERN.test(url)) {
+    if (!title || !url || !ALLOWED_MEDIA_URL_PATTERN.test(url)) {
       return withCors(
         request,
         NextResponse.json(
@@ -138,16 +137,11 @@ export async function POST(request: Request) {
 
 export async function PATCH(request: Request) {
   try {
-    const authHeader = request.headers.get('Authorization');
+    const token = extractBearerToken(request);
     let uid: string | null = null;
-    if (
-      authHeader &&
-      authHeader.startsWith('Bearer ') &&
-      authHeader !== 'Bearer undefined' &&
-      authHeader !== 'Bearer null'
-    ) {
+    if (token) {
       try {
-        const decoded = await verifyFirebaseToken(authHeader.slice('Bearer '.length).trim());
+        const decoded = await verifyFirebaseToken(token);
         uid = decoded.uid;
       } catch {
         return withCors(
@@ -164,7 +158,7 @@ export async function PATCH(request: Request) {
 
     const body = await request.json();
     const id = typeof body?.id === 'string' ? body.id.trim() : '';
-    if (!id || id.length !== 24 || !ObjectId.isValid(id)) {
+    if (!isValidObjectId(id)) {
       return withCors(request, NextResponse.json({ error: 'Invalid track ID.' }, { status: 400 }));
     }
 
@@ -210,7 +204,7 @@ export async function PATCH(request: Request) {
     }
     if ('imageUrl' in body) {
       const img = typeof body.imageUrl === 'string' ? body.imageUrl.trim().slice(0, 2048) : '';
-      updates.imageUrl = img && ALLOWED_URL_PATTERN.test(img) ? img : null;
+      updates.imageUrl = img && ALLOWED_MEDIA_URL_PATTERN.test(img) ? img : null;
     }
 
     const updated = await collection.findOneAndUpdate(
@@ -235,7 +229,7 @@ export async function DELETE(request: Request) {
     const { searchParams } = new URL(request.url);
     const id = searchParams.get('id');
 
-    if (!id || id.length !== 24 || !ObjectId.isValid(id)) {
+    if (!isValidObjectId(id)) {
       return withCors(request, NextResponse.json({ error: 'Invalid ID.' }, { status: 400 }));
     }
 
@@ -243,13 +237,8 @@ export async function DELETE(request: Request) {
     let uid: string | null = null;
 
     if (!isAdmin) {
-      const authHeader = request.headers.get('Authorization');
-      if (
-        !authHeader ||
-        !authHeader.startsWith('Bearer ') ||
-        authHeader === 'Bearer undefined' ||
-        authHeader === 'Bearer null'
-      ) {
+      const token = extractBearerToken(request);
+      if (!token) {
         return withCors(
           request,
           NextResponse.json(
@@ -259,7 +248,7 @@ export async function DELETE(request: Request) {
         );
       }
       try {
-        const decoded = await verifyFirebaseToken(authHeader.slice('Bearer '.length).trim());
+        const decoded = await verifyFirebaseToken(token);
         uid = decoded.uid;
       } catch {
         return withCors(

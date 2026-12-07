@@ -3,12 +3,10 @@
 import React, { useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { deleteUser } from 'firebase/auth';
+import { deleteCurrentAccount } from '@/lib/account';
 import { toast } from 'sonner';
 import { useAuth } from '@/contexts/AuthContext';
 import { AlertTriangle, CheckCircle2, LogOut, Mail, ShieldCheck, Trash2 } from 'lucide-react';
-
-const API_BASE = process.env.NEXT_PUBLIC_BASE_URL || '';
 
 export default function AccountDeletionPage() {
   const { user, loading, logout } = useAuth();
@@ -22,22 +20,13 @@ export default function AccountDeletionPage() {
     setIsDeleting(true);
     setNeedsReauth(false);
     try {
-      const idToken = await user.getIdToken();
-      await deleteUser(user);
-      await fetch(`${API_BASE}/api/account`, {
-        method: 'DELETE',
-        headers: { Authorization: `Bearer ${idToken}` },
-      }).catch(() => {});
-      if (typeof window !== 'undefined') {
-        [
-          'rhythmx_recent_history',
-          'rhythmx_recent_searches',
-          'rhythmx_followed_artists',
-          'rhythmx_guest_id',
-        ].forEach((k) => localStorage.removeItem(k));
-      }
+      const { backendCleaned } = await deleteCurrentAccount(user);
       setDeletedSuccess(true);
-      toast.success('Your RhythmX account and associated data have been permanently deleted.');
+      toast.success(
+        backendCleaned
+          ? 'Your RhythmX account and associated data have been permanently deleted.'
+          : 'Firebase account deleted, though server data cleanup could not be completed offline.'
+      );
     } catch (err: any) {
       if (err?.code === 'auth/requires-recent-login') {
         setNeedsReauth(true);

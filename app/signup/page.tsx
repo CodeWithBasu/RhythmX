@@ -2,7 +2,6 @@
 import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import ListenerShowcase3D from '@/components/ui/listener-showcase-3d';
-import { Button } from '@/components/ui/button';
 import { Header } from '@/components/ui/header';
 import { Footer } from '@/components/ui/footer';
 import { Mail, Lock, User, ArrowRight, Eye, EyeOff } from 'lucide-react';
@@ -170,14 +169,14 @@ export default function SignUpPage() {
                 </div>
               </div>
 
-              <Button
+              <button
                 disabled={loading}
                 type="submit"
-                className="w-full bg-gradient-to-r from-red-600 to-rose-500 hover:brightness-110 text-white font-semibold mt-3 py-6 rounded-xl transition-all hover:scale-[1.01] shadow-[0_8px_24px_rgba(220,38,38,0.35)] disabled:opacity-50 disabled:hover:scale-100"
+                className="inline-flex items-center justify-center gap-2 w-full bg-gradient-to-r from-red-600 to-rose-500 hover:brightness-110 text-white text-sm font-semibold mt-3 py-3.5 rounded-xl transition-all hover:scale-[1.01] shadow-[0_8px_24px_rgba(220,38,38,0.35)] disabled:pointer-events-none disabled:opacity-50 disabled:hover:scale-100"
               >
                 {loading ? 'Creating...' : 'Create Account'}
-                <ArrowRight className="w-4 h-4 ml-2" />
-              </Button>
+                <ArrowRight className="w-4 h-4" />
+              </button>
             </form>
 
             <div className="relative flex items-center py-1">
@@ -186,14 +185,13 @@ export default function SignUpPage() {
               <div className="flex-grow border-t border-white/15" />
             </div>
 
-            <Button
+            <button
               type="button"
               disabled={loading}
               onClick={handleGoogleSignUp}
-              variant="outline"
-              className="w-full bg-white/[0.05] border-white/15 text-white hover:bg-white/[0.12] h-12 rounded-xl"
+              className="inline-flex items-center justify-center gap-2 w-full border bg-white/[0.05] border-white/15 text-white text-sm font-medium hover:bg-white/[0.12] h-12 rounded-xl transition-colors disabled:pointer-events-none disabled:opacity-50"
             >
-              <svg className="w-5 h-5 mr-2" viewBox="0 0 24 24">
+              <svg className="w-5 h-5" viewBox="0 0 24 24">
                 <path
                   fill="currentColor"
                   d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"
@@ -212,7 +210,7 @@ export default function SignUpPage() {
                 />
               </svg>
               Continue with Google
-            </Button>
+            </button>
 
             <p className="text-center text-sm text-white/65 mt-2">
               Already have an account?{' '}

@@ -4,7 +4,7 @@ import { SlideTabs } from "@/components/ui/slide-tabs";
 import GlassSurface from "@/components/ui/glass-surface";
 import React, { useState, useEffect, useRef, useMemo, useCallback } from "react"
 import { motion, AnimatePresence, LayoutGroup } from "framer-motion"
-import { Upload, Home, Search, Library, PlusCircle, Database, Share2, Users, SkipBack, SkipForward, Shuffle, Repeat, Headphones, Github, Linkedin, Globe, ChevronDown, ChevronUp, User, ChevronLeft, ChevronRight, X, Mail, Send, Check, Heart, AlertCircle, RotateCcw, Sparkles, Clock, FolderOpen, ListMusic, Disc3, Play, Pause, FileAudio, ImagePlus, Trash2, Pencil, Volume2, VolumeX, Calendar, Copy, ExternalLink, Gauge, Globe2, Music2, Radio, ArrowDown, Download, Moon, MoreVertical, FileText } from "lucide-react"
+import { Upload, Home, Search, Library, PlusCircle, Database, Share2, Users, SkipBack, SkipForward, Shuffle, Repeat, Headphones, ChevronDown, ChevronUp, User, ChevronLeft, ChevronRight, X, Send, Heart, AlertCircle, RotateCcw, Sparkles, Clock, FolderOpen, ListMusic, Disc3, Play, Pause, FileAudio, ImagePlus, Trash2, Pencil, Volume2, VolumeX, Calendar, Copy, ExternalLink, Gauge, Globe2, Music2, Radio, ArrowDown, Download, Moon, MoreVertical, FileText } from "lucide-react"
 import Link from "next/link"
 import { ProfileDropdown } from "@/components/ui/profile-dropdown";
 import PulseHeart from "@/components/ui/pulse-heart";
@@ -14,6 +14,7 @@ import { PullToRefreshBadge, ScallopedRosetteSvg } from "@/components/ui/pull-to
 import { TiltedArtwork3D } from "@/components/ui/tilted-artwork-3d";
 import { WavyScrubber } from "@/components/ui/wavy-scrubber";
 import { EngagementSuiteHub, LiveChatPanel, type ChatMessageItem } from "@/components/ui/engagement-suite";
+import { API_BASE } from "@/lib/api-base";
 import {
   artworkCache,
   computeDynamicThemeColors,
@@ -28,14 +29,7 @@ import { useDevice } from "@/hooks/use-device"
 import { getPusherClient } from "@/lib/pusher-client"
 import { toast } from "sonner"
 
-const DEFAULT_TEXT = [
-  "LOST IN THE NEON LIGHTS",
-  "FEEL THE RHYTHM IN YOUR MIND",
-  "ECHOES OF A CYBER CITY",
-  "WE ARE INFINITE"
-];
-
-const API_BASE = process.env.NEXT_PUBLIC_BASE_URL || '';
+const getSongKey = (song: any): string => String(song?.id || song?._id || song?.title || '');
 
 interface TrackInsights {
   artistName?: string;
@@ -127,7 +121,7 @@ const ScrollScaleItem = React.memo(({
   className?: string;
 }) => {
   const viewport = useMemo(
-    () => ({ root: scrollContainerRef, once: false, amount: 0.12 as const }),
+    () => ({ root: scrollContainerRef, once: true, amount: 0.08 as const }),
     [scrollContainerRef]
   );
 
@@ -238,13 +232,6 @@ const SongCarousel = React.memo(({
 });
 SongCarousel.displayName = 'SongCarousel';
 
-const getSongColor = (title: string) => {
-   let hash = 0;
-   for (let i = 0; i < title.length; i++) hash = title.charCodeAt(i) + ((hash << 5) - hash);
-   const hue = Math.abs(hash) % 360;
-   return `hsl(${hue}, 40%, 20%)`;
-}
-
 export default function Component() {
 
   const { user, loading: authLoading } = useAuth();
@@ -260,8 +247,8 @@ export default function Component() {
 
   const [isPlaying, setIsPlaying] = useState(false)
   const audioDataRef = useRef<number[]>(new Array(88).fill(0.02))
-  const [currentTrack, setCurrentTrack] = useState<string>("~/ 2 Million")
-  const [hasAudio, setHasAudio] = useState(true)
+  const [currentTrack, setCurrentTrack] = useState<string>("")
+  const [hasAudio, setHasAudio] = useState(false)
   const [isInitialized, setIsInitialized] = useState(false)
   const [currentTime, setCurrentTime] = useState(0)
   const [duration, setDuration] = useState(0)
@@ -334,6 +321,9 @@ export default function Component() {
       window.removeEventListener('storage', loadSettingsFromStorage);
       if (fadeIntervalRef.current) clearInterval(fadeIntervalRef.current);
       localObjectUrlsRef.current.forEach((url) => URL.revokeObjectURL(url));
+      if (audioContextRef.current && audioContextRef.current.state !== 'closed') {
+        audioContextRef.current.close().catch(() => {});
+      }
     };
     }, []);
     const [isLyricsExpanded, setIsLyricsExpanded] = useState(false)
@@ -466,7 +456,7 @@ export default function Component() {
     }, [user, authLoading, getOrCreateGuestId]);
 
     const handleSongLike = useCallback(async (songObj: any, nextLiked: boolean, nextCount: number) => {
-      const songKey = songObj?.id || songObj?.title;
+      const songKey = getSongKey(songObj);
       if (!songKey) return;
 
       const prevLiked = likedSongs.includes(songKey);
@@ -534,7 +524,6 @@ export default function Component() {
   const syncOffsetRef = useRef(0)
   syncOffsetRef.current = syncOffset
   const [dragActive, setDragActive] = useState(false)
-    const lyricsBgColor = getSongColor(currentTrack)
   const [newSongMeta, setNewSongMeta] = useState({ title: '', artist: '', url: '', imageUrl: '', language: 'English', mood: 'Auto' })
   const [selectedFile, setSelectedFile] = useState<File | null>(null)
   const [uploadProgress, setUploadProgress] = useState(0)
@@ -548,7 +537,6 @@ export default function Component() {
   const createAudioInputRef = useRef<HTMLInputElement | null>(null)
   const createCoverInputRef = useRef<HTMLInputElement | null>(null)
   const [searchQuery, setSearchQuery] = useState("")
-  const [isAdmin, setIsAdmin] = useState(false)
   const localFileRef = useRef<HTMLInputElement>(null)
   const [theme, setTheme] = useState("neon")
   const themeRef = useRef(theme)
@@ -691,7 +679,7 @@ export default function Component() {
 
   
   const formatTime = (time: number) => {
-    if (!time || isNaN(time)) return "0:00";
+    if (!Number.isFinite(time) || time <= 0) return "0:00";
     const minutes = Math.floor(time / 60);
     const seconds = Math.floor(time % 60);
     return `${minutes}:${seconds.toString().padStart(2, '0')}`;
@@ -1200,7 +1188,7 @@ export default function Component() {
         if (bestSynced) {
           const parsed = parseLRC(bestSynced.syncedLyrics);
           setLyrics(parsed);
-          if (autoShowLyricsRef.current && parsed.length > 0) setIsLyricsExpanded(true);
+          if (autoShowLyricsRef.current && parsed.length > 0) setPlayerViewMode('lyrics');
         } else if (bestPlain) {
           const rawLines = bestPlain.plainLyrics
             .split('\n')
@@ -1212,10 +1200,8 @@ export default function Component() {
             text,
           }));
           setLyrics(parsed);
-          if (autoShowLyricsRef.current && parsed.length > 0) setIsLyricsExpanded(true);
+          if (autoShowLyricsRef.current && parsed.length > 0) setPlayerViewMode('lyrics');
         }
-      } else if (autoShowLyricsRef.current) {
-        setIsLyricsExpanded(false);
       }
     } catch (error: any) {
       if (error?.name !== 'AbortError') {
@@ -1320,7 +1306,7 @@ export default function Component() {
 
   // Listen for track changes to refetch lyrics, album art, and artist/song insights cleanly
   useEffect(() => {
-    if (!currentTrack || currentTrack === '~/ 2 Million') return;
+    if (!currentTrack) return;
     const controller = new AbortController();
     fetchSyncedLyrics(currentTrack, controller.signal, currentSongObjRef.current);
     if (currentSongObjRef.current?.imageUrl) {
@@ -1515,6 +1501,53 @@ export default function Component() {
     playSongRef.current(createdTracks[0]);
   }, [extractFileMetadata]);
 
+  // Audio refs
+  const audioRef = useRef<HTMLAudioElement>(null);
+  const audioContextRef = useRef<AudioContext | null>(null);
+  const analyserRef = useRef<AnalyserNode | null>(null);
+  const sourceRef = useRef<MediaElementAudioSourceNode | null>(null);
+  const pannerRef = useRef<StereoPannerNode | null>(null);
+  const gainNodeRef = useRef<GainNode | null>(null);
+  const audioInitPromiseRef = useRef<Promise<void> | null>(null);
+  const isMutedRef = useRef(isMuted);
+  isMutedRef.current = isMuted;
+  const visualizerCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const visualizerSizeRef = useRef<{ width: number; height: number }>({ width: 0, height: 0 });
+  const visualizerGradientRef = useRef<{ theme: string; width: number; gradient: CanvasGradient } | null>(null);
+  const freqDataBufferRef = useRef<Uint8Array<ArrayBuffer> | null>(null);
+
+  const dismissMiniPlayer = useCallback(() => {
+    if (fadeIntervalRef.current) {
+      clearInterval(fadeIntervalRef.current);
+      fadeIntervalRef.current = null;
+    }
+    currentSongObjRef.current = null;
+    setCurrentSongObj(null);
+    setHasAudio(false);
+    setIsPlaying(false);
+    setIsBuffering(false);
+    setAudioError(null);
+    setCurrentTrack('');
+    setCurrentTime(0);
+    setDuration(0);
+    miniDragYRef.current = 0;
+    setMiniDragY(0);
+    setIsMiniDragging(false);
+
+    if (audioRef.current) {
+      audioRef.current.pause();
+      audioRef.current.currentTime = 0;
+      audioRef.current.removeAttribute('src');
+      audioRef.current.load();
+    }
+    if (typeof navigator !== 'undefined' && 'mediaSession' in navigator) {
+      try {
+        navigator.mediaSession.metadata = null;
+        navigator.mediaSession.playbackState = 'none';
+      } catch {}
+    }
+  }, []);
+
   const removeLocalTrack = useCallback((track: any) => {
     if (!track?.url) return;
     setLocalTracks((prev) => prev.filter((t) => t.id !== track.id));
@@ -1522,17 +1555,11 @@ export default function Component() {
       URL.revokeObjectURL(track.url);
     } catch {}
     localObjectUrlsRef.current = localObjectUrlsRef.current.filter((u) => u !== track.url);
-    if (currentSongObjRef.current?.id === track.id && audioRef.current) {
-      audioRef.current.pause();
-      audioRef.current.removeAttribute('src');
-      audioRef.current.load();
-      setIsPlaying(false);
-      setCurrentSongObj(null);
-      setCurrentTime(0);
-      setDuration(0);
+    if (currentSongObjRef.current?.id === track.id) {
+      dismissMiniPlayer();
     }
     toast.info(`Removed "${track.title}" from Offline Studio.`);
-  }, []);
+  }, [dismissMiniPlayer]);
 
   const handleDrop = (e: React.DragEvent) => {
     e.preventDefault();
@@ -1544,58 +1571,51 @@ export default function Component() {
     }
   };
 
-  // Audio refs
-  const audioRef = useRef<HTMLAudioElement>(null);
-  const audioContextRef = useRef<AudioContext | null>(null);
-  const analyserRef = useRef<AnalyserNode | null>(null);
-  const sourceRef = useRef<MediaElementAudioSourceNode | null>(null);
-  const pannerRef = useRef<StereoPannerNode | null>(null);
-  const gainNodeRef = useRef<GainNode | null>(null);
-  const visualizerCanvasRef = useRef<HTMLCanvasElement | null>(null);
-  const visualizerSizeRef = useRef<{ width: number; height: number }>({ width: 0, height: 0 });
-  const visualizerGradientRef = useRef<{ theme: string; width: number; gradient: CanvasGradient } | null>(null);
-  const freqDataBufferRef = useRef<Uint8Array<ArrayBuffer> | null>(null);
+  const initializeAudioContext = useCallback(async () => {
+    if (!audioRef.current || isInitializedRef.current) return;
+    if (audioInitPromiseRef.current) return audioInitPromiseRef.current;
 
-  useEffect(() => {
-    if (audioRef.current && !audioRef.current.src) {
-      audioRef.current.preload = streamingQualityRef.current === 'Data Saver' ? 'metadata' : 'auto';
-      audioRef.current.src = 'https://raw.githubusercontent.com/Railly/drive/main/2_Million.mp3';
-      audioRef.current.load();
-    }
+    audioInitPromiseRef.current = (async () => {
+      try {
+        if (!audioRef.current) return;
+        if (!audioContextRef.current || audioContextRef.current.state === 'closed') {
+          const Ctx = window.AudioContext || (window as any).webkitAudioContext;
+          audioContextRef.current = new Ctx();
+        }
+
+        if (audioContextRef.current.state === 'suspended') {
+          await audioContextRef.current.resume();
+        }
+
+        if (!analyserRef.current) {
+          analyserRef.current = audioContextRef.current.createAnalyser();
+          analyserRef.current.fftSize = 4096;
+          analyserRef.current.smoothingTimeConstant = 0.32;
+        }
+
+        if (!sourceRef.current && audioRef.current) {
+          sourceRef.current = audioContextRef.current.createMediaElementSource(audioRef.current);
+          pannerRef.current = audioContextRef.current.createStereoPanner();
+          gainNodeRef.current = audioContextRef.current.createGain();
+          gainNodeRef.current.gain.value = isMutedRef.current ? 0 : 1;
+
+          sourceRef.current.connect(analyserRef.current);
+          analyserRef.current.connect(pannerRef.current);
+          pannerRef.current.connect(gainNodeRef.current);
+          gainNodeRef.current.connect(audioContextRef.current.destination);
+        }
+
+        isInitializedRef.current = true;
+        setIsInitialized(true);
+      } catch (error) {
+        console.error('Error initializing audio context:', error);
+      } finally {
+        audioInitPromiseRef.current = null;
+      }
+    })();
+
+    return audioInitPromiseRef.current;
   }, []);
-
-  const initializeAudioContext = async () => {
-    if (!audioRef.current || isInitialized) return;
-
-    try {
-      const Ctx = window.AudioContext || (window as any).webkitAudioContext;
-      audioContextRef.current = new Ctx();
-
-      if (audioContextRef.current.state === 'suspended') {
-        await audioContextRef.current.resume();
-      }
-
-      analyserRef.current = audioContextRef.current.createAnalyser();
-      analyserRef.current.fftSize = 4096;
-      analyserRef.current.smoothingTimeConstant = 0.32;
-
-      if (!sourceRef.current) {
-        sourceRef.current = audioContextRef.current.createMediaElementSource(audioRef.current);
-        pannerRef.current = audioContextRef.current.createStereoPanner();
-        gainNodeRef.current = audioContextRef.current.createGain();
-        gainNodeRef.current.gain.value = isMuted ? 0 : 1;
-
-        sourceRef.current.connect(analyserRef.current);
-        analyserRef.current.connect(pannerRef.current);
-        pannerRef.current.connect(gainNodeRef.current);
-        gainNodeRef.current.connect(audioContextRef.current.destination);
-      }
-
-      setIsInitialized(true);
-    } catch (error) {
-      console.error('Error initializing audio context:', error);
-    }
-  };
 
   const getCanvasGradient = useCallback((ctx: CanvasRenderingContext2D, width: number, activeTheme: string) => {
     const cached = visualizerGradientRef.current;
@@ -1979,39 +1999,7 @@ export default function Component() {
   const playSongRef = useRef(playSong);
   playSongRef.current = playSong;
   const currentSongKeyRef = useRef<string | null>(null);
-  currentSongKeyRef.current = currentSongObj ? (currentSongObj.id || currentSongObj._id || currentSongObj.title) : null;
-
-  const dismissMiniPlayer = useCallback(() => {
-    if (fadeIntervalRef.current) {
-      clearInterval(fadeIntervalRef.current);
-      fadeIntervalRef.current = null;
-    }
-    currentSongObjRef.current = null;
-    setCurrentSongObj(null);
-    setHasAudio(false);
-    setIsPlaying(false);
-    setIsBuffering(false);
-    setAudioError(null);
-    setCurrentTrack('~/ 2 Million');
-    setCurrentTime(0);
-    setDuration(0);
-    miniDragYRef.current = 0;
-    setMiniDragY(0);
-    setIsMiniDragging(false);
-
-    if (audioRef.current) {
-      audioRef.current.pause();
-      audioRef.current.currentTime = 0;
-      audioRef.current.removeAttribute('src');
-      audioRef.current.load();
-    }
-    if (typeof navigator !== 'undefined' && 'mediaSession' in navigator) {
-      try {
-        navigator.mediaSession.metadata = null;
-        navigator.mediaSession.playbackState = 'none';
-      } catch {}
-    }
-  }, []);
+  currentSongKeyRef.current = currentSongObj ? getSongKey(currentSongObj) : null;
 
   const handleSelectSong = useCallback((song: any) => {
     const clickedKey = song.id || song._id || song.title;
@@ -2603,10 +2591,17 @@ export default function Component() {
 
   const togglePlayback = useCallback(async () => {
     if (!audioRef.current) return;
+    if (!currentSongObjRef.current && !audioRef.current.getAttribute('src')) {
+      const pool = getActiveTrackPool();
+      if (pool.length > 0) {
+        await playSongRef.current(pool[0]);
+      }
+      return;
+    }
     setAudioError(null);
 
     try {
-      if (!isInitialized) {
+      if (!isInitializedRef.current) {
         await initializeAudioContext();
       }
 
@@ -2634,7 +2629,7 @@ export default function Component() {
     } catch (error) {
       console.error('Error toggling playback state:', error);
     }
-  }, [isInitialized]);
+  }, [getActiveTrackPool, initializeAudioContext]);
 
   const skipForward = useCallback(() => {
     if (playQueue.length > 0) {
@@ -2795,8 +2790,8 @@ export default function Component() {
     const handleCanPlay = () => {
       setIsBuffering(false);
       setAudioError(null);
-      if (!isInitialized) {
-        initializeAudioContext();
+      if (!isInitializedRef.current) {
+        void initializeAudioContext();
       }
     };
 
@@ -2847,7 +2842,7 @@ export default function Component() {
       audio.removeEventListener('ended', handleEnded);
       audio.removeEventListener('error', handleError);
     };
-  }, [hasAudio, isInitialized]);
+  }, [initializeAudioContext]);
 
   // Close notifications popover when clicking outside
   useEffect(() => {
@@ -2994,10 +2989,8 @@ export default function Component() {
       }
       setSongs((prev) => prev.filter((s) => s.id !== target.id));
       setPlayQueue((prev) => prev.filter((s) => s.id !== target.id));
-      if (currentSongObjRef.current?.id === target.id && audioRef.current) {
-        audioRef.current.pause();
-        setIsPlaying(false);
-        setCurrentSongObj(null);
+      if (currentSongObjRef.current?.id === target.id) {
+        dismissMiniPlayer();
       }
       setDeletingTrack(null);
       toast.success(`Deleted "${target.title}".`);
@@ -3445,7 +3438,7 @@ export default function Component() {
           <div className="flex items-center justify-between gap-3">
             <div className="flex items-center gap-3 min-w-0">
               {user ? (
-                <ProfileDropdown />
+                <ProfileDropdown align="start" />
               ) : (
                 <Link
                   href="/signin"
@@ -3475,16 +3468,6 @@ export default function Component() {
               </div>
             </div>
             <div ref={notifContainerRef} className="flex items-center gap-2.5 relative shrink-0">
-              {isAdmin && (
-                <button
-                  type="button"
-                  onClick={openCreatePage}
-                  aria-label="Upload song"
-                  className="w-10 h-10 rounded-full bg-white/[0.1] backdrop-blur-xl border border-white/[0.15] shadow-[0_4px_12px_rgba(0,0,0,0.2)] hover:bg-white/[0.15] flex items-center justify-center text-white transition-colors"
-                >
-                  <Upload className="w-5 h-5" />
-                </button>
-              )}
               <button
                 type="button"
                 onClick={() => {
@@ -3827,7 +3810,7 @@ export default function Component() {
             )}
 
             {activeTab === 'liked' && (() => {
-              const likedList = songs.filter(s => likedSongs.includes(s.id || s.title));
+              const likedList = songs.filter(s => likedSongs.includes(getSongKey(s)));
               return (
                 <div className="space-y-6 pt-20 sm:pt-20 px-6 max-w-5xl mx-auto w-full">
                   <div className="flex flex-wrap items-center justify-between gap-4">
@@ -4107,7 +4090,7 @@ export default function Component() {
 
             {activeTab === 'library' && (() => {
               const userUploads = user ? songs.filter(s => s.uploadedBy === user.uid) : [];
-              const likedList = songs.filter(s => likedSongs.includes(s.id || s.title));
+              const likedList = songs.filter(s => likedSongs.includes(getSongKey(s)));
               const recentHistorySet = new Set(recentHistoryKeys);
               const recentList = recentHistoryKeys.length > 0
                 ? recentlyPlayedSongs.filter(s => recentHistorySet.has(s.id || s._id || s.title))
@@ -5073,11 +5056,8 @@ export default function Component() {
                     width="100%"
                     height="100%"
                     borderRadius={28}
-                    refraction={false}
                     backgroundOpacity={0.26}
                     saturation={1.08}
-                    brightness={48}
-                    opacity={0.96}
                     blur={18}
                     style={{ colorScheme: "dark" }}
                     className="shadow-[0_14px_40px_rgba(0,0,0,0.48)] [&>div:last-child]:!p-0"
@@ -5243,11 +5223,8 @@ export default function Component() {
                         width="100%"
                         height="100%"
                         borderRadius={isDockCollapsed ? 28 : 32}
-                        refraction={false}
                         backgroundOpacity={0.25}
                         saturation={1.08}
-                        brightness={48}
-                        opacity={0.96}
                         blur={18}
                         style={{ colorScheme: 'dark' }}
                         className="hover:brightness-110 transition-[filter,box-shadow] shadow-[0_14px_40px_rgba(0,0,0,0.48)] [&>div:last-child]:!p-0"
@@ -5307,9 +5284,9 @@ export default function Component() {
                             ) : (
                               !isDockCollapsed && !currentSongObj.isLocal && (
                                 <PulseHeart
-                                  key={`mini-like-${currentSongObj.id || currentSongObj.title}`}
-                                  liked={likedSongs.includes(currentSongObj.id || currentSongObj.title)}
-                                  count={songLikeCounts[currentSongObj.id || currentSongObj.title] ?? currentSongObj.likesCount ?? 0}
+                                  key={`mini-like-${getSongKey(currentSongObj)}`}
+                                  liked={likedSongs.includes(getSongKey(currentSongObj))}
+                                  count={songLikeCounts[getSongKey(currentSongObj)] ?? currentSongObj.likesCount ?? 0}
                                   onChange={(nextLiked, nextCount) => handleSongLike(currentSongObj, nextLiked, nextCount)}
                                   showCount
                                   size={16}
@@ -5481,7 +5458,6 @@ export default function Component() {
                           type="button"
                           onClick={() => {
                             setPlayerViewMode(id);
-                            setIsLyricsExpanded(id === 'lyrics');
                           }}
                           className={`px-3 sm:px-4 py-1.5 rounded-full text-xs font-semibold flex items-center gap-1.5 transition-all cursor-pointer ${
                             active
@@ -5496,18 +5472,7 @@ export default function Component() {
                     })}
                   </div>
 
-                  {isAdmin ? (
-                    <button
-                      type="button"
-                      onClick={openCreatePage}
-                      aria-label="Upload track"
-                      className="w-10 h-10 rounded-full bg-black/30 hover:bg-black/50 backdrop-blur-xl flex items-center justify-center text-white transition-colors border border-white/15 shrink-0"
-                    >
-                      <Upload className="w-4 h-4" />
-                    </button>
-                  ) : (
-                    <div className="w-10 shrink-0" />
-                  )}
+                  <div className="w-10 shrink-0" />
                 </div>
 
                 {/* Main Stage: Visualizer Spectrum / 3D Tilted Album Art / Big Left-Aligned Synced Lyrics */}
@@ -5705,7 +5670,7 @@ export default function Component() {
                           </button>
 
                           {(() => {
-                            const songKey = currentSongObj ? (currentSongObj.id || currentSongObj.title) : '';
+                            const songKey = currentSongObj ? getSongKey(currentSongObj) : '';
                             const isLiked = Boolean(songKey && likedSongs.includes(songKey));
                             const curCount = songKey ? (songLikeCounts[songKey] ?? currentSongObj?.likesCount ?? 0) : 0;
                             return (
@@ -5859,7 +5824,6 @@ export default function Component() {
                             setIsPlayerMoreOpen(false);
                             const nextMode = playerViewMode === 'lyrics' ? 'visualizer' : 'lyrics';
                             setPlayerViewMode(nextMode);
-                            setIsLyricsExpanded(nextMode === 'lyrics');
                           }}
                           aria-label="Toggle synced lyrics"
                           title="Synced Lyrics"
@@ -6209,7 +6173,7 @@ export default function Component() {
                   >
                     <div
                       className="pointer-events-none absolute -top-24 -right-24 w-72 h-72 rounded-full blur-3xl opacity-35"
-                      style={{ backgroundColor: lyricsBgColor }}
+                      style={{ backgroundColor: dynamicThemeColors.accentCss }}
                     />
                     <div className="flex flex-wrap justify-between items-center gap-3 mb-5 relative z-10 shrink-0">
                       <div className="flex items-center gap-2.5">
@@ -6302,7 +6266,7 @@ export default function Component() {
                   <div className="rounded-3xl bg-white/[0.06] backdrop-blur-2xl border border-white/15 p-8 shadow-[0_24px_60px_rgba(0,0,0,0.45)] flex-1 flex flex-col items-center justify-center text-center min-h-[260px] relative overflow-hidden">
                     <div
                       className="pointer-events-none absolute -top-16 -right-16 w-56 h-56 rounded-full blur-3xl opacity-25"
-                      style={{ backgroundColor: lyricsBgColor }}
+                      style={{ backgroundColor: dynamicThemeColors.accentCss }}
                     />
                     <Sparkles className="w-8 h-8 text-rose-400/70 mb-3" />
                     <h3 className="text-white font-bold text-lg mb-1.5">Lyrics</h3>
@@ -6912,7 +6876,10 @@ export default function Component() {
           onPlay={() => setIsPlaying(true)}
           onPause={() => setIsPlaying(false)}
           onTimeUpdate={(e) => setCurrentTime(e.currentTarget.currentTime)}
-          onDurationChange={(e) => setDuration(e.currentTarget.duration)}
+          onDurationChange={(e) => {
+            const d = e.currentTarget.duration;
+            setDuration(Number.isFinite(d) && d > 0 ? d : 0);
+          }}
           onWaiting={() => setIsBuffering(true)}
           onPlaying={() => setIsBuffering(false)}
         />

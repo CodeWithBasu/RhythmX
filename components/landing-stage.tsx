@@ -16,10 +16,7 @@ import {
   Zap,
 } from 'lucide-react';
 import ListenerShowcase3D from '@/components/ui/listener-showcase-3d';
-
-const API_BASE = process.env.NEXT_PUBLIC_BASE_URL || '';
-const resolveMediaUrl = (url: string) =>
-  url.startsWith('/') && API_BASE ? `${API_BASE}${url}` : url;
+import { resolveBaseUrl as resolveMediaUrl } from '@/lib/api-base';
 
 type VisualizerThemeKey = 'neon' | 'synthwave' | 'matrix' | 'ocean';
 

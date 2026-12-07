@@ -3,9 +3,8 @@
 import { useState, useEffect, useRef, useMemo } from "react"
 import { Trash2, Link as LinkIcon, Clock, Home, RefreshCw, Database, AlertTriangle, X, Search, Pencil, Play, Pause, LogOut } from "lucide-react"
 import Link from "next/link"
+import { API_BASE } from "@/lib/api-base"
 import { toast } from "sonner"
-
-const API_BASE = process.env.NEXT_PUBLIC_BASE_URL || ''
 
 interface Song {
   id: string

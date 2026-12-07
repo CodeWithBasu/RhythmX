@@ -2,7 +2,14 @@ import { NextResponse } from 'next/server';
 import { ObjectId } from 'mongodb';
 import clientPromise, { ensureIndexes } from '@/lib/mongodb';
 import { verifyFirebaseToken } from '@/lib/firebase-verify';
-import { createRateLimiter, getClientIp, handleCorsPreflight, withCors } from '@/lib/api-utils';
+import {
+  createRateLimiter,
+  extractBearerToken,
+  getClientIp,
+  handleCorsPreflight,
+  isValidObjectId,
+  withCors,
+} from '@/lib/api-utils';
 
 export const dynamic = 'force-dynamic';
 
@@ -18,23 +25,15 @@ async function resolveActorKey(
   request: Request,
   guestId?: string | null
 ): Promise<{ actorKey: string | null; authError?: string }> {
-  const authHeader = request.headers.get('Authorization');
-  if (
-    authHeader &&
-    authHeader.startsWith('Bearer ') &&
-    authHeader !== 'Bearer undefined' &&
-    authHeader !== 'Bearer null'
-  ) {
-    const token = authHeader.slice('Bearer '.length).trim();
-    if (token) {
-      try {
-        const decoded = await verifyFirebaseToken(token);
-        if (decoded?.uid) {
-          return { actorKey: `uid:${String(decoded.uid)}` };
-        }
-      } catch {
-        return { actorKey: null, authError: 'Invalid or expired authentication token' };
+  const token = extractBearerToken(request);
+  if (token) {
+    try {
+      const decoded = await verifyFirebaseToken(token);
+      if (decoded?.uid) {
+        return { actorKey: `uid:${String(decoded.uid)}` };
       }
+    } catch {
+      return { actorKey: null, authError: 'Invalid or expired authentication token' };
     }
   }
 
@@ -110,7 +109,7 @@ export async function POST(request: Request) {
       guestId?: string;
     };
 
-    if (!songId || !ObjectId.isValid(songId) || songId.length !== 24) {
+    if (!isValidObjectId(songId)) {
       return withCors(request, NextResponse.json({ error: 'Valid songId is required' }, { status: 400 }));
     }
 

@@ -1,6 +1,6 @@
 export const artworkCache = new Map<string, string | null>();
 const artworkInFlight = new Map<string, Promise<string | null>>();
-export const artworkColorCache = new Map<string, [number, number, number]>();
+const artworkColorCache = new Map<string, [number, number, number]>();
 
 const DEFAULT_AMBIENT_RGB: [number, number, number] = [184, 52, 92];
 

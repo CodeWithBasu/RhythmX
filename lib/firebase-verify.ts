@@ -5,7 +5,7 @@ const JWKS_URL = 'https://www.googleapis.com/service_accounts/v1/jwk/securetoken
 
 const JWKS = createRemoteJWKSet(new URL(JWKS_URL));
 
-export interface VerifiedFirebaseToken extends JWTPayload {
+interface VerifiedFirebaseToken extends JWTPayload {
   uid: string;
   email?: string;
 }

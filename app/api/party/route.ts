@@ -3,19 +3,25 @@ import { ObjectId } from 'mongodb';
 import { randomBytes } from 'crypto';
 import clientPromise, { ensureIndexes } from '@/lib/mongodb';
 import { pusherServer } from '@/lib/pusher-server';
-import { createRateLimiter, getClientIp, handleCorsPreflight, safeSecretEqual, withCors } from '@/lib/api-utils';
+import {
+  ALLOWED_MEDIA_URL_PATTERN,
+  createRateLimiter,
+  getClientIp,
+  handleCorsPreflight,
+  isValidObjectId,
+  safeSecretEqual,
+  withCors,
+} from '@/lib/api-utils';
 
 export const dynamic = 'force-dynamic';
 
 const partyCreateLimiter = createRateLimiter(1000, 10 * 60 * 1000);
 
-function isValidObjectId(id: unknown): id is string {
-  return typeof id === 'string' && id.length === 24 && ObjectId.isValid(id);
-}
-
 function sanitizePartySong(raw: any) {
   if (!raw || typeof raw !== 'object') return null;
   const rawUrl = typeof raw.url === 'string' ? raw.url.trim().slice(0, 2048) : '';
+  if (!rawUrl || !ALLOWED_MEDIA_URL_PATTERN.test(rawUrl)) return null;
+  const rawImageUrl = typeof raw.imageUrl === 'string' ? raw.imageUrl.trim().slice(0, 2048) : '';
   return {
     id: String(raw.id || raw._id || '').slice(0, 64),
     title: typeof raw.title === 'string' ? raw.title.trim().slice(0, 160) : 'Untitled Track',
@@ -23,7 +29,7 @@ function sanitizePartySong(raw: any) {
     language: typeof raw.language === 'string' ? raw.language.trim().slice(0, 40) : '',
     mood: typeof raw.mood === 'string' ? raw.mood.trim().slice(0, 40) : null,
     url: rawUrl,
-    imageUrl: typeof raw.imageUrl === 'string' ? raw.imageUrl.trim().slice(0, 2048) : null,
+    imageUrl: rawImageUrl && ALLOWED_MEDIA_URL_PATTERN.test(rawImageUrl) ? rawImageUrl : null,
     duration: Math.max(0, Math.min(86400, Number(raw.duration) || 0)),
   };
 }
@@ -82,20 +88,21 @@ export async function POST(request: Request) {
     }
 
     const body = await request.json();
-    const song = sanitizePartySong(body?.song);
-    if (!song || !song.id) {
-      return withCors(
-        request,
-        NextResponse.json({ error: 'A valid track is required to start a party' }, { status: 400 })
-      );
-    }
-    if (song.url.startsWith('blob:')) {
+    const rawUrl = typeof body?.song?.url === 'string' ? body.song.url.trim() : '';
+    if (rawUrl.startsWith('blob:')) {
       return withCors(
         request,
         NextResponse.json(
           { error: 'Offline local tracks cannot be shared in Party Sync. Publish or choose a cloud track.' },
           { status: 400 }
         )
+      );
+    }
+    const song = sanitizePartySong(body?.song);
+    if (!song || !song.id) {
+      return withCors(
+        request,
+        NextResponse.json({ error: 'A valid track is required to start a party' }, { status: 400 })
       );
     }
 
@@ -138,6 +145,12 @@ export async function PUT(request: Request) {
     }
 
     const song = sanitizePartySong(body?.song);
+    if (body?.song !== undefined && body?.song !== null && !song) {
+      return withCors(
+        request,
+        NextResponse.json({ error: 'Invalid track payload in party update' }, { status: 400 })
+      );
+    }
     const currentTime = Math.max(0, Math.min(86400, Number(body?.currentTime) || 0));
     const isPlaying = Boolean(body?.isPlaying);
     const providedHostKey =

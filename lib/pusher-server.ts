@@ -1,9 +1,30 @@
-import PusherServer from 'pusher'
+import PusherServer from 'pusher';
 
-export const pusherServer = new PusherServer({
-  appId: process.env.PUSHER_APP_ID!,
-  key: process.env.NEXT_PUBLIC_PUSHER_KEY!,
-  secret: process.env.PUSHER_SECRET!,
-  cluster: process.env.NEXT_PUBLIC_PUSHER_CLUSTER!,
-  useTLS: true,
-})
+let pusherInstance: PusherServer | null = null;
+
+function getPusherInstance(): PusherServer {
+  if (!pusherInstance) {
+    const appId = process.env.PUSHER_APP_ID;
+    const key = process.env.NEXT_PUBLIC_PUSHER_KEY;
+    const secret = process.env.PUSHER_SECRET;
+    const cluster = process.env.NEXT_PUBLIC_PUSHER_CLUSTER;
+    if (!appId || !key || !secret || !cluster) {
+      throw new Error('Pusher server environment variables are not configured.');
+    }
+    pusherInstance = new PusherServer({
+      appId,
+      key,
+      secret,
+      cluster,
+      useTLS: true,
+    });
+  }
+  return pusherInstance;
+}
+
+export const pusherServer = {
+  trigger: (channel: string | string[], event: string, data: unknown) =>
+    getPusherInstance().trigger(channel, event, data),
+  authorizeChannel: (socketId: string, channel: string) =>
+    getPusherInstance().authorizeChannel(socketId, channel),
+};

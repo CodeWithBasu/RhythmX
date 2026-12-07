@@ -4,15 +4,15 @@ import React, { useState, useEffect, useRef } from 'react';
 import { useAuth } from '@/contexts/AuthContext';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
-import { updateProfile, deleteUser } from 'firebase/auth';
+import { updateProfile } from 'firebase/auth';
+import { deleteCurrentAccount } from '@/lib/account';
+import { API_BASE } from '@/lib/api-base';
 import { toast } from 'sonner';
 import {
   ArrowLeft, User, Shield, Music, Monitor,
   LogOut, Trash2, Camera, ChevronRight, Save,
   CheckCircle2, AlertCircle, AlertTriangle, X, RefreshCw
 } from 'lucide-react';
-
-const API_BASE = process.env.NEXT_PUBLIC_BASE_URL || '';
 
 export default function SettingsPage() {
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -198,21 +198,12 @@ export default function SettingsPage() {
     setIsDeletingAccount(true);
     setNeedsReauth(false);
     try {
-      const idToken = await user.getIdToken();
-      await deleteUser(user);
-      await fetch(`${API_BASE}/api/account`, {
-        method: 'DELETE',
-        headers: { Authorization: `Bearer ${idToken}` },
-      }).catch(() => {});
-      if (typeof window !== 'undefined') {
-        [
-          'rhythmx_recent_history',
-          'rhythmx_recent_searches',
-          'rhythmx_followed_artists',
-          'rhythmx_guest_id',
-        ].forEach((k) => localStorage.removeItem(k));
-      }
-      toast.success('Your RhythmX account and server data have been deleted.');
+      const { backendCleaned } = await deleteCurrentAccount(user);
+      toast.success(
+        backendCleaned
+          ? 'Your RhythmX account and server data have been deleted.'
+          : 'Firebase account deleted, but server track cleanup could not be reached right now.'
+      );
       setIsDeleteModalOpen(false);
       router.push('/');
     } catch (err: any) {

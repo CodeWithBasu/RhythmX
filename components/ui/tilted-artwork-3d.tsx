@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Headphones } from 'lucide-react';
 
 export function TiltedArtwork3D({
@@ -15,24 +15,39 @@ export function TiltedArtwork3D({
   is8DMode?: boolean;
 }) {
   const cardRef = useRef<HTMLDivElement | null>(null);
+  const rafRef = useRef<number>(0);
+  const [imgFailed, setImgFailed] = useState(false);
   const [tilt, setTilt] = useState({ rotateX: 0, rotateY: 0, glareX: 50, glareY: 35, hovered: false });
+
+  useEffect(() => {
+    setImgFailed(false);
+  }, [src]);
+
+  useEffect(() => () => cancelAnimationFrame(rafRef.current), []);
 
   const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
     const el = cardRef.current;
-    if (!el) return;
-    const rect = el.getBoundingClientRect();
-    const px = Math.min(1, Math.max(0, (e.clientX - rect.left) / rect.width));
-    const py = Math.min(1, Math.max(0, (e.clientY - rect.top) / rect.height));
-    setTilt({
-      rotateX: (0.5 - py) * 18,
-      rotateY: (px - 0.5) * 18,
-      glareX: Math.round(px * 100),
-      glareY: Math.round(py * 100),
-      hovered: true,
+    if (!el || rafRef.current) return;
+    const { clientX, clientY } = e;
+    rafRef.current = requestAnimationFrame(() => {
+      rafRef.current = 0;
+      const rect = el.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) return;
+      const px = Math.min(1, Math.max(0, (clientX - rect.left) / rect.width));
+      const py = Math.min(1, Math.max(0, (clientY - rect.top) / rect.height));
+      setTilt({
+        rotateX: (0.5 - py) * 18,
+        rotateY: (px - 0.5) * 18,
+        glareX: Math.round(px * 100),
+        glareY: Math.round(py * 100),
+        hovered: true,
+      });
     });
   };
 
   const resetTilt = () => {
+    cancelAnimationFrame(rafRef.current);
+    rafRef.current = 0;
     setTilt({ rotateX: 0, rotateY: 0, glareX: 50, glareY: 35, hovered: false });
   };
 
@@ -54,11 +69,12 @@ export function TiltedArtwork3D({
         }}
         className="relative w-[240px] h-[240px] sm:w-[300px] sm:h-[300px] md:w-[340px] md:h-[340px] rounded-[24px] overflow-hidden border border-white/20 bg-white/5 flex items-center justify-center transition-[transform,box-shadow] duration-200 ease-out cursor-pointer"
       >
-        {src ? (
+        {src && !imgFailed ? (
           <img
             src={src}
             alt={alt}
             draggable={false}
+            onError={() => setImgFailed(true)}
             className="w-full h-full object-cover select-none"
           />
         ) : (
