@@ -212,10 +212,10 @@ export function computeDynamicThemeColors(
       break;
     }
     case 'expressive': {
-      const boldS = Math.min(92, Math.max(68, s * 1.25));
-      pRgb = hslToRgb(h, boldS, 35);
-      secRgb = hslToRgb(h + 44, Math.min(88, boldS), 22);
-      triRgb = hslToRgb(h - 32, Math.min(80, boldS * 0.88), 10);
+      const boldS = Math.min(94, Math.max(70, s * 1.28));
+      pRgb = hslToRgb(h, boldS, 36);
+      secRgb = hslToRgb(h + 18, Math.min(88, boldS * 0.96), 21);
+      triRgb = hslToRgb(h - 14, Math.min(82, boldS * 0.88), 9.5);
       break;
     }
     case 'aurora': {

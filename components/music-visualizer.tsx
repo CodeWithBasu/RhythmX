@@ -561,7 +561,7 @@ export default function Component() {
   const [playbackRate, setPlaybackRate] = useState<number>(1)
   const [albumArtUrl, setAlbumArtUrl] = useState<string | null>(null)
   const [ambientRgb, setAmbientRgb] = useState<[number, number, number]>([184, 52, 92])
-  const [dynamicPalette, setDynamicPalette] = useState<DynamicPaletteMode>('tonal')
+  const [dynamicPalette, setDynamicPalette] = useState<DynamicPaletteMode>('expressive')
   const dynamicThemeColors = useMemo(
     () => computeDynamicThemeColors(ambientRgb, dynamicPalette),
     [ambientRgb, dynamicPalette]
