@@ -11,8 +11,17 @@ import PulseHeart from "@/components/ui/pulse-heart";
 import FloatingMenu, { type FloatingMenuItem } from "@/components/ui/floating-menu";
 import { HomeHeroCarousel } from "@/components/ui/home-hero-carousel";
 import { PullToRefreshBadge, ScallopedRosetteSvg } from "@/components/ui/pull-to-refresh";
+import { TiltedArtwork3D } from "@/components/ui/tilted-artwork-3d";
 import { EngagementSuiteHub, LiveChatPanel, type ChatMessageItem } from "@/components/ui/engagement-suite";
-import { artworkCache, extractArtworkColor, fetchCachedArtwork, resolveSongArtistName as resolveSongArtist } from "@/lib/artwork-cache";
+import {
+  artworkCache,
+  computeDynamicThemeColors,
+  DYNAMIC_PALETTE_OPTIONS,
+  extractArtworkColor,
+  fetchCachedArtwork,
+  resolveSongArtistName as resolveSongArtist,
+  type DynamicPaletteMode,
+} from "@/lib/artwork-cache";
 import { useAuth } from "@/contexts/AuthContext";
 import { useDevice } from "@/hooks/use-device"
 import { getPusherClient } from "@/lib/pusher-client"
@@ -552,10 +561,25 @@ export default function Component() {
   const [playbackRate, setPlaybackRate] = useState<number>(1)
   const [albumArtUrl, setAlbumArtUrl] = useState<string | null>(null)
   const [ambientRgb, setAmbientRgb] = useState<[number, number, number]>([184, 52, 92])
+  const [dynamicPalette, setDynamicPalette] = useState<DynamicPaletteMode>('tonal')
+  const dynamicThemeColors = useMemo(
+    () => computeDynamicThemeColors(ambientRgb, dynamicPalette),
+    [ambientRgb, dynamicPalette]
+  )
   const [playerViewMode, setPlayerViewMode] = useState<'song' | 'visualizer' | 'lyrics'>('visualizer')
   const [sleepMinutes, setSleepMinutes] = useState<number | null>(null)
   const [isPlayerMoreOpen, setIsPlayerMoreOpen] = useState(false)
   const [isPlayerQueueOpen, setIsPlayerQueueOpen] = useState(false)
+  const stageLyricsRef = useRef<HTMLDivElement | null>(null)
+
+  useEffect(() => {
+    try {
+      const savedPalette = localStorage.getItem('rhythmx_dynamic_palette') as DynamicPaletteMode | null;
+      if (savedPalette && ['monochrome', 'tonal', 'vibrant', 'expressive', 'aurora'].includes(savedPalette)) {
+        setDynamicPalette(savedPalette);
+      }
+    } catch {}
+  }, [])
   const [trackInsights, setTrackInsights] = useState<TrackInsights | null>(null)
   const [isFetchingInsights, setIsFetchingInsights] = useState(false)
   const [isArtistBioExpanded, setIsArtistBioExpanded] = useState(false)
@@ -2738,16 +2762,26 @@ export default function Component() {
     }
   }, [currentTime, lyrics, currentLyricIndex]);
 
-  // Autoscroll inside lyrics container only (prevents jumping entire expanded player)
+  // Autoscroll inside lyrics containers only (prevents jumping entire expanded player)
   useEffect(() => {
-    if (!isLyricsExpanded || currentLyricIndex === -1) return;
-    const el = document.getElementById(`lyric-${currentLyricIndex}`);
-    const container = el?.parentElement;
-    if (el && container) {
-      const targetTop = el.offsetTop - container.clientHeight / 2 + el.clientHeight / 2;
-      container.scrollTo({ top: Math.max(0, targetTop), behavior: 'smooth' });
+    if (currentLyricIndex === -1) return;
+    if (isLyricsExpanded) {
+      const el = document.getElementById(`lyric-${currentLyricIndex}`);
+      const container = el?.parentElement;
+      if (el && container) {
+        const targetTop = el.offsetTop - container.clientHeight / 2 + el.clientHeight / 2;
+        container.scrollTo({ top: Math.max(0, targetTop), behavior: 'smooth' });
+      }
     }
-  }, [currentLyricIndex, isLyricsExpanded]);
+    if (isPlayerExpanded && playerViewMode === 'lyrics' && stageLyricsRef.current) {
+      const stageEl = document.getElementById(`stage-lyric-${currentLyricIndex}`);
+      const container = stageLyricsRef.current;
+      if (stageEl && container) {
+        const targetTop = stageEl.offsetTop - container.clientHeight / 2 + stageEl.clientHeight / 2;
+        container.scrollTo({ top: Math.max(0, targetTop), behavior: 'smooth' });
+      }
+    }
+  }, [currentLyricIndex, isLyricsExpanded, isPlayerExpanded, playerViewMode]);
 
   const isRepeatRef = useRef(isRepeat);
   isRepeatRef.current = isRepeat;
@@ -3299,11 +3333,48 @@ export default function Component() {
         />
       )}
       
-      {/* Top Floating Navbar Menu */}
+      {/* Top Floating Navbar Menu / Dynamic Notch Island & Up Next Tray */}
       <FloatingMenu
         items={floatingMenuItems}
         title={activeCategory === 'all' ? 'Menu' : activeCategory.charAt(0).toUpperCase() + activeCategory.slice(1)}
         hidden={isPlayerExpanded}
+        nowPlaying={
+          hasAudio && currentSongObj
+            ? {
+                title: currentSongObj.title || currentTrack.replace('~/', '').trim(),
+                artist: resolvedArtistName,
+                artUrl: albumArtUrl || currentSongObj.imageUrl || null,
+                isPlaying,
+                currentTime,
+                duration,
+                lyricLine:
+                  currentLyricIndex >= 0 && lyrics[currentLyricIndex]
+                    ? lyrics[currentLyricIndex].text
+                    : null,
+                accentColor: dynamicThemeColors.accentCss,
+                queue: playQueue,
+                onTogglePlay: togglePlayback,
+                onNext: skipForward,
+                onPrev: skipBackward,
+                onSeek: (ratio) => {
+                  if (duration && audioRef.current) {
+                    const nextT = ratio * duration;
+                    audioRef.current.currentTime = nextT;
+                    setCurrentTime(nextT);
+                  }
+                },
+                onPlayQueueItem: (idx) => {
+                  const picked = playQueue[idx];
+                  if (picked) {
+                    setPlayQueue((prev) => prev.filter((_, i) => i !== idx));
+                    playSong(picked);
+                  }
+                },
+                onRemoveQueueItem: removeFromQueue,
+                onExpand: () => setIsPlayerExpanded(true),
+              }
+            : null
+        }
       />
 
       {/* Live Party Reactions Overlay */}
@@ -5341,25 +5412,49 @@ export default function Component() {
                 opacity: { duration: 0.28, delay: 0.38, ease: [0.22, 1, 0.36, 1] },
               },
             }}
-            className="fixed inset-0 z-[65] overflow-hidden"
+            className="fixed inset-0 z-[65] overflow-hidden transition-[background] duration-700"
             style={{
               willChange: "clip-path, opacity",
-              background: `radial-gradient(circle at 50% 28%, rgba(${ambientRgb[0]}, ${ambientRgb[1]}, ${ambientRgb[2]}, 0.82) 0%, rgba(${Math.round(ambientRgb[0] * 0.42)}, ${Math.round(ambientRgb[1] * 0.36)}, ${Math.round(ambientRgb[2] * 0.4)}, 0.94) 54%, #0b0306 100%)`
+              background: dynamicThemeColors.bgGradient,
             }}
           >
-            {/* Adaptive blurred cover image aura casting true artwork-colored shadow across visualizer */}
+            {/* Adaptive blurred cover image aura casting dynamic theme-matched shadow across visualizer */}
             {(albumArtUrl || currentSongObj?.imageUrl) && (
               <div aria-hidden="true" className="absolute inset-0 pointer-events-none overflow-hidden z-0">
                 <img
                   src={albumArtUrl || currentSongObj?.imageUrl}
                   alt=""
-                  className="w-full h-full object-cover scale-150 blur-[100px] saturate-[1.5] opacity-40 transition-opacity duration-700"
+                  className={`w-full h-full object-cover scale-150 blur-[100px] transition-all duration-700 ${
+                    dynamicPalette === 'monochrome'
+                      ? 'grayscale opacity-20'
+                      : dynamicPalette === 'vibrant' || dynamicPalette === 'aurora'
+                        ? 'saturate-[1.75] opacity-48'
+                        : 'saturate-[1.35] opacity-38'
+                  }`}
                 />
                 <div
                   className="absolute inset-0"
                   style={{
-                    background: `linear-gradient(180deg, rgba(16,4,9,0.22) 0%, rgba(12,3,7,0.58) 54%, rgba(9,2,5,0.92) 100%)`,
+                    background: `linear-gradient(180deg, rgba(16,4,9,0.2) 0%, rgba(12,3,7,0.56) 54%, rgba(8,2,5,0.92) 100%)`,
                   }}
+                />
+              </div>
+            )}
+
+            {/* Animated Aurora drift highlights when Gradient Aurora or Expressive palette is active */}
+            {(dynamicPalette === 'aurora' || dynamicPalette === 'expressive') && (
+              <div aria-hidden="true" className="absolute inset-0 pointer-events-none overflow-hidden z-0">
+                <motion.div
+                  animate={{ x: [-24, 30, -24], y: [-16, 22, -16] }}
+                  transition={{ duration: 14, repeat: Infinity, ease: 'easeInOut' }}
+                  style={{ background: `rgb(${dynamicThemeColors.secondaryRgb.join(',')})` }}
+                  className="absolute -top-24 -left-16 w-[360px] h-[360px] rounded-full blur-[120px] opacity-28"
+                />
+                <motion.div
+                  animate={{ x: [28, -24, 28], y: [18, -20, 18] }}
+                  transition={{ duration: 16, repeat: Infinity, ease: 'easeInOut' }}
+                  style={{ background: `rgb(${dynamicThemeColors.tertiaryRgb.join(',')})` }}
+                  className="absolute top-1/4 -right-20 w-[340px] h-[340px] rounded-full blur-[120px] opacity-24"
                 />
               </div>
             )}
@@ -5437,14 +5532,14 @@ export default function Component() {
                   )}
                 </div>
 
-                {/* Main Stage: Visualizer Spectrum / Glowing Song Cover / Live Synced Lyrics */}
+                {/* Main Stage: Visualizer Spectrum / 3D Tilted Album Art / Big Left-Aligned Synced Lyrics */}
                 <div className="flex-1 relative flex flex-col items-center justify-center w-full min-h-[42vh] sm:min-h-[48vh] overflow-hidden max-w-full px-4">
                   {/* Soft adaptive pinkish/artwork shadow glow */}
                   <div
                     aria-hidden="true"
                     className="absolute inset-0 pointer-events-none transition-all duration-700"
                     style={{
-                      background: `radial-gradient(circle at 50% 45%, rgba(${ambientRgb[0]}, ${ambientRgb[1]}, ${ambientRgb[2]}, 0.44) 0%, rgba(${ambientRgb[0]}, ${ambientRgb[1]}, ${ambientRgb[2]}, 0.12) 48%, transparent 74%)`,
+                      background: dynamicThemeColors.stageGlow,
                     }}
                   />
 
@@ -5474,53 +5569,70 @@ export default function Component() {
                     </div>
                   </div>
 
-                  {/* Song Mode: Centered Large Cover Art with Colored Shadow Halo */}
+                  {/* Song Mode: Cursor-Reactive 3D Tilted Album Art with Specular Highlight */}
                   {playerViewMode === 'song' && (
                     <div className="absolute inset-0 z-20 flex items-center justify-center px-6 py-4 pointer-events-none">
-                      <div
-                        className="w-[240px] h-[240px] sm:w-[300px] sm:h-[300px] md:w-[340px] md:h-[340px] rounded-[24px] overflow-hidden border border-white/20 bg-white/5 flex items-center justify-center transition-shadow duration-700"
-                        style={{
-                          boxShadow: `0 26px 80px -10px rgba(${ambientRgb[0]}, ${ambientRgb[1]}, ${ambientRgb[2]}, 0.78), 0 12px 32px rgba(0,0,0,0.45)`,
-                        }}
-                      >
-                        {albumArtUrl ? (
-                          <img
-                            src={albumArtUrl}
-                            alt={currentTrack}
-                            onError={() => setAlbumArtUrl(null)}
-                            className="w-full h-full object-cover"
-                          />
-                        ) : (
-                          <Headphones className="w-16 h-16 text-white/40" />
-                        )}
-                      </div>
+                      <TiltedArtwork3D
+                        src={albumArtUrl || currentSongObj?.imageUrl || null}
+                        alt={currentTrack}
+                        shadowRgba={dynamicThemeColors.shadowRgba}
+                        is8DMode={is8DMode}
+                      />
                     </div>
                   )}
 
-                  {/* Lyrics Mode: Live Centered Synced Lyrics Over Ambient Cover Shadow */}
+                  {/* Lyrics Mode: Big Left-Aligned Synced Lyrics with Click-to-Seek Navigation */}
                   {playerViewMode === 'lyrics' && (
-                    <div className="absolute inset-0 z-20 flex flex-col items-center justify-center px-6 py-4 max-w-2xl mx-auto w-full">
-                      <div className="text-[11px] font-medium text-white/55 tracking-wide mb-3">
-                        {isFetchingLyrics ? 'Syncing lyrics...' : lyrics.length > 0 ? 'Lyrics from RhythmX Live Sync' : 'Live Lyrics'}
+                    <div className="absolute inset-0 z-20 flex flex-col justify-center px-5 sm:px-10 py-4 max-w-3xl mx-auto w-full">
+                      <div className="flex items-center justify-between mb-3">
+                        <span className="text-[11px] font-semibold uppercase tracking-widest text-white/55">
+                          {isFetchingLyrics ? 'Syncing lyrics...' : lyrics.length > 0 ? 'Synced Lyrics • Tap line to seek' : 'Live Lyrics'}
+                        </span>
+                        {lyrics.length > 0 && currentLyricIndex >= 0 && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const target = lyrics[currentLyricIndex];
+                              if (target && audioRef.current) {
+                                audioRef.current.currentTime = target.time;
+                                setCurrentTime(target.time);
+                              }
+                            }}
+                            className="px-3 py-1 rounded-full bg-white/15 hover:bg-white/25 backdrop-blur-xl border border-white/15 text-[11px] font-semibold text-white inline-flex items-center gap-1.5 transition-all cursor-pointer"
+                          >
+                            <RotateCcw className="w-3 h-3" />
+                            <span>Re-sync</span>
+                          </button>
+                        )}
                       </div>
                       {lyrics.length > 0 ? (
-                        <div className="w-full max-h-[34vh] overflow-y-auto hide-scrollbar space-y-3 text-center px-2">
+                        <div
+                          ref={stageLyricsRef}
+                          className="w-full max-h-[38vh] overflow-y-auto hide-scrollbar space-y-3.5 text-left pr-2"
+                        >
                           {lyrics.map((line, i) => {
                             const isCurrentLine = i === currentLyricIndex;
+                            const distance = currentLyricIndex >= 0 ? Math.abs(i - currentLyricIndex) : 0;
                             return (
                               <button
+                                id={`stage-lyric-${i}`}
                                 key={`stage-lyr-${i}`}
                                 type="button"
                                 onClick={() => {
                                   if (audioRef.current && typeof line.time === 'number') {
                                     audioRef.current.currentTime = line.time;
                                     setCurrentTime(line.time);
+                                    if (audioRef.current.paused) {
+                                      audioRef.current.play().then(() => setIsPlaying(true)).catch(() => {});
+                                    }
                                   }
                                 }}
-                                className={`block w-full text-center transition-all duration-300 cursor-pointer ${
+                                className={`block w-full text-left transition-all duration-300 cursor-pointer leading-snug ${
                                   isCurrentLine
-                                    ? 'text-xl sm:text-2xl font-bold text-white scale-[1.02] drop-shadow-[0_2px_12px_rgba(255,255,255,0.28)]'
-                                    : 'text-sm sm:text-base font-medium text-white/40 hover:text-white/75'
+                                    ? 'text-2xl sm:text-4xl md:text-[40px] font-extrabold tracking-tight text-white drop-shadow-[0_4px_18px_rgba(255,255,255,0.28)]'
+                                    : distance <= 2
+                                      ? 'text-lg sm:text-2xl md:text-[26px] font-bold text-white/45 hover:text-white/85'
+                                      : 'text-base sm:text-xl font-semibold text-white/25 hover:text-white/75'
                                 }`}
                               >
                                 {line.text}
@@ -5529,25 +5641,9 @@ export default function Component() {
                           })}
                         </div>
                       ) : (
-                        <p className="text-sm text-white/55 text-center">
+                        <p className="text-base text-white/55 text-left">
                           {isFetchingLyrics ? 'Loading synced lyrics for this track...' : 'No timed lyrics found for this song yet.'}
                         </p>
-                      )}
-                      {lyrics.length > 0 && currentLyricIndex >= 0 && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            const target = lyrics[currentLyricIndex];
-                            if (target && audioRef.current) {
-                              audioRef.current.currentTime = target.time;
-                              setCurrentTime(target.time);
-                            }
-                          }}
-                          className="mt-4 px-4 py-1.5 rounded-full bg-white/15 hover:bg-white/25 backdrop-blur-xl border border-white/15 text-xs font-semibold text-white inline-flex items-center gap-1.5 transition-all"
-                        >
-                          <RotateCcw className="w-3.5 h-3.5" />
-                          <span>Re-sync</span>
-                        </button>
                       )}
                     </div>
                   )}
@@ -5563,7 +5659,7 @@ export default function Component() {
                         <div
                           className="w-14 h-14 sm:w-16 sm:h-16 rounded-xl sm:rounded-2xl overflow-hidden border border-white/15 shrink-0 bg-white/5 flex items-center justify-center relative transition-shadow duration-700"
                           style={{
-                            boxShadow: `0 12px 32px -6px rgba(${ambientRgb[0]}, ${ambientRgb[1]}, ${ambientRgb[2]}, 0.72)`,
+                            boxShadow: `0 12px 32px -6px ${dynamicThemeColors.shadowRgba}`,
                           }}
                         >
                           {albumArtUrl ? (
@@ -5900,6 +5996,31 @@ export default function Component() {
                                 <Gauge className="w-4 h-4" />
                                 <span>{playbackRate}x</span>
                               </button>
+                            </div>
+
+                            <div className="space-y-1.5">
+                              <span className="text-[10px] font-semibold uppercase tracking-wider text-white/50">Dynamic Palette</span>
+                              <div className="grid grid-cols-5 gap-1 bg-white/[0.05] border border-white/10 p-1 rounded-xl">
+                                {DYNAMIC_PALETTE_OPTIONS.map((opt) => (
+                                  <button
+                                    key={opt.id}
+                                    type="button"
+                                    onClick={() => {
+                                      setDynamicPalette(opt.id);
+                                      try {
+                                        localStorage.setItem('rhythmx_dynamic_palette', opt.id);
+                                      } catch {}
+                                    }}
+                                    className={`py-1.5 rounded-lg text-[9.5px] font-bold uppercase transition-all ${
+                                      dynamicPalette === opt.id
+                                        ? 'bg-white text-black shadow'
+                                        : 'text-white/60 hover:text-white'
+                                    }`}
+                                  >
+                                    {opt.label}
+                                  </button>
+                                ))}
+                              </div>
                             </div>
 
                             <div className="space-y-1.5">

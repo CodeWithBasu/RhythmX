@@ -100,6 +100,143 @@ function deriveSeededRgb(seed?: string): [number, number, number] {
   return palette[Math.abs(hash) % palette.length];
 }
 
+export type DynamicPaletteMode = 'monochrome' | 'tonal' | 'vibrant' | 'expressive' | 'aurora';
+
+export const DYNAMIC_PALETTE_OPTIONS: { id: DynamicPaletteMode; label: string }[] = [
+  { id: 'monochrome', label: 'Mono' },
+  { id: 'tonal', label: 'Tonal' },
+  { id: 'vibrant', label: 'Vibrant' },
+  { id: 'expressive', label: 'Expressive' },
+  { id: 'aurora', label: 'Aurora' },
+];
+
+function rgbToHsl(r: number, g: number, b: number): [number, number, number] {
+  const rn = r / 255;
+  const gn = g / 255;
+  const bn = b / 255;
+  const max = Math.max(rn, gn, bn);
+  const min = Math.min(rn, gn, bn);
+  let h = 0;
+  let s = 0;
+  const l = (max + min) / 2;
+  if (max !== min) {
+    const d = max - min;
+    s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
+    if (max === rn) h = (gn - bn) / d + (gn < bn ? 6 : 0);
+    else if (max === gn) h = (bn - rn) / d + 2;
+    else h = (rn - gn) / d + 4;
+    h /= 6;
+  }
+  return [h * 360, s * 100, l * 100];
+}
+
+function hslToRgb(h: number, s: number, l: number): [number, number, number] {
+  const hn = ((h % 360) + 360) % 360 / 360;
+  const sn = Math.max(0, Math.min(100, s)) / 100;
+  const ln = Math.max(0, Math.min(100, l)) / 100;
+  if (sn === 0) {
+    const v = Math.round(ln * 255);
+    return [v, v, v];
+  }
+  const q = ln < 0.5 ? ln * (1 + sn) : ln + sn - ln * sn;
+  const p = 2 * ln - q;
+  const hue2rgb = (t: number) => {
+    let tt = t;
+    if (tt < 0) tt += 1;
+    if (tt > 1) tt -= 1;
+    if (tt < 1 / 6) return p + (q - p) * 6 * tt;
+    if (tt < 1 / 2) return q;
+    if (tt < 2 / 3) return p + (q - p) * (2 / 3 - tt) * 6;
+    return p;
+  };
+  return [
+    Math.round(hue2rgb(hn + 1 / 3) * 255),
+    Math.round(hue2rgb(hn) * 255),
+    Math.round(hue2rgb(hn - 1 / 3) * 255),
+  ];
+}
+
+export interface DynamicThemeColors {
+  primaryRgb: [number, number, number];
+  secondaryRgb: [number, number, number];
+  tertiaryRgb: [number, number, number];
+  bgGradient: string;
+  stageGlow: string;
+  shadowRgba: string;
+  accentCss: string;
+}
+
+/** Builds a cohesive background gradient, stage glow, and shadow color from artwork RGB and palette mode. */
+export function computeDynamicThemeColors(
+  baseRgb: [number, number, number],
+  mode: DynamicPaletteMode
+): DynamicThemeColors {
+  const [h, s, l] = rgbToHsl(baseRgb[0], baseRgb[1], baseRgb[2]);
+
+  let pRgb: [number, number, number] = baseRgb;
+  let secRgb: [number, number, number] = baseRgb;
+  let triRgb: [number, number, number] = baseRgb;
+
+  switch (mode) {
+    case 'monochrome': {
+      const lum = Math.round(Math.min(110, Math.max(68, l * 1.45)));
+      pRgb = [lum, lum + 2, lum + 6];
+      secRgb = [Math.round(lum * 0.65), Math.round(lum * 0.66), Math.round(lum * 0.7)];
+      triRgb = [Math.round(lum * 0.4), Math.round(lum * 0.42), Math.round(lum * 0.46)];
+      break;
+    }
+    case 'vibrant': {
+      pRgb = hslToRgb(h, Math.min(96, Math.max(68, s * 1.38)), Math.min(54, Math.max(38, l)));
+      secRgb = hslToRgb(h + 18, Math.min(92, s * 1.25), Math.max(26, l * 0.72));
+      triRgb = hslToRgb(h - 22, Math.min(88, s * 1.15), 22);
+      break;
+    }
+    case 'expressive': {
+      pRgb = hslToRgb(h, Math.min(90, Math.max(58, s * 1.2)), Math.min(52, Math.max(36, l)));
+      secRgb = hslToRgb(h + 52, Math.min(88, Math.max(56, s * 1.15)), 40);
+      triRgb = hslToRgb(h - 46, Math.min(80, Math.max(48, s)), 30);
+      break;
+    }
+    case 'aurora': {
+      pRgb = hslToRgb(h, Math.min(92, Math.max(62, s * 1.25)), 48);
+      secRgb = hslToRgb(h + 75, 78, 44);
+      triRgb = hslToRgb(h - 65, 82, 40);
+      break;
+    }
+    case 'tonal':
+    default: {
+      pRgb = hslToRgb(h, Math.min(72, Math.max(40, s * 0.95)), Math.min(48, Math.max(34, l)));
+      secRgb = hslToRgb(h + 10, Math.min(64, s * 0.85), 26);
+      triRgb = hslToRgb(h - 10, Math.min(54, s * 0.75), 18);
+      break;
+    }
+  }
+
+  const [r1, g1, b1] = pRgb;
+  const [r2, g2, b2] = secRgb;
+  const [r3, g3, b3] = triRgb;
+
+  const bgGradient =
+    mode === 'aurora' || mode === 'expressive'
+      ? `radial-gradient(circle at 24% 22%, rgba(${r1}, ${g1}, ${b1}, 0.76) 0%, transparent 56%), radial-gradient(circle at 78% 28%, rgba(${r2}, ${g2}, ${b2}, 0.62) 0%, transparent 54%), radial-gradient(circle at 50% 62%, rgba(${r3}, ${g3}, ${b3}, 0.56) 0%, #090306 88%)`
+      : `radial-gradient(circle at 50% 28%, rgba(${r1}, ${g1}, ${b1}, ${mode === 'monochrome' ? 0.48 : 0.82}) 0%, rgba(${Math.round(r2 * 0.52)}, ${Math.round(g2 * 0.46)}, ${Math.round(b2 * 0.5)}, 0.94) 56%, #070204 100%)`;
+
+  const stageGlow =
+    mode === 'aurora' || mode === 'expressive'
+      ? `radial-gradient(circle at 38% 42%, rgba(${r1}, ${g1}, ${b1}, 0.42) 0%, transparent 62%), radial-gradient(circle at 65% 48%, rgba(${r2}, ${g2}, ${b2}, 0.34) 0%, transparent 64%)`
+      : `radial-gradient(circle at 50% 45%, rgba(${r1}, ${g1}, ${b1}, ${mode === 'monochrome' ? 0.24 : 0.46}) 0%, rgba(${r1}, ${g1}, ${b1}, 0.12) 48%, transparent 74%)`;
+
+  return {
+    primaryRgb: pRgb,
+    secondaryRgb: secRgb,
+    tertiaryRgb: triRgb,
+    bgGradient,
+    stageGlow,
+    shadowRgba: `rgba(${r1}, ${g1}, ${b1}, ${mode === 'monochrome' ? 0.35 : 0.76})`,
+    accentCss: `rgb(${r1}, ${g1}, ${b1})`,
+  };
+}
+
 export function fetchCachedArtwork(rawTitle: string): Promise<string | null> {
   const cleanTitle = rawTitle.replace('~/', '').trim();
   if (!cleanTitle) return Promise.resolve(null);
