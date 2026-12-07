@@ -352,6 +352,17 @@ export default function Component() {
     })
     const wheelOverscrollRef = useRef<{ accum: number; lastAt: number }>({ accum: 0, lastAt: 0 })
     const PTR_THRESHOLD = 54
+    const [miniDragY, setMiniDragY] = useState(0)
+    const miniDragYRef = useRef(0)
+    const [isMiniDragging, setIsMiniDragging] = useState(false)
+    const miniDragRef = useRef<{
+      active: boolean;
+      pointerId: number | null;
+      startX: number;
+      startY: number;
+      moved: boolean;
+    }>({ active: false, pointerId: null, startX: 0, startY: 0, moved: false })
+    const miniDidDragRef = useRef(false)
 
     useEffect(() => {
       const updateMiniClip = () => {
@@ -1916,6 +1927,38 @@ export default function Component() {
   const currentSongKeyRef = useRef<string | null>(null);
   currentSongKeyRef.current = currentSongObj ? (currentSongObj.id || currentSongObj._id || currentSongObj.title) : null;
 
+  const dismissMiniPlayer = useCallback(() => {
+    if (fadeIntervalRef.current) {
+      clearInterval(fadeIntervalRef.current);
+      fadeIntervalRef.current = null;
+    }
+    currentSongObjRef.current = null;
+    setCurrentSongObj(null);
+    setHasAudio(false);
+    setIsPlaying(false);
+    setIsBuffering(false);
+    setAudioError(null);
+    setCurrentTrack('~/ 2 Million');
+    setCurrentTime(0);
+    setDuration(0);
+    miniDragYRef.current = 0;
+    setMiniDragY(0);
+    setIsMiniDragging(false);
+
+    if (audioRef.current) {
+      audioRef.current.pause();
+      audioRef.current.currentTime = 0;
+      audioRef.current.removeAttribute('src');
+      audioRef.current.load();
+    }
+    if (typeof navigator !== 'undefined' && 'mediaSession' in navigator) {
+      try {
+        navigator.mediaSession.metadata = null;
+        navigator.mediaSession.playbackState = 'none';
+      } catch {}
+    }
+  }, []);
+
   const handleSelectSong = useCallback((song: any) => {
     const clickedKey = song.id || song._id || song.title;
     if (currentSongKeyRef.current && clickedKey === currentSongKeyRef.current && audioRef.current) {
@@ -2661,6 +2704,9 @@ export default function Component() {
     };
 
     const handleError = (e: any) => {
+      if (!e?.target?.getAttribute?.('src') && !currentSongObjRef.current) {
+        return;
+      }
       console.error('Audio error event:', e);
       setIsPlaying(false);
       setIsBuffering(false);
@@ -4962,14 +5008,93 @@ export default function Component() {
                         layout
                         initial={{ opacity: 0, scale: 0.96, y: 12 }}
                         animate={{ opacity: 1, scale: 1, y: 0 }}
-                        exit={{ opacity: 0, scale: 0.96, y: 12 }}
+                        exit={{ opacity: 0, scale: 0.94, y: 42 }}
                         transition={{ type: 'spring', stiffness: 265, damping: 27, mass: 0.88 }}
                         style={{ willChange: 'transform, width, height, opacity' }}
                       className={`pointer-events-auto cursor-pointer ${
                         isDockCollapsed ? 'flex-1 min-w-0 h-[56px]' : 'w-full h-[64px]'
                       }`}
-                      onClick={() => setIsPlayerExpanded(true)}
                     >
+                      <motion.div
+                        animate={{
+                          y: miniDragY,
+                          opacity: isMiniDragging ? Math.max(0.25, 1 - miniDragY / 95) : 1,
+                          scale: isMiniDragging ? Math.max(0.93, 1 - miniDragY / 720) : 1,
+                        }}
+                        transition={isMiniDragging ? { duration: 0 } : { type: 'spring', stiffness: 320, damping: 28 }}
+                        style={{ touchAction: 'none', willChange: 'transform, opacity' }}
+                        className="w-full h-full cursor-grab active:cursor-grabbing"
+                        onPointerDown={(e) => {
+                          if (e.button > 0) return;
+                          miniDidDragRef.current = false;
+                          miniDragRef.current = {
+                            active: true,
+                            pointerId: e.pointerId,
+                            startX: e.clientX,
+                            startY: e.clientY,
+                            moved: false,
+                          };
+                        }}
+                        onPointerMove={(e) => {
+                          const st = miniDragRef.current;
+                          if (!st.active || st.pointerId !== e.pointerId) return;
+                          const dx = e.clientX - st.startX;
+                          const dy = e.clientY - st.startY;
+                          if (!st.moved) {
+                            if (Math.abs(dy) < 7 && Math.abs(dx) < 7) return;
+                            if (dy >= 7 && dy > Math.abs(dx) * 1.1) {
+                              st.moved = true;
+                              miniDidDragRef.current = true;
+                              setIsMiniDragging(true);
+                              try {
+                                e.currentTarget.setPointerCapture(e.pointerId);
+                              } catch {}
+                            } else if (Math.abs(dx) > 10 || dy < -8) {
+                              st.active = false;
+                              return;
+                            }
+                          }
+                          if (st.moved) {
+                            const pullY = Math.max(0, Math.min(96, dy - 7));
+                            miniDragYRef.current = pullY;
+                            setMiniDragY(pullY);
+                          }
+                        }}
+                        onPointerUp={(e) => {
+                          const st = miniDragRef.current;
+                          if (!st.active || st.pointerId !== e.pointerId) return;
+                          const wasMoved = st.moved;
+                          st.active = false;
+                          st.moved = false;
+                          setIsMiniDragging(false);
+                          try {
+                            if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+                              e.currentTarget.releasePointerCapture(e.pointerId);
+                            }
+                          } catch {}
+
+                          if (wasMoved && miniDragYRef.current >= 34) {
+                            dismissMiniPlayer();
+                          } else {
+                            miniDragYRef.current = 0;
+                            setMiniDragY(0);
+                          }
+                        }}
+                        onPointerCancel={() => {
+                          miniDragRef.current.active = false;
+                          miniDragRef.current.moved = false;
+                          miniDragYRef.current = 0;
+                          setMiniDragY(0);
+                          setIsMiniDragging(false);
+                        }}
+                        onClick={() => {
+                          if (miniDidDragRef.current) {
+                            miniDidDragRef.current = false;
+                            return;
+                          }
+                          setIsPlayerExpanded(true);
+                        }}
+                      >
                       <GlassSurface
                         width="100%"
                         height="100%"
@@ -4984,6 +5109,7 @@ export default function Component() {
                         className="hover:brightness-110 transition-[filter,box-shadow] shadow-[0_14px_40px_rgba(0,0,0,0.48)] [&>div:last-child]:!p-0"
                       >
                         <div className="relative w-full h-full px-2.5 sm:px-3 flex items-center gap-2.5 sm:gap-3 overflow-hidden rounded-[inherit] bg-[#160208]/32">
+                          <span aria-hidden="true" className="pointer-events-none absolute top-[3px] left-1/2 -translate-x-1/2 w-6 h-[2px] rounded-full bg-white/20" />
                           {/* Circular Album Art with Radial Playback Progress Ring */}
                           <div className={`relative shrink-0 flex items-center justify-center ${isDockCollapsed ? 'w-10 h-10' : 'w-11 h-11'}`}>
                             <svg className="absolute inset-0 w-full h-full -rotate-90 pointer-events-none" viewBox="0 0 44 44">
@@ -5102,6 +5228,7 @@ export default function Component() {
                           </div>
                         </div>
                       </GlassSurface>
+                      </motion.div>
                     </motion.div>
                   );
                 })()}
