@@ -25,18 +25,19 @@ data class DynamicThemeColors(
   val accentMuted: Color,
   val surfaceTint: Color,
   val heroTop: Color,
+  val heroMid: Color,
   val heroBottom: Color,
+  val shadowColor: Color,
   val onAccent: Color,
 )
 
 private val extractedRgbCache = ConcurrentHashMap<String, Rgb>()
 
 /**
- * Generates deterministically seeded rose-crimson fallback RGB when artwork is missing or unreadable,
- * matching the signature RhythmX palette algorithm.
+ * Deterministically derives a rich crimson-rose palette seed matching `lib/artwork-cache.ts`.
  */
 fun deriveSeededRgb(seed: String): Rgb {
-  if (seed.isBlank()) return Rgb(251, 113, 133)
+  if (seed.isBlank()) return Rgb(225, 29, 72)
   var hash = 0L
   for (ch in seed) {
     hash = ((hash shl 5) - hash) + ch.code
@@ -99,8 +100,8 @@ fun hslToRgb(h: Float, s: Float, l: Float): Rgb {
 }
 
 /**
- * Generates the 5 Material 3 Expressive artwork-reactive themes matching the RhythmX web palette:
- * Monochrome, Tonal, Vibrant, Expressive, and Aurora.
+ * Generates exact 1:1 album-reactive background & glow palettes matching `lib/artwork-cache.ts`:
+ * saturated rich cover top (32-38% lightness) -> deeper mid (19-26%) -> velvet shadow base (9-12%).
  */
 fun generateDynamicThemeColors(
   baseRgb: Rgb,
@@ -110,71 +111,72 @@ fun generateDynamicThemeColors(
   val h = hsl.h
   val s = hsl.s
 
-  return when (mode) {
-    DynamicPaletteMode.MONOCHROME -> DynamicThemeColors(
-      accent = Color(0xFFF4F4F5),
-      accentMuted = Color(0xFFA1A1AA),
-      surfaceTint = Color(0xFF18181B),
-      heroTop = Color(0xFF1C1C22),
-      heroBottom = Color(0xFF0A0A0D),
-      onAccent = Color(0xFF09090B),
-    )
+  val pRgb: Rgb
+  val secRgb: Rgb
+  val triRgb: Rgb
 
-    DynamicPaletteMode.TONAL -> {
-      val sat = s.coerceIn(28f, 52f)
-      DynamicThemeColors(
-        accent = hslToRgb(h, sat, 66f).toColor(),
-        accentMuted = hslToRgb(h, sat * 0.65f, 48f).toColor(),
-        surfaceTint = hslToRgb(h, sat * 0.4f, 13f).toColor(),
-        heroTop = hslToRgb(h, sat * 0.55f, 18f).toColor(),
-        heroBottom = hslToRgb(h, 24f, 6f).toColor(),
-        onAccent = Color(0xFF09090B),
+  when (mode) {
+    DynamicPaletteMode.MONOCHROME -> {
+      val lum = (hsl.l * 1.45f).coerceIn(76f, 115f).roundToInt()
+      pRgb = Rgb(lum, (lum + 2).coerceAtMost(255), (lum + 6).coerceAtMost(255))
+      secRgb = Rgb((lum * 0.56f).roundToInt(), (lum * 0.58f).roundToInt(), (lum * 0.62f).roundToInt())
+      triRgb = Rgb((lum * 0.24f).roundToInt(), (lum * 0.26f).roundToInt(), (lum * 0.30f).roundToInt())
+      return DynamicThemeColors(
+        accent = Color(0xFFF4F4F5),
+        accentMuted = secRgb.toColor(),
+        surfaceTint = pRgb.toColor(0.35f),
+        heroTop = pRgb.toColor(),
+        heroMid = secRgb.toColor(),
+        heroBottom = triRgb.toColor(),
+        shadowColor = Color(0xFFB4B4BC),
+        onAccent = Color(0xFF120408),
       )
     }
 
     DynamicPaletteMode.VIBRANT -> {
-      val sat = s.coerceAtLeast(80f).coerceAtMost(96f)
-      DynamicThemeColors(
-        accent = hslToRgb(h, sat, 62f).toColor(),
-        accentMuted = hslToRgb((h + 24f) % 360f, sat * 0.85f, 54f).toColor(),
-        surfaceTint = hslToRgb(h, 48f, 14f).toColor(),
-        heroTop = hslToRgb(h, sat * 0.65f, 20f).toColor(),
-        heroBottom = hslToRgb((h + 18f) % 360f, 34f, 6f).toColor(),
-        onAccent = Color(0xFF09090B),
-      )
-    }
-
-    DynamicPaletteMode.AURORA -> {
-      val shifted = (h + 38f) % 360f
-      val sat = s.coerceAtLeast(72f).coerceAtMost(92f)
-      DynamicThemeColors(
-        accent = hslToRgb(shifted, sat, 65f).toColor(),
-        accentMuted = hslToRgb((shifted + 60f) % 360f, sat * 0.85f, 58f).toColor(),
-        surfaceTint = hslToRgb(shifted, 42f, 13f).toColor(),
-        heroTop = hslToRgb(h, sat * 0.55f, 20f).toColor(),
-        heroBottom = hslToRgb(shifted, 38f, 7f).toColor(),
-        onAccent = Color(0xFF09090B),
-      )
+      val boldS = (s * 1.35f).coerceIn(74f, 96f)
+      pRgb = hslToRgb(h, boldS, 38f)
+      secRgb = hslToRgb(h, boldS.coerceAtMost(92f), 22f)
+      triRgb = hslToRgb(h, (boldS * 0.9f).coerceAtMost(84f), 10f)
     }
 
     DynamicPaletteMode.EXPRESSIVE -> {
-      val comp = (h + 150f) % 360f
-      val sat = s.coerceAtLeast(76f).coerceAtMost(95f)
-      DynamicThemeColors(
-        accent = hslToRgb(h, sat, 63f).toColor(),
-        accentMuted = hslToRgb(comp, 78f, 60f).toColor(),
-        surfaceTint = hslToRgb(h, 44f, 13f).toColor(),
-        heroTop = hslToRgb(h, 58f, 19f).toColor(),
-        heroBottom = hslToRgb(comp, 26f, 6f).toColor(),
-        onAccent = Color(0xFF09090B),
-      )
+      val boldS = (s * 1.28f).coerceIn(70f, 94f)
+      pRgb = hslToRgb(h, boldS, 36f)
+      secRgb = hslToRgb((h + 18f) % 360f, (boldS * 0.96f).coerceAtMost(88f), 21f)
+      triRgb = hslToRgb((h - 14f + 360f) % 360f, (boldS * 0.88f).coerceAtMost(82f), 9.5f)
+    }
+
+    DynamicPaletteMode.AURORA -> {
+      val boldS = (s * 1.28f).coerceIn(70f, 94f)
+      pRgb = hslToRgb(h, boldS, 38f)
+      secRgb = hslToRgb((h + 70f) % 360f, 82f, 26f)
+      triRgb = hslToRgb((h - 60f + 360f) % 360f, 80f, 12f)
+    }
+
+    DynamicPaletteMode.TONAL -> {
+      val boldS = (s * 1.15f).coerceIn(60f, 82f)
+      pRgb = hslToRgb(h, boldS, 32f)
+      secRgb = hslToRgb(h, (boldS * 0.95f).coerceAtMost(76f), 19f)
+      triRgb = hslToRgb(h, (boldS * 0.85f).coerceAtMost(68f), 9f)
     }
   }
+
+  val glowRgb = hslToRgb(h, (s * 1.25f).coerceIn(68f, 94f), 54f)
+  return DynamicThemeColors(
+    accent = glowRgb.toColor(),
+    accentMuted = secRgb.toColor(),
+    surfaceTint = pRgb.toColor(),
+    heroTop = pRgb.toColor(),
+    heroMid = secRgb.toColor(),
+    heroBottom = triRgb.toColor(),
+    shadowColor = glowRgb.toColor(),
+    onAccent = Color(0xFF120408),
+  )
 }
 
 /**
- * Extracts a vivid software bitmap swatch from Coil + AndroidX Palette and caches by track seed
- * so rapid queue skipping transitions colors without blocking UI frames.
+ * Extracts vivid palette swatch from artwork URL via Coil + AndroidX Palette.
  */
 suspend fun extractDominantRgb(
   context: Context,

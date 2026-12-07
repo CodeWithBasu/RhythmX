@@ -1,50 +1,54 @@
 package com.rhythmx.app.ui.components
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AddCircle
+import androidx.compose.material.icons.rounded.DragHandle
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
-import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.LibraryMusic
-import androidx.compose.material.icons.rounded.Pause
-import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.SkipNext
+import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material.icons.rounded.WifiOff
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -53,6 +57,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -69,38 +74,181 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.util.lerp
 import com.rhythmx.app.model.AppTab
 import com.rhythmx.app.model.HomeCategory
 import com.rhythmx.app.model.SongDto
+import com.rhythmx.app.ui.theme.RhythmDarkInk
+import com.rhythmx.app.ui.theme.RhythmHeart
+import com.rhythmx.app.ui.theme.RhythmRed
+import com.rhythmx.app.ui.theme.RhythmRose
 import com.rhythmx.app.ui.theme.RhythmSurfaceGlass
 import kotlinx.coroutines.delay
 import kotlin.math.absoluteValue
-import kotlin.math.roundToInt
+
+data class FloatingMenuTileSpec(
+  val label: String,
+  val active: Boolean,
+  val onClick: () -> Unit,
+)
 
 /**
- * Category filter strip + GPU-interpolated HorizontalPager hero showcase with constant 6dp spacing,
- * parallax scale/opacity depth, and hands-free 5s auto-advance (paused while dragging).
+ * 1:1 port of `components/ui/floating-menu.tsx`:
+ * top-center frosted capsule showing `[ Menu   = ]` (or circular playing art + track notch when playing)
+ * expanding smoothly into navigation/support tiles.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun FloatingMenuIsland(
+  title: String,
+  currentSong: SongDto?,
+  isPlaying: Boolean,
+  artUrl: String?,
+  items: List<FloatingMenuTileSpec>,
+  onExpandPlayer: () -> Unit,
+  modifier: Modifier = Modifier,
+) {
+  var expanded by remember { mutableStateOf(false) }
+
+  Column(
+    modifier = modifier
+      .fillMaxWidth()
+      .statusBarsPadding()
+      .padding(top = 10.dp, start = 16.dp, end = 16.dp),
+    horizontalAlignment = Alignment.CenterHorizontally,
+  ) {
+    Column(
+      modifier = Modifier
+        .animateContentSize(animationSpec = spring(dampingRatio = 0.84f, stiffness = Spring.StiffnessMediumLow))
+        .clip(RoundedCornerShape(24.dp))
+        .background(Color(0xD8160208))
+        .border(1.dp, Color.White.copy(alpha = 0.18f), RoundedCornerShape(24.dp))
+        .padding(horizontal = 14.dp, vertical = 9.dp),
+      horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+      Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+      ) {
+        if (currentSong != null) {
+          Row(
+            modifier = Modifier
+              .weight(1f, fill = false)
+              .clip(CircleShape)
+              .clickable {
+                expanded = false
+                onExpandPlayer()
+              },
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+          ) {
+            RhythmArtwork(
+              imageUrl = artUrl,
+              title = currentSong.cleanTitle,
+              accentColor = RhythmRose,
+              modifier = Modifier
+                .size(26.dp)
+                .clip(CircleShape),
+            )
+            Text(
+              text = currentSong.cleanTitle,
+              color = Color.White,
+              fontSize = 13.sp,
+              fontWeight = FontWeight.Bold,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
+            )
+            if (isPlaying) PulsingEqBars()
+          }
+        } else {
+          Text(
+            text = title,
+            color = Color.White,
+            fontSize = 14.sp,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier
+              .clickable { expanded = !expanded }
+              .padding(horizontal = 8.dp),
+          )
+        }
+
+        IconButton(
+          onClick = { expanded = !expanded },
+          modifier = Modifier.size(28.dp),
+        ) {
+          Icon(
+            imageVector = Icons.Rounded.DragHandle,
+            contentDescription = "Toggle menu",
+            tint = Color.White.copy(alpha = 0.88f),
+            modifier = Modifier.size(20.dp),
+          )
+        }
+      }
+
+      AnimatedVisibility(
+        visible = expanded,
+        enter = expandVertically() + fadeIn(),
+        exit = shrinkVertically() + fadeOut(),
+      ) {
+        FlowRow(
+          modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 10.dp, bottom = 4.dp),
+          horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+          verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+          items.forEach { item ->
+            val bg = if (item.active) {
+              Brush.horizontalGradient(listOf(RhythmRed, RhythmRose))
+            } else {
+              Brush.horizontalGradient(listOf(Color.White.copy(alpha = 0.08f), Color.White.copy(alpha = 0.08f)))
+            }
+            Box(
+              modifier = Modifier
+                .clip(CircleShape)
+                .background(bg)
+                .border(1.dp, Color.White.copy(alpha = if (item.active) 0.3f else 0.12f), CircleShape)
+                .clickable {
+                  expanded = false
+                  item.onClick()
+                }
+                .padding(horizontal = 13.dp, vertical = 7.dp),
+            ) {
+              Text(
+                text = item.label.uppercase(),
+                color = Color.White,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 0.6.sp,
+              )
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+/**
+ * 1:1 port of `components/ui/home-hero-carousel.tsx` + `final_step_183.png`:
+ * portrait featured center card (`~0.81` aspect ratio) with left & right neighbors peeking in,
+ * constant `6dp` card spacing, sleek scrim bottom title + artist, and `12`-dot stretched crimson pager indicator.
  */
 @Composable
 fun HeroMoodCarousel(
   songs: List<SongDto>,
-  activeCategory: HomeCategory,
   currentSongKey: String?,
-  isPlaying: Boolean,
   accentColor: Color,
   resolveUrl: (String?) -> String,
-  onSelectCategory: (HomeCategory) -> Unit,
   onPlaySong: (SongDto, List<SongDto>) -> Unit,
   modifier: Modifier = Modifier,
 ) {
-  val featured = remember(songs) { songs.take(8) }
+  val featured = remember(songs) { songs.take(12) }
   val pagerState = rememberPagerState(pageCount = { featured.size.coerceAtLeast(1) })
 
-  LaunchedEffect(activeCategory, featured.size) {
+  LaunchedEffect(featured.size) {
     if (featured.isNotEmpty() && pagerState.currentPage >= featured.size) {
       pagerState.scrollToPage(0)
     }
@@ -111,162 +259,89 @@ fun HeroMoodCarousel(
     while (true) {
       delay(5000L)
       if (!pagerState.isScrollInProgress && featured.size > 1) {
-        val next = (pagerState.currentPage + 1) % featured.size
-        pagerState.animateScrollToPage(next)
+        pagerState.animateScrollToPage((pagerState.currentPage + 1) % featured.size)
       }
     }
   }
 
+  if (featured.isEmpty()) return
+
   Column(modifier = modifier.fillMaxWidth()) {
-    Row(
-      modifier = Modifier
-        .fillMaxWidth()
-        .horizontalScroll(rememberScrollState())
-        .padding(horizontal = 18.dp, vertical = 8.dp),
-      horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-      HomeCategory.entries.forEach { cat ->
-        val selected = cat == activeCategory
-        val pillBg by animateColorAsState(
-          targetValue = if (selected) Color.White else Color.White.copy(alpha = 0.08f),
-          label = "heroCatBg",
-        )
+    BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+      val centerW = (maxWidth * 0.64f).coerceAtMost(274.dp)
+      val sidePad = ((maxWidth - centerW) / 2f).coerceAtLeast(36.dp)
+      val cardHeight = (centerW * 1.24f).coerceIn(270.dp, 340.dp)
+
+      HorizontalPager(
+        state = pagerState,
+        contentPadding = PaddingValues(horizontal = sidePad),
+        pageSpacing = 6.dp,
+        beyondViewportPageCount = 2,
+        modifier = Modifier.fillMaxWidth(),
+      ) { page ->
+        val song = featured[page]
+        val isActive = currentSongKey == song.songKey
+        val artUrl = resolveUrl(song.imageUrl).takeIf { it.isNotBlank() }
+
         Box(
           modifier = Modifier
-            .clip(CircleShape)
-            .background(pillBg)
-            .clickable { onSelectCategory(cat) }
-            .padding(horizontal = 16.dp, vertical = 8.dp),
+            .width(centerW)
+            .height(cardHeight)
+            .graphicsLayer {
+              val offset = ((pagerState.currentPage - page) + pagerState.currentPageOffsetFraction).absoluteValue
+              val clamped = offset.coerceIn(0f, 1f)
+              val scale = lerp(1f, 0.92f, clamped)
+              scaleX = scale
+              scaleY = scale
+              alpha = lerp(1f, 0.72f, clamped)
+              shape = RoundedCornerShape(24.dp)
+              clip = true
+            }
+            .border(
+              width = if (isActive) 1.5.dp else 1.dp,
+              color = if (isActive) RhythmRose else Color.White.copy(alpha = 0.14f),
+              shape = RoundedCornerShape(24.dp),
+            )
+            .clickable { onPlaySong(song, featured) },
         ) {
-          Text(
-            text = cat.label,
-            color = if (selected) Color(0xFF0A0A0D) else Color.White.copy(alpha = 0.85f),
-            fontSize = 13.sp,
-            fontWeight = FontWeight.Bold,
+          RhythmArtwork(
+            imageUrl = artUrl,
+            title = song.cleanTitle,
+            accentColor = accentColor,
+            modifier = Modifier.fillMaxSize(),
           )
-        }
-      }
-    }
 
-    if (featured.isEmpty()) {
-      Box(
-        modifier = Modifier
-          .fillMaxWidth()
-          .padding(horizontal = 24.dp, vertical = 14.dp)
-          .height(220.dp)
-          .clip(RoundedCornerShape(28.dp))
-          .background(Color.White.copy(alpha = 0.05f)),
-        contentAlignment = Alignment.Center,
-      ) {
-        Text(
-          text = "No tracks match ${activeCategory.label} yet.",
-          color = Color.White.copy(alpha = 0.65f),
-          fontSize = 14.sp,
-        )
-      }
-      return
-    }
-
-    HorizontalPager(
-      state = pagerState,
-      contentPadding = PaddingValues(horizontal = 42.dp),
-      pageSpacing = 6.dp,
-      beyondViewportPageCount = 2,
-      modifier = Modifier
-        .fillMaxWidth()
-        .padding(top = 6.dp),
-    ) { page ->
-      val song = featured[page]
-      val isActiveTrack = currentSongKey == song.songKey
-      val artUrl = resolveUrl(song.imageUrl).takeIf { it.isNotBlank() }
-
-      Box(
-        modifier = Modifier
-          .fillMaxWidth()
-          .aspectRatio(1.06f)
-          .graphicsLayer {
-            val offset = ((pagerState.currentPage - page) + pagerState.currentPageOffsetFraction).absoluteValue
-            val clamped = offset.coerceIn(0f, 1f)
-            val scale = lerp(1f, 0.88f, clamped)
-            scaleX = scale
-            scaleY = scale
-            alpha = lerp(1f, 0.66f, clamped)
-            shadowElevation = if (clamped < 0.25f) 24.dp.toPx() else 6.dp.toPx()
-            shape = RoundedCornerShape(28.dp)
-            clip = true
-          }
-          .clickable { onPlaySong(song, featured) },
-      ) {
-        RhythmArtwork(
-          imageUrl = artUrl,
-          title = song.cleanTitle,
-          accentColor = accentColor,
-          modifier = Modifier.fillMaxSize(),
-        )
-
-        Box(
-          modifier = Modifier
-            .fillMaxSize()
-            .background(
-              Brush.verticalGradient(
-                colors = listOf(
-                  Color.Transparent,
-                  Color.Black.copy(alpha = 0.22f),
-                  Color.Black.copy(alpha = 0.84f),
+          Box(
+            modifier = Modifier
+              .fillMaxSize()
+              .background(
+                Brush.verticalGradient(
+                  colors = listOf(Color.Transparent, Color.Transparent, Color.Black.copy(alpha = 0.86f)),
                 ),
               ),
-            ),
-        )
+          )
 
-        Row(
-          modifier = Modifier
-            .align(Alignment.BottomStart)
-            .fillMaxWidth()
-            .padding(18.dp),
-          verticalAlignment = Alignment.CenterVertically,
-          horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-          Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
-            if (!song.mood.isNullOrBlank()) {
-              Text(
-                text = song.mood.uppercase(),
-                color = accentColor,
-                fontSize = 10.sp,
-                fontWeight = FontWeight.Black,
-                letterSpacing = 1.sp,
-              )
-              Spacer(Modifier.height(2.dp))
-            }
+          Column(
+            modifier = Modifier
+              .align(Alignment.BottomStart)
+              .fillMaxWidth()
+              .padding(horizontal = 14.dp, vertical = 14.dp),
+          ) {
             Text(
               text = song.cleanTitle,
               color = Color.White,
-              fontSize = 19.sp,
+              fontSize = 15.sp,
               fontWeight = FontWeight.ExtraBold,
               maxLines = 1,
               overflow = TextOverflow.Ellipsis,
             )
+            Spacer(Modifier.height(2.dp))
             Text(
               text = song.resolvedArtist,
-              color = Color.White.copy(alpha = 0.72f),
-              fontSize = 13.sp,
+              color = Color.White.copy(alpha = 0.75f),
+              fontSize = 12.sp,
               maxLines = 1,
               overflow = TextOverflow.Ellipsis,
-            )
-          }
-
-          Box(
-            modifier = Modifier
-              .size(46.dp)
-              .clip(CircleShape)
-              .background(if (isActiveTrack && isPlaying) accentColor else Color.White)
-              .clickable { onPlaySong(song, featured) },
-            contentAlignment = Alignment.Center,
-          ) {
-            Icon(
-              imageVector = if (isActiveTrack && isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-              contentDescription = "Play ${song.cleanTitle}",
-              tint = Color(0xFF0A0A0D),
-              modifier = Modifier.size(26.dp),
             )
           }
         }
@@ -287,9 +362,9 @@ fun HeroMoodCarousel(
             modifier = Modifier
               .padding(horizontal = 3.dp)
               .height(6.dp)
-              .width(if (active) 18.dp else 6.dp)
+              .width(if (active) 20.dp else 6.dp)
               .clip(CircleShape)
-              .background(if (active) accentColor else Color.White.copy(alpha = 0.28f)),
+              .background(if (active) RhythmRose else Color.White.copy(alpha = 0.28f)),
           )
         }
       }
@@ -297,194 +372,46 @@ fun HeroMoodCarousel(
   }
 }
 
-/**
- * Tactile floating Mini Player with circular artwork radial progress ring, rubber-band drag-down
- * dismissal, live spectrum badge, and direct tap expansion.
- */
-@Composable
-fun MiniPlayerBar(
-  song: SongDto,
-  isPlaying: Boolean,
-  progress: Float,
-  accentColor: Color,
-  isLiked: Boolean,
-  artUrl: String?,
-  onTogglePlay: () -> Unit,
-  onToggleLike: () -> Unit,
-  onExpand: () -> Unit,
-  onDismiss: () -> Unit,
-  modifier: Modifier = Modifier,
-) {
-  var dragOffsetY by remember { mutableFloatStateOf(0f) }
-  val animatedY by animateFloatAsState(
-    targetValue = dragOffsetY,
-    animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium),
-    label = "miniDragY",
-  )
-  val haptics = LocalHapticFeedback.current
-
-  Box(
-    modifier = modifier
-      .fillMaxWidth()
-      .padding(horizontal = 12.dp)
-      .graphicsLayer {
-        translationY = animatedY
-        alpha = (1f - (animatedY / 260f)).coerceIn(0.2f, 1f)
-      }
-      .pointerInput(Unit) {
-        detectVerticalDragGestures(
-          onDragEnd = {
-            if (dragOffsetY > 110f) {
-              haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-              dragOffsetY = 0f
-              onDismiss()
-            } else {
-              dragOffsetY = 0f
-            }
-          },
-          onDragCancel = { dragOffsetY = 0f },
-        ) { _, dragAmount ->
-          dragOffsetY = (dragOffsetY + dragAmount * 0.85f).coerceIn(-14f, 190f)
-        }
-      }
-      .clip(RoundedCornerShape(22.dp))
-      .background(RhythmSurfaceGlass)
-      .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(22.dp))
-      .clickable(
-        interactionSource = remember { MutableInteractionSource() },
-        indication = null,
-        onClick = onExpand,
-      )
-      .padding(horizontal = 10.dp, vertical = 8.dp),
-  ) {
-    Row(
-      modifier = Modifier.fillMaxWidth(),
-      verticalAlignment = Alignment.CenterVertically,
-    ) {
-      Box(
-        modifier = Modifier.size(46.dp),
-        contentAlignment = Alignment.Center,
-      ) {
-        RhythmArtwork(
-          imageUrl = artUrl,
-          title = song.cleanTitle,
-          accentColor = accentColor,
-          modifier = Modifier
-            .size(38.dp)
-            .clip(CircleShape),
-        )
-        Canvas(modifier = Modifier.fillMaxSize()) {
-          val stroke = 2.6.dp.toPx()
-          drawArc(
-            color = Color.White.copy(alpha = 0.16f),
-            startAngle = 0f,
-            sweepAngle = 360f,
-            useCenter = false,
-            style = Stroke(width = stroke),
-          )
-          drawArc(
-            color = accentColor,
-            startAngle = -90f,
-            sweepAngle = 360f * progress.coerceIn(0f, 1f),
-            useCenter = false,
-            style = Stroke(width = stroke, cap = StrokeCap.Round),
-          )
-        }
-      }
-
-      Spacer(Modifier.width(12.dp))
-
-      Column(modifier = Modifier.weight(1f)) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-          Text(
-            text = song.cleanTitle,
-            color = Color.White,
-            fontSize = 14.sp,
-            fontWeight = FontWeight.Bold,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f, fill = false),
-          )
-          if (isPlaying) {
-            Icon(
-              imageVector = Icons.Rounded.GraphicEq,
-              contentDescription = null,
-              tint = accentColor,
-              modifier = Modifier.size(14.dp),
-            )
-          }
-        }
-        Text(
-          text = song.resolvedArtist,
-          color = Color.White.copy(alpha = 0.65f),
-          fontSize = 12.sp,
-          maxLines = 1,
-          overflow = TextOverflow.Ellipsis,
-        )
-      }
-
-      IconButton(onClick = onToggleLike, modifier = Modifier.size(36.dp)) {
-        Icon(
-          imageVector = if (isLiked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
-          contentDescription = "Like",
-          tint = if (isLiked) Color(0xFFFB7185) else Color.White.copy(alpha = 0.72f),
-          modifier = Modifier.size(20.dp),
-        )
-      }
-
-      Spacer(Modifier.width(2.dp))
-
-      Box(
-        modifier = Modifier
-          .size(38.dp)
-          .clip(CircleShape)
-          .background(accentColor)
-          .clickable(onClick = onTogglePlay),
-        contentAlignment = Alignment.Center,
-      ) {
-        Icon(
-          imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-          contentDescription = if (isPlaying) "Pause" else "Play",
-          tint = Color(0xFF0A0A0D),
-          modifier = Modifier.size(22.dp),
-        )
-      }
-    }
-  }
-}
-
-private data class NavTabSpec(
-  val tab: AppTab,
-  val icon: ImageVector,
-)
-
-private val NAV_TABS = listOf(
-  NavTabSpec(AppTab.HOME, Icons.Rounded.Home),
-  NavTabSpec(AppTab.SEARCH, Icons.Rounded.Search),
-  NavTabSpec(AppTab.LIBRARY, Icons.Rounded.LibraryMusic),
-  NavTabSpec(AppTab.CREATE, Icons.Rounded.AddCircle),
-  NavTabSpec(AppTab.LIKED, Icons.Rounded.Favorite),
+private val PRIMARY_NAV_TABS = listOf(
+  AppTab.HOME to Icons.Rounded.Home,
+  AppTab.SEARCH to Icons.Rounded.Search,
+  AppTab.LIBRARY to Icons.Rounded.LibraryMusic,
+  AppTab.CREATE to Icons.Rounded.AddCircle,
 )
 
 /**
- * Floating translucent Material 3 navigation dock that auto-retracts cleanly while scrolling
- * down and restores immediately when scrolling up or switching focus.
+ * 1:1 port of the signature RhythmX Bottom Dock + Mini Player (`music-visualizer.tsx` L5091 & `slide-tabs.tsx`):
+ * - Expanded (`collapsed = false`): Mini Player sits directly ABOVE centered `SlideTabs` capsule
+ * - Collapsed on scroll (`collapsed = true`): `SlideTabs` shrinks cleanly into a compact circular tab button
+ *   on the bottom-left while the Mini Player glides side-by-side (`Row`) right beside it!
  */
 @Composable
-fun AutoCollapsingBottomDock(
+fun BottomChromesDock(
   activeTab: AppTab,
-  likedCount: Int,
-  isVisible: Boolean,
+  isDockCollapsed: Boolean,
   isOffline: Boolean,
-  accentColor: Color,
+  currentSong: SongDto?,
+  isPlaying: Boolean,
+  isBuffering: Boolean,
+  progress: Float,
+  isLiked: Boolean,
+  likeCount: Int,
+  artUrl: String?,
   onSelectTab: (AppTab) -> Unit,
+  onExpandDock: () -> Unit,
+  onTogglePlay: () -> Unit,
+  onPrev: () -> Unit,
+  onNext: () -> Unit,
+  onToggleLike: () -> Unit,
+  onExpandPlayer: () -> Unit,
+  onDismissMini: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
   Column(
     modifier = modifier
       .fillMaxWidth()
       .navigationBarsPadding()
-      .padding(horizontal = 16.dp, vertical = 10.dp),
+      .padding(horizontal = 12.dp, vertical = 10.dp),
     horizontalAlignment = Alignment.CenterHorizontally,
   ) {
     AnimatedVisibility(visible = isOffline, enter = fadeIn(), exit = fadeOut()) {
@@ -493,6 +420,7 @@ fun AutoCollapsingBottomDock(
           .padding(bottom = 8.dp)
           .clip(CircleShape)
           .background(Color(0xFF7F1D1D))
+          .border(1.dp, Color.White.copy(alpha = 0.16f), CircleShape)
           .padding(horizontal = 12.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -502,58 +430,308 @@ fun AutoCollapsingBottomDock(
       }
     }
 
-    AnimatedVisibility(
-      visible = isVisible,
-      enter = slideInVertically { it } + fadeIn(),
-      exit = slideOutVertically { it } + fadeOut(),
-    ) {
+    if (isDockCollapsed && currentSong != null) {
       Row(
         modifier = Modifier
           .fillMaxWidth()
-          .clip(RoundedCornerShape(30.dp))
-          .background(Color(0xEB14141A))
-          .border(1.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(30.dp))
-          .padding(horizontal = 8.dp, vertical = 6.dp),
-        horizontalArrangement = Arrangement.SpaceEvenly,
+          .animateContentSize(spring(dampingRatio = 0.88f, stiffness = Spring.StiffnessMediumLow)),
         verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
       ) {
-        NAV_TABS.forEach { item ->
-          val selected = item.tab == activeTab
-          Column(
-            modifier = Modifier
-              .weight(1f)
-              .clip(RoundedCornerShape(22.dp))
-              .background(if (selected) accentColor.copy(alpha = 0.16f) else Color.Transparent)
-              .clickable { onSelectTab(item.tab) }
-              .padding(vertical = 7.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-          ) {
-            Box {
-              Icon(
-                imageVector = item.icon,
-                contentDescription = item.tab.label,
-                tint = if (selected) accentColor else Color.White.copy(alpha = 0.62f),
-                modifier = Modifier.size(21.dp),
-              )
-              if (item.tab == AppTab.LIKED && likedCount > 0) {
-                Box(
-                  modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .size(7.dp)
-                    .clip(CircleShape)
-                    .background(Color(0xFFFB7185)),
-                )
-              }
-            }
-            Spacer(Modifier.height(2.dp))
-            Text(
-              text = item.tab.label,
-              color = if (selected) accentColor else Color.White.copy(alpha = 0.62f),
-              fontSize = 10.sp,
-              fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-              maxLines = 1,
-            )
+        SlideTabsCapsule(
+          activeTab = activeTab,
+          collapsed = true,
+          onSelectTab = onSelectTab,
+          onExpandClick = onExpandDock,
+        )
+        MiniPlayerPill(
+          song = currentSong,
+          isPlaying = isPlaying,
+          isBuffering = isBuffering,
+          progress = progress,
+          isLiked = isLiked,
+          likeCount = likeCount,
+          compact = true,
+          artUrl = artUrl,
+          onTogglePlay = onTogglePlay,
+          onPrev = onPrev,
+          onNext = onNext,
+          onToggleLike = onToggleLike,
+          onExpand = onExpandPlayer,
+          onDismiss = onDismissMini,
+          modifier = Modifier.weight(1f),
+        )
+      }
+    } else {
+      Column(
+        modifier = Modifier
+          .fillMaxWidth()
+          .animateContentSize(spring(dampingRatio = 0.88f, stiffness = Spring.StiffnessMediumLow)),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+      ) {
+        if (currentSong != null) {
+          MiniPlayerPill(
+            song = currentSong,
+            isPlaying = isPlaying,
+            isBuffering = isBuffering,
+            progress = progress,
+            isLiked = isLiked,
+            likeCount = likeCount,
+            compact = false,
+            artUrl = artUrl,
+            onTogglePlay = onTogglePlay,
+            onPrev = onPrev,
+            onNext = onNext,
+            onToggleLike = onToggleLike,
+            onExpand = onExpandPlayer,
+            onDismiss = onDismissMini,
+            modifier = Modifier.fillMaxWidth(),
+          )
+        }
+
+        SlideTabsCapsule(
+          activeTab = activeTab,
+          collapsed = isDockCollapsed,
+          onSelectTab = onSelectTab,
+          onExpandClick = onExpandDock,
+        )
+      }
+    }
+  }
+}
+
+@Composable
+private fun SlideTabsCapsule(
+  activeTab: AppTab,
+  collapsed: Boolean,
+  onSelectTab: (AppTab) -> Unit,
+  onExpandClick: () -> Unit,
+) {
+  val effectiveActive = if (activeTab == AppTab.LIKED) AppTab.LIBRARY else activeTab
+
+  Row(
+    modifier = Modifier
+      .animateContentSize(spring(dampingRatio = 0.88f, stiffness = Spring.StiffnessMediumLow))
+      .clip(CircleShape)
+      .background(RhythmSurfaceGlass)
+      .border(1.dp, Color.White.copy(alpha = 0.16f), CircleShape)
+      .padding(6.dp),
+    verticalAlignment = Alignment.CenterVertically,
+    horizontalArrangement = Arrangement.spacedBy(2.dp),
+  ) {
+    PRIMARY_NAV_TABS.forEach { (tab, icon) ->
+      val selected = tab == effectiveActive
+      if (collapsed && !selected) return@forEach
+
+      val itemBg = if (selected) {
+        Brush.horizontalGradient(listOf(RhythmRed, RhythmRose))
+      } else {
+        Brush.horizontalGradient(listOf(Color.Transparent, Color.Transparent))
+      }
+
+      Row(
+        modifier = Modifier
+          .height(42.dp)
+          .clip(CircleShape)
+          .background(itemBg)
+          .clickable {
+            if (collapsed) onExpandClick() else onSelectTab(tab)
           }
+          .padding(horizontal = if (selected && !collapsed) 14.dp else 11.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+      ) {
+        Icon(
+          imageVector = icon,
+          contentDescription = tab.label,
+          tint = if (selected) Color.White else Color.White.copy(alpha = 0.65f),
+          modifier = Modifier.size(19.dp),
+        )
+        if (selected && !collapsed) {
+          Text(
+            text = tab.label,
+            color = Color.White,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1,
+          )
+        }
+      }
+    }
+  }
+}
+
+@Composable
+private fun MiniPlayerPill(
+  song: SongDto,
+  isPlaying: Boolean,
+  isBuffering: Boolean,
+  progress: Float,
+  isLiked: Boolean,
+  likeCount: Int,
+  compact: Boolean,
+  artUrl: String?,
+  onTogglePlay: () -> Unit,
+  onPrev: () -> Unit,
+  onNext: () -> Unit,
+  onToggleLike: () -> Unit,
+  onExpand: () -> Unit,
+  onDismiss: () -> Unit,
+  modifier: Modifier = Modifier,
+) {
+  var dragOffsetY by remember { mutableFloatStateOf(0f) }
+  val animY by animateFloatAsState(
+    targetValue = dragOffsetY,
+    animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium),
+    label = "miniDrag",
+  )
+  val haptics = LocalHapticFeedback.current
+
+  Box(
+    modifier = modifier
+      .height(if (compact) 56.dp else 64.dp)
+      .graphicsLayer {
+        translationY = animY
+        alpha = (1f - (animY / 220f)).coerceIn(0.25f, 1f)
+      }
+      .pointerInput(Unit) {
+        detectVerticalDragGestures(
+          onDragEnd = {
+            if (dragOffsetY > 90f) {
+              haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+              dragOffsetY = 0f
+              onDismiss()
+            } else {
+              dragOffsetY = 0f
+            }
+          },
+          onDragCancel = { dragOffsetY = 0f },
+        ) { _, dragAmount ->
+          dragOffsetY = (dragOffsetY + dragAmount * 0.85f).coerceIn(-12f, 160f)
+        }
+      }
+      .clip(CircleShape)
+      .background(Color(0xE0160208))
+      .border(1.dp, Color.White.copy(alpha = 0.18f), CircleShape)
+      .clickable(
+        interactionSource = remember { MutableInteractionSource() },
+        indication = null,
+        onClick = onExpand,
+      )
+      .padding(horizontal = 10.dp),
+  ) {
+    // Subtle drag handle grip matching line 5224
+    Box(
+      modifier = Modifier
+        .align(Alignment.TopCenter)
+        .padding(top = 4.dp)
+        .width(24.dp)
+        .height(2.dp)
+        .clip(CircleShape)
+        .background(Color.White.copy(alpha = 0.22f)),
+    )
+
+    Row(
+      modifier = Modifier.fillMaxSize(),
+      verticalAlignment = Alignment.CenterVertically,
+    ) {
+      Box(
+        modifier = Modifier.size(if (compact) 40.dp else 44.dp),
+        contentAlignment = Alignment.Center,
+      ) {
+        RhythmArtwork(
+          imageUrl = artUrl,
+          title = song.cleanTitle,
+          accentColor = RhythmHeart,
+          modifier = Modifier
+            .size(if (compact) 32.dp else 36.dp)
+            .clip(CircleShape),
+        )
+        Canvas(modifier = Modifier.fillMaxSize()) {
+          val stroke = 2.4.dp.toPx()
+          drawArc(
+            color = Color.White.copy(alpha = 0.16f),
+            startAngle = 0f,
+            sweepAngle = 360f,
+            useCenter = false,
+            style = Stroke(width = stroke),
+          )
+          drawArc(
+            color = RhythmHeart,
+            startAngle = -90f,
+            sweepAngle = 360f * progress.coerceIn(0f, 1f),
+            useCenter = false,
+            style = Stroke(width = stroke, cap = StrokeCap.Round),
+          )
+        }
+      }
+
+      Spacer(Modifier.width(10.dp))
+
+      Column(modifier = Modifier.weight(1f)) {
+        Text(
+          text = song.cleanTitle,
+          color = Color.White,
+          fontSize = 13.sp,
+          fontWeight = FontWeight.Bold,
+          maxLines = 1,
+          overflow = TextOverflow.Ellipsis,
+        )
+        Text(
+          text = song.subtitle,
+          color = Color.White.copy(alpha = 0.65f),
+          fontSize = 11.sp,
+          maxLines = 1,
+          overflow = TextOverflow.Ellipsis,
+        )
+      }
+
+      if (!compact && !song.isLocal) {
+        Row(
+          modifier = Modifier
+            .clip(CircleShape)
+            .background(Color.White.copy(alpha = 0.1f))
+            .clickable(onClick = onToggleLike)
+            .padding(horizontal = 8.dp, vertical = 5.dp),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+          Icon(
+            imageVector = if (isLiked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+            contentDescription = "Like",
+            tint = if (isLiked) RhythmHeart else Color.White.copy(alpha = 0.78f),
+            modifier = Modifier.size(14.dp),
+          )
+          Text(
+            text = likeCount.toString(),
+            color = Color.White,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Bold,
+          )
+        }
+      }
+
+      IconButton(onClick = onPrev, modifier = Modifier.size(30.dp)) {
+        Icon(Icons.Rounded.SkipPrevious, contentDescription = "Previous", tint = Color.White.copy(alpha = 0.85f), modifier = Modifier.size(18.dp))
+      }
+
+      ScallopedRosettePlayButton(
+        isPlaying = isPlaying,
+        isBuffering = isBuffering,
+        containerColor = Color.White,
+        iconColor = RhythmDarkInk,
+        onClick = onTogglePlay,
+        size = if (compact) 36.dp else 40.dp,
+      )
+
+      IconButton(onClick = onNext, modifier = Modifier.size(30.dp)) {
+        Icon(Icons.Rounded.SkipNext, contentDescription = "Next", tint = Color.White.copy(alpha = 0.85f), modifier = Modifier.size(18.dp))
+      }
+
+      if (!compact) {
+        IconButton(onClick = onExpand, modifier = Modifier.size(26.dp)) {
+          Icon(Icons.Rounded.KeyboardArrowUp, contentDescription = "Expand", tint = Color.White.copy(alpha = 0.72f), modifier = Modifier.size(18.dp))
         }
       }
     }

@@ -25,9 +25,7 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.shape.CircleShape
@@ -53,9 +51,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import com.rhythmx.app.model.AppTab
+import com.rhythmx.app.model.HomeCategory
 import com.rhythmx.app.ui.RhythmXViewModel
-import com.rhythmx.app.ui.components.AutoCollapsingBottomDock
-import com.rhythmx.app.ui.components.MiniPlayerBar
+import com.rhythmx.app.ui.components.BottomChromesDock
+import com.rhythmx.app.ui.components.FloatingMenuIsland
+import com.rhythmx.app.ui.components.FloatingMenuTileSpec
 import com.rhythmx.app.ui.screens.CreateStudioScreen
 import com.rhythmx.app.ui.screens.ExpandedPlayerOverlay
 import com.rhythmx.app.ui.screens.HomeScreen
@@ -65,6 +65,7 @@ import com.rhythmx.app.ui.screens.LoadingPulseScreen
 import com.rhythmx.app.ui.screens.RhythmXModalsHost
 import com.rhythmx.app.ui.screens.SearchScreen
 import com.rhythmx.app.ui.theme.DynamicThemeColors
+import com.rhythmx.app.ui.theme.RhythmRose
 import com.rhythmx.app.ui.theme.RhythmXTheme
 
 class MainActivity : ComponentActivity() {
@@ -116,38 +117,40 @@ private fun RhythmXRootApp(vm: RhythmXViewModel) {
     }
   }
 
-  // Smoothly interpolate artwork-derived colors across track changes at display cadence.
   val animAccent by animateColorAsState(rawTheme.accent, tween(450), label = "accent")
   val animMuted by animateColorAsState(rawTheme.accentMuted, tween(450), label = "muted")
   val animTint by animateColorAsState(rawTheme.surfaceTint, tween(450), label = "tint")
   val animHeroTop by animateColorAsState(rawTheme.heroTop, tween(450), label = "heroTop")
+  val animHeroMid by animateColorAsState(rawTheme.heroMid, tween(450), label = "heroMid")
   val animHeroBottom by animateColorAsState(rawTheme.heroBottom, tween(450), label = "heroBot")
+  val animShadow by animateColorAsState(rawTheme.shadowColor, tween(450), label = "shadowCol")
   val themeColors = DynamicThemeColors(
     accent = animAccent,
     accentMuted = animMuted,
     surfaceTint = animTint,
     heroTop = animHeroTop,
+    heroMid = animHeroMid,
     heroBottom = animHeroBottom,
+    shadowColor = animShadow,
     onAccent = rawTheme.onAccent,
   )
 
-  var isDockVisible by remember { mutableStateOf(true) }
+  var isDockCollapsed by remember { mutableStateOf(false) }
   val nestedScroll = remember {
     object : NestedScrollConnection {
       override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
-        if (available.y < -12f) isDockVisible = false
-        else if (available.y > 12f) isDockVisible = true
+        if (available.y < -14f) isDockCollapsed = true
+        else if (available.y > 14f) isDockCollapsed = false
         return Offset.Zero
       }
     }
   }
 
-  // Unified predictive back hierarchy: Expanded Player -> Non-Home Tab.
   BackHandler(enabled = playback.isPlayerExpanded || catalog.activeTab != AppTab.HOME) {
     when {
       playback.isPlayerExpanded -> vm.collapsePlayer()
       catalog.activeTab != AppTab.HOME -> {
-        isDockVisible = true
+        isDockCollapsed = false
         vm.selectTab(AppTab.HOME)
       }
     }
@@ -155,7 +158,7 @@ private fun RhythmXRootApp(vm: RhythmXViewModel) {
 
   RhythmXTheme(dynamicColors = themeColors) {
     if (catalog.isLoading && catalog.songs.isEmpty()) {
-      LoadingPulseScreen(accentColor = themeColors.accent)
+      LoadingPulseScreen(accentColor = RhythmRose)
       return@RhythmXTheme
     }
 
@@ -182,8 +185,13 @@ private fun RhythmXRootApp(vm: RhythmXViewModel) {
             onSelectCategory = vm::selectHomeCategory,
             onPlaySong = { song, list -> vm.playSong(song, list, openExpanded = true) },
             onToggleLike = vm::toggleLike,
+            onAddToQueue = vm::addToQueue,
             onEditSong = { s -> vm.updateModals { it.copy(editingSong = s) } },
             onDeleteSong = { s -> vm.updateModals { it.copy(deletingSong = s) } },
+            onOpenLikedTab = {
+              isDockCollapsed = false
+              vm.selectTab(AppTab.LIKED)
+            },
             onOpenParty = { vm.updateModals { it.copy(showPartySheet = true) } },
             onOpenSettings = { vm.updateModals { it.copy(showSettingsSheet = true) } },
             onOpenAuth = { vm.updateModals { it.copy(showAuthSheet = true) } },
@@ -202,6 +210,7 @@ private fun RhythmXRootApp(vm: RhythmXViewModel) {
             onToggleLike = vm::toggleLike,
             onRecordSearch = vm::recordRecentSearch,
             onRemoveSearch = vm::removeRecentSearch,
+            onClearSearches = vm::clearRecentSearches,
           )
 
           AppTab.LIBRARY -> LibraryScreen(
@@ -210,16 +219,26 @@ private fun RhythmXRootApp(vm: RhythmXViewModel) {
             recentSongs = catalog.recentSongs,
             likedIds = catalog.likedIds,
             likeCounts = catalog.likeCounts,
+            followedArtists = catalog.followedArtists,
             activeFilter = catalog.libraryFilter,
             currentUserId = authUser?.uid,
             currentSongKey = playback.currentSong?.songKey,
             isPlaying = playback.isPlaying,
             themeColors = themeColors,
             resolveUrl = vm.api::resolveUrl,
+            onBackHome = {
+              isDockCollapsed = false
+              vm.selectTab(AppTab.HOME)
+            },
+            onOpenCreate = {
+              isDockCollapsed = false
+              vm.selectTab(AppTab.CREATE)
+            },
             onSelectFilter = vm::selectLibraryFilter,
             onImportLocalUris = vm::importLocalAudioUris,
             onPlaySong = { song, list -> vm.playSong(song, list, openExpanded = true) },
             onToggleLike = vm::toggleLike,
+            onAddToQueue = vm::addToQueue,
             onEditSong = { s -> vm.updateModals { it.copy(editingSong = s) } },
             onDeleteSong = { s -> vm.updateModals { it.copy(deletingSong = s) } },
           )
@@ -242,54 +261,107 @@ private fun RhythmXRootApp(vm: RhythmXViewModel) {
             resolveUrl = vm.api::resolveUrl,
             onPlaySong = { song, list -> vm.playSong(song, list, openExpanded = true) },
             onToggleLike = vm::toggleLike,
+            onDiscoverHome = {
+              isDockCollapsed = false
+              vm.selectTab(AppTab.HOME)
+            },
           )
         }
       }
 
-      // Floating Mini Player + Auto-Collapsing Bottom Dock
-      Column(
-        modifier = Modifier
-          .align(Alignment.BottomCenter)
-          .fillMaxWidth(),
+      // Floating Top Menu / Notch Island (hidden when ExpandedPlayer covers screen)
+      AnimatedVisibility(
+        visible = !playback.isPlayerExpanded,
+        enter = fadeIn(),
+        exit = fadeOut(),
+        modifier = Modifier.align(Alignment.TopCenter),
       ) {
-        val miniSong = playback.currentSong
-        AnimatedVisibility(
-          visible = miniSong != null && !playback.isPlayerExpanded && !playback.isMiniDismissed,
-          enter = slideInVertically { it } + fadeIn(),
-          exit = slideOutVertically { it } + fadeOut(),
-        ) {
-          if (miniSong != null) {
-            val dur = playback.durationMs.coerceAtLeast(1L)
-            val progress = (playback.positionMs.toFloat() / dur.toFloat()).coerceIn(0f, 1f)
-            MiniPlayerBar(
-              song = miniSong,
-              isPlaying = playback.isPlaying,
-              progress = progress,
-              accentColor = themeColors.accent,
-              isLiked = miniSong.songKey in catalog.likedIds,
-              artUrl = vm.api.resolveUrl(miniSong.imageUrl).takeIf { it.isNotBlank() },
-              onTogglePlay = vm::togglePlayPause,
-              onToggleLike = { vm.toggleLike(miniSong) },
-              onExpand = vm::expandPlayer,
-              onDismiss = vm::dismissMiniPlayer,
-            )
-          }
-        }
-
-        AutoCollapsingBottomDock(
-          activeTab = catalog.activeTab,
-          likedCount = catalog.likedIds.size,
-          isVisible = isDockVisible || !catalog.isOnline,
-          isOffline = !catalog.isOnline,
-          accentColor = themeColors.accent,
-          onSelectTab = { tab ->
-            isDockVisible = true
-            vm.selectTab(tab)
+        val activeMenuSong = playback.currentSong.takeIf { !playback.isMiniDismissed }
+        val menuItems = listOf(
+          FloatingMenuTileSpec(
+            label = "All Songs",
+            active = catalog.activeTab == AppTab.HOME && catalog.homeCategory == HomeCategory.ALL,
+          ) {
+            vm.selectTab(AppTab.HOME)
+            vm.selectHomeCategory(HomeCategory.ALL)
           },
+          FloatingMenuTileSpec(
+            label = "Flight",
+            active = catalog.activeTab == AppTab.HOME && catalog.homeCategory == HomeCategory.FLIGHT,
+          ) {
+            vm.selectTab(AppTab.HOME)
+            vm.selectHomeCategory(HomeCategory.FLIGHT)
+          },
+          FloatingMenuTileSpec(
+            label = "Party",
+            active = modals.showPartySheet || party.roomId != null,
+          ) {
+            vm.updateModals { it.copy(showPartySheet = true) }
+          },
+          FloatingMenuTileSpec(
+            label = "Sad",
+            active = catalog.activeTab == AppTab.HOME && catalog.homeCategory == HomeCategory.SAD,
+          ) {
+            vm.selectTab(AppTab.HOME)
+            vm.selectHomeCategory(HomeCategory.SAD)
+          },
+          FloatingMenuTileSpec(
+            label = "Romantic",
+            active = catalog.activeTab == AppTab.HOME && catalog.homeCategory == HomeCategory.ROMANTIC,
+          ) {
+            vm.selectTab(AppTab.HOME)
+            vm.selectHomeCategory(HomeCategory.ROMANTIC)
+          },
+          FloatingMenuTileSpec(
+            label = "Support",
+            active = modals.showSupportSheet,
+          ) {
+            vm.updateModals { it.copy(showSupportSheet = true) }
+          },
+        )
+        FloatingMenuIsland(
+          title = if (catalog.homeCategory == HomeCategory.ALL) "Menu" else catalog.homeCategory.label,
+          currentSong = activeMenuSong,
+          isPlaying = playback.isPlaying,
+          artUrl = activeMenuSong?.let { vm.api.resolveUrl(it.imageUrl).takeIf { u -> u.isNotBlank() } },
+          items = menuItems,
+          onExpandPlayer = vm::expandPlayer,
         )
       }
 
-      // Opaque GPU-accelerated Expanded Player sheet
+      // Bottom Mini Player + Collapsible SlideTabs Dock
+      val visibleMiniSong = playback.currentSong.takeIf { !playback.isPlayerExpanded && !playback.isMiniDismissed }
+      if (!playback.isPlayerExpanded) {
+        val miniDur = playback.durationMs.coerceAtLeast(1L)
+        val miniProgress = (playback.positionMs.toFloat() / miniDur.toFloat()).coerceIn(0f, 1f)
+        val miniKey = visibleMiniSong?.songKey
+        BottomChromesDock(
+          activeTab = catalog.activeTab,
+          isDockCollapsed = isDockCollapsed,
+          isOffline = !catalog.isOnline,
+          currentSong = visibleMiniSong,
+          isPlaying = playback.isPlaying,
+          isBuffering = playback.isBuffering,
+          progress = miniProgress,
+          isLiked = miniKey != null && miniKey in catalog.likedIds,
+          likeCount = miniKey?.let { catalog.likeCounts[it] ?: visibleMiniSong.likesCount } ?: 0,
+          artUrl = visibleMiniSong?.let { vm.api.resolveUrl(it.imageUrl).takeIf { u -> u.isNotBlank() } },
+          onSelectTab = { tab ->
+            isDockCollapsed = false
+            vm.selectTab(tab)
+          },
+          onExpandDock = { isDockCollapsed = false },
+          onTogglePlay = vm::togglePlayPause,
+          onPrev = vm::skipPrevious,
+          onNext = vm::skipNext,
+          onToggleLike = { visibleMiniSong?.let(vm::toggleLike) },
+          onExpandPlayer = vm::expandPlayer,
+          onDismissMini = vm::dismissMiniPlayer,
+          modifier = Modifier.align(Alignment.BottomCenter),
+        )
+      }
+
+      // Full-Screen Album-Reactive Expanded Player Overlay
       ExpandedPlayerOverlay(
         visible = playback.isPlayerExpanded,
         playback = playback,
@@ -309,6 +381,8 @@ private fun RhythmXRootApp(vm: RhythmXViewModel) {
         onToggleShuffle = vm::toggleShuffle,
         onCycleRepeat = vm::cycleRepeatMode,
         onToggle8D = vm::toggle8DMode,
+        onToggleMute = vm::toggleMute,
+        onCycleSpeed = vm::cyclePlaybackSpeed,
         onToggleLike = vm::toggleLike,
         onToggleFollowArtist = vm::toggleFollowArtist,
         onDownloadSong = vm::downloadTrack,
@@ -320,7 +394,7 @@ private fun RhythmXRootApp(vm: RhythmXViewModel) {
         onOpenParty = { vm.updateModals { it.copy(showPartySheet = true) } },
       )
 
-      // Modals, Settings, Auth, Party Sync & Edit/Delete dialogs
+      // Modals & Studio Control Bottom Sheets
       RhythmXModalsHost(
         vm = vm,
         modals = modals,
@@ -331,7 +405,7 @@ private fun RhythmXRootApp(vm: RhythmXViewModel) {
         accentColor = themeColors.accent,
       )
 
-      // Floating Toast feedback pill
+      // Floating Toast pill
       AnimatedVisibility(
         visible = !toastMessage.isNullOrBlank(),
         enter = slideInVertically { -it } + fadeIn(),
@@ -339,13 +413,13 @@ private fun RhythmXRootApp(vm: RhythmXViewModel) {
         modifier = Modifier
           .align(Alignment.TopCenter)
           .statusBarsPadding()
-          .padding(top = 12.dp, start = 20.dp, end = 20.dp),
+          .padding(top = 64.dp, start = 20.dp, end = 20.dp),
       ) {
         Box(
           modifier = Modifier
             .clip(CircleShape)
-            .background(Color(0xF0181820))
-            .border(1.dp, themeColors.accent.copy(alpha = 0.5f), CircleShape)
+            .background(Color(0xF0180207))
+            .border(1.dp, RhythmRose.copy(alpha = 0.55f), CircleShape)
             .padding(horizontal = 18.dp, vertical = 10.dp),
         ) {
           Text(

@@ -67,10 +67,11 @@ data class PlaybackSlice(
   val shuffleEnabled: Boolean = false,
   val repeatMode: Int = Player.REPEAT_MODE_OFF,
   val playbackSpeed: Float = 1f,
+  val isMuted: Boolean = false,
   val is8DEnabled: Boolean = false,
   val sleepRemainingSec: Int = 0,
   val isPlayerExpanded: Boolean = false,
-  val playerViewMode: PlayerViewMode = PlayerViewMode.SONG,
+  val playerViewMode: PlayerViewMode = PlayerViewMode.VISUALIZER,
   val isMiniDismissed: Boolean = false,
 )
 
@@ -327,7 +328,7 @@ class RhythmXViewModel(application: Application) : AndroidViewModel(application)
       mc.setMediaItems(mediaItems, targetIdx, 0L)
       mc.prepare()
       mc.setPlaybackSpeed(_playback.value.playbackSpeed)
-      mc.volume = 1f
+      mc.volume = if (_playback.value.isMuted) 0f else 1f
       mc.play()
     }
 
@@ -340,8 +341,6 @@ class RhythmXViewModel(application: Application) : AndroidViewModel(application)
         isPlayerExpanded = if (openExpanded) true else it.isPlayerExpanded,
         playerViewMode = if (openExpanded && _catalog.value.autoShowLyrics) {
           PlayerViewMode.LYRICS
-        } else if (openExpanded) {
-          PlayerViewMode.SONG
         } else {
           it.playerViewMode
         },
@@ -471,6 +470,44 @@ class RhythmXViewModel(application: Application) : AndroidViewModel(application)
     _playback.update { it.copy(playbackSpeed = safe) }
   }
 
+  fun cyclePlaybackSpeed() {
+    val speeds = listOf(1.0f, 1.25f, 1.5f, 0.75f)
+    val idx = speeds.indexOf(_playback.value.playbackSpeed)
+    val next = speeds[(idx + 1) % speeds.size]
+    setPlaybackSpeed(next)
+  }
+
+  fun toggleMute() {
+    val next = !_playback.value.isMuted
+    controller?.volume = if (next) 0f else 1f
+    _playback.update { it.copy(isMuted = next) }
+  }
+
+  fun addToQueue(song: SongDto) {
+    val mc = controller
+    val currentQueue = _playback.value.queue
+    if (currentQueue.any { it.songKey == song.songKey }) {
+      showToast("\"${song.cleanTitle}\" is already in queue")
+      return
+    }
+    mc?.addMediaItem(song.toMediaItem())
+    _playback.update { it.copy(queue = currentQueue + song) }
+    showToast("Added \"${song.cleanTitle}\" to queue")
+  }
+
+  fun clearQueue() {
+    val current = _playback.value.currentSong ?: return
+    val mc = controller
+    if (mc != null && mc.mediaItemCount > 1) {
+      val curIdx = mc.currentMediaItemIndex
+      for (i in mc.mediaItemCount - 1 downTo 0) {
+        if (i != curIdx) mc.removeMediaItem(i)
+      }
+    }
+    _playback.update { it.copy(queue = listOf(current)) }
+    showToast("Cleared upcoming queue")
+  }
+
   fun setSleepTimerMinutes(minutes: Int) {
     sleepTimerJob?.cancel()
     if (minutes <= 0) {
@@ -573,6 +610,11 @@ class RhythmXViewModel(application: Application) : AndroidViewModel(application)
     val next = _catalog.value.recentSearches.filterNot { it == query }
     prefs.saveRecentSearches(next)
     _catalog.update { it.copy(recentSearches = next) }
+  }
+
+  fun clearRecentSearches() {
+    prefs.saveRecentSearches(emptyList())
+    _catalog.update { it.copy(recentSearches = emptyList()) }
   }
 
   fun importLocalAudioUris(uris: List<Uri>) {
@@ -1023,7 +1065,9 @@ class RhythmXViewModel(application: Application) : AndroidViewModel(application)
           }
 
           val fadeSec = _catalog.value.crossfadeSeconds
-          if (fadeSec > 0 && dur > 5000L && mc.hasNextMediaItem()) {
+          if (_playback.value.isMuted) {
+            if (mc.volume > 0f) mc.volume = 0f
+          } else if (fadeSec > 0 && dur > 5000L && mc.hasNextMediaItem()) {
             val remainingSec = (dur - pos) / 1000f
             mc.volume = if (remainingSec in 0f..fadeSec.toFloat()) {
               (remainingSec / fadeSec.toFloat()).coerceIn(0.12f, 1f)

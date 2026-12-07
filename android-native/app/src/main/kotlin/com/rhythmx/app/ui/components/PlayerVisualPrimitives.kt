@@ -1,28 +1,34 @@
 package com.rhythmx.app.ui.components
 
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.CircularProgressIndicator
@@ -49,6 +55,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
@@ -61,28 +68,30 @@ import coil.compose.SubcomposeAsyncImage
 import com.rhythmx.app.audio.PlaybackService
 import com.rhythmx.app.audio.SpectrumAnd8DAudioProcessor
 import com.rhythmx.app.model.VisualizerTheme
+import com.rhythmx.app.ui.theme.RhythmRed
+import com.rhythmx.app.ui.theme.RhythmRose
+import com.rhythmx.app.ui.theme.hslToRgb
 import kotlin.math.PI
+import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.sin
 
 fun formatTimeSec(totalSeconds: Long): String {
   val safe = totalSeconds.coerceAtLeast(0L)
-  val mins = safe / 60L
-  val secs = safe % 60L
-  return "%d:%02d".format(mins, secs)
+  return "%d:%02d".format(safe / 60L, safe % 60L)
 }
 
 /**
- * Material 3 Expressive animated wavy progress scrubber matching Echo Music:
- * active region gently ripples while playing, inactive region stays crisp and flat,
- * and drag gestures scrub smoothly without stalling frames.
+ * 1:1 Kotlin port of `components/ui/wavy-scrubber.tsx`:
+ * side-by-side tabular timestamps (left/right), glowing active sine filament up to `playedEndX`,
+ * gap around the crisp vertical capsule thumb, and straight track ahead of the playhead.
  */
 @Composable
 fun WavyScrubber(
   positionMs: Long,
   durationMs: Long,
   isPlaying: Boolean,
-  accentColor: Color,
+  accentColor: Color = Color.White.copy(alpha = 0.94f),
   onSeekToMs: (Long) -> Unit,
   modifier: Modifier = Modifier,
 ) {
@@ -94,7 +103,7 @@ fun WavyScrubber(
   var wavePhase by remember { mutableFloatStateOf(0f) }
 
   val amplitude by animateFloatAsState(
-    targetValue = if (isPlaying && !isDragging) 1f else 0.15f,
+    targetValue = if (isPlaying && !isDragging) 1f else 0f,
     animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
     label = "waveAmp",
   )
@@ -114,14 +123,26 @@ fun WavyScrubber(
   }
 
   val displayedProgress = if (isDragging) dragProgress else baseProgress
+  val shownMs = if (isDragging) (dragProgress * safeDuration).toLong() else positionMs
   val haptics = LocalHapticFeedback.current
   val path = remember { Path() }
 
-  Column(modifier = modifier.fillMaxWidth()) {
+  Row(
+    modifier = modifier.fillMaxWidth(),
+    verticalAlignment = Alignment.CenterVertically,
+    horizontalArrangement = Arrangement.spacedBy(10.dp),
+  ) {
+    Text(
+      text = formatTimeSec(shownMs / 1000L),
+      fontSize = 12.sp,
+      fontWeight = FontWeight.Medium,
+      color = Color.White.copy(alpha = 0.78f),
+    )
+
     Box(
       modifier = Modifier
-        .fillMaxWidth()
-        .height(34.dp)
+        .weight(1f)
+        .height(28.dp)
         .pointerInput(safeDuration) {
           detectTapGestures { offset ->
             val f = (offset.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f)
@@ -152,31 +173,32 @@ fun WavyScrubber(
         val w = size.width
         val cy = size.height / 2f
         val thumbX = (w * displayedProgress).coerceIn(4.dp.toPx(), (w - 4.dp.toPx()).coerceAtLeast(4.dp.toPx()))
-        val inactiveColor = Color.White.copy(alpha = 0.2f)
-        val strokePx = 4.dp.toPx()
+        val gap = 6.dp.toPx()
+        val playedEndX = (thumbX - gap).coerceAtLeast(0f)
+        val unplayedStartX = (thumbX + gap).coerceAtMost(w)
+        val strokePx = 2.6.dp.toPx()
 
-        // Flat inactive segment ahead of the playhead.
-        drawLine(
-          color = inactiveColor,
-          start = Offset(thumbX, cy),
-          end = Offset(w, cy),
-          strokeWidth = strokePx,
-          cap = StrokeCap.Round,
-        )
+        if (unplayedStartX < w) {
+          drawLine(
+            color = Color.White.copy(alpha = 0.28f),
+            start = Offset(unplayedStartX, cy),
+            end = Offset(w, cy),
+            strokeWidth = strokePx,
+            cap = StrokeCap.Round,
+          )
+        }
 
-        // Wavy active track up to the playhead.
-        if (thumbX > 2f) {
+        if (playedEndX > 2f) {
           path.reset()
-          val step = 5f
-          val ampPx = 3.2.dp.toPx() * amplitude
-          val freq = 0.09f
+          val step = 3.5f
+          val ampPx = 3.1.dp.toPx() * amplitude
+          val wavelengthPx = 24.dp.toPx()
+          val k = (2f * PI.toFloat()) / wavelengthPx
           var x = 0f
           path.moveTo(0f, cy + sin(wavePhase) * ampPx)
-          while (x < thumbX) {
-            x = (x + step).coerceAtMost(thumbX)
-            val taper = if (x > thumbX - 10f) ((thumbX - x) / 10f).coerceIn(0f, 1f) else 1f
-            val y = cy + sin(x * freq + wavePhase) * ampPx * taper
-            path.lineTo(x, y)
+          while (x < playedEndX) {
+            x = (x + step).coerceAtMost(playedEndX)
+            path.lineTo(x, cy + sin(x * k + wavePhase) * ampPx)
           }
           drawPath(
             path = path,
@@ -185,9 +207,8 @@ fun WavyScrubber(
           )
         }
 
-        // Expressive vertical pill thumb.
-        val thumbW = if (isDragging) 6.dp.toPx() else 4.5.dp.toPx()
-        val thumbH = if (isDragging) 22.dp.toPx() else 18.dp.toPx()
+        val thumbW = if (isDragging) 4.dp.toPx() else 3.2.dp.toPx()
+        val thumbH = if (isDragging) 20.dp.toPx() else 16.dp.toPx()
         drawRoundRect(
           color = Color.White,
           topLeft = Offset(thumbX - thumbW / 2f, cy - thumbH / 2f),
@@ -197,53 +218,36 @@ fun WavyScrubber(
       }
     }
 
-    Row(
-      modifier = Modifier
-        .fillMaxWidth()
-        .padding(top = 2.dp),
-      horizontalArrangement = Arrangement.SpaceBetween,
-    ) {
-      val shownMs = if (isDragging) (dragProgress * safeDuration).toLong() else positionMs
-      Text(
-        text = formatTimeSec(shownMs / 1000L),
-        fontSize = 11.sp,
-        fontWeight = FontWeight.Medium,
-        color = Color.White.copy(alpha = 0.65f),
-      )
-      Text(
-        text = formatTimeSec(durationMs / 1000L),
-        fontSize = 11.sp,
-        fontWeight = FontWeight.Medium,
-        color = Color.White.copy(alpha = 0.65f),
-      )
-    }
+    Text(
+      text = formatTimeSec(durationMs / 1000L),
+      fontSize = 12.sp,
+      fontWeight = FontWeight.Medium,
+      color = Color.White.copy(alpha = 0.78f),
+    )
   }
 }
 
 /**
- * Rotating 10-lobed Material 3 Expressive scalloped rosette button that preserves rotation phase
- * smoothly across play/pause transitions via `withFrameNanos`.
+ * 10-lobed rotating Material 3 Expressive white scalloped rosette Play/Pause button matching
+ * `ScallopedRosetteSvg` in `music-visualizer.tsx` (supports both Mini Player 38dp & Expanded 76dp).
  */
 @Composable
 fun ScallopedRosettePlayButton(
   isPlaying: Boolean,
   isBuffering: Boolean,
-  containerColor: Color,
-  iconColor: Color,
+  containerColor: Color = Color.White,
+  iconColor: Color = Color(0xFF120408),
   onClick: () -> Unit,
   modifier: Modifier = Modifier,
-  size: Dp = 78.dp,
+  size: Dp = 76.dp,
 ) {
   var angleDeg by remember { mutableFloatStateOf(0f) }
   var pressed by remember { mutableStateOf(false) }
 
   val scale by animateFloatAsState(
-    targetValue = if (pressed) 0.91f else 1f,
-    animationSpec = spring(
-      dampingRatio = Spring.DampingRatioMediumBouncy,
-      stiffness = Spring.StiffnessMedium,
-    ),
-    label = "rosettePress",
+    targetValue = if (pressed) 0.92f else 1f,
+    animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium),
+    label = "rosetteScale",
   )
 
   LaunchedEffect(isPlaying) {
@@ -309,24 +313,24 @@ fun ScallopedRosettePlayButton(
 
     if (isBuffering) {
       CircularProgressIndicator(
-        modifier = Modifier.size(size * 0.38f),
-        strokeWidth = 3.dp,
-        color = iconColor,
+        modifier = Modifier.size(size * 0.36f),
+        strokeWidth = 2.5.dp,
+        color = RhythmRose,
       )
     } else {
       Icon(
         imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
         contentDescription = if (isPlaying) "Pause" else "Play",
         tint = iconColor,
-        modifier = Modifier.size(size * 0.44f),
+        modifier = Modifier.size(size * 0.42f),
       )
     }
   }
 }
 
 /**
- * Interactive 3D album sleeve reacting to finger drag / tilt with GPU hardware layers and
- * spring-damped return, paired with crisp typography fallback when artwork is unavailable.
+ * 1:1 port of `TiltedArtwork3D`: rounded-24dp glass sleeve, `1dp white/20%` border,
+ * vivid colored drop glow halo, reactive specular highlight glare, and crimson `8D` badge.
  */
 @Composable
 fun TiltedArtwork3D(
@@ -335,6 +339,7 @@ fun TiltedArtwork3D(
   isPlaying: Boolean,
   is8DEnabled: Boolean,
   accentColor: Color,
+  shadowColor: Color = accentColor,
   modifier: Modifier = Modifier,
 ) {
   var targetRotX by remember { mutableFloatStateOf(0f) }
@@ -343,16 +348,16 @@ fun TiltedArtwork3D(
   val rotX by animateFloatAsState(
     targetValue = targetRotX,
     animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMediumLow),
-    label = "artRotX",
+    label = "tiltX",
   )
   val rotY by animateFloatAsState(
     targetValue = targetRotY,
     animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMediumLow),
-    label = "artRotY",
+    label = "tiltY",
   )
   val playScale by animateFloatAsState(
-    targetValue = if (isPlaying) 1f else 0.93f,
-    animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMediumLow),
+    targetValue = if (isPlaying) 1f else 0.94f,
+    animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
     label = "artPlayScale",
   )
 
@@ -365,10 +370,13 @@ fun TiltedArtwork3D(
         scaleX = playScale
         scaleY = playScale
         cameraDistance = 14f * density
+        ambientShadowColor = shadowColor
+        spotShadowColor = shadowColor
         shadowElevation = if (isPlaying) 32.dp.toPx() else 14.dp.toPx()
-        shape = RoundedCornerShape(28.dp)
+        shape = RoundedCornerShape(24.dp)
         clip = true
       }
+      .border(1.dp, Color.White.copy(alpha = 0.2f), RoundedCornerShape(24.dp))
       .pointerInput(Unit) {
         detectDragGestures(
           onDragEnd = {
@@ -383,8 +391,8 @@ fun TiltedArtwork3D(
           change.consume()
           val nx = ((change.position.x / size.width.coerceAtLeast(1)) - 0.5f) * 2f
           val ny = ((change.position.y / size.height.coerceAtLeast(1)) - 0.5f) * 2f
-          targetRotY = (nx * 14f).coerceIn(-16f, 16f)
-          targetRotX = (-ny * 14f).coerceIn(-16f, 16f)
+          targetRotY = (nx * 16f).coerceIn(-18f, 18f)
+          targetRotX = (-ny * 16f).coerceIn(-18f, 18f)
         }
       },
   ) {
@@ -395,16 +403,15 @@ fun TiltedArtwork3D(
       modifier = Modifier.fillMaxSize(),
     )
 
-    // Subtle oblique specular sheen tracking 3D tilt angle.
     Box(
       modifier = Modifier
         .fillMaxSize()
         .background(
           Brush.linearGradient(
             colors = listOf(
-              Color.White.copy(alpha = (0.04f + abs(rotY) * 0.006f).coerceAtMost(0.16f)),
+              Color.White.copy(alpha = (0.06f + abs(rotY) * 0.008f).coerceAtMost(0.22f)),
               Color.Transparent,
-              Color.Black.copy(alpha = 0.25f),
+              Color.Black.copy(alpha = 0.2f),
             ),
           ),
         ),
@@ -414,27 +421,24 @@ fun TiltedArtwork3D(
       Box(
         modifier = Modifier
           .align(Alignment.TopEnd)
-          .padding(14.dp)
-          .clip(RoundedCornerShape(50))
-          .background(Color.Black.copy(alpha = 0.65f))
-          .border(1.dp, accentColor.copy(alpha = 0.7f), RoundedCornerShape(50))
-          .padding(horizontal = 10.dp, vertical = 4.dp),
+          .padding(12.dp)
+          .clip(CircleShape)
+          .background(RhythmRed.copy(alpha = 0.85f))
+          .border(1.dp, Color.White.copy(alpha = 0.25f), CircleShape)
+          .padding(horizontal = 10.dp, vertical = 3.dp),
       ) {
         Text(
-          text = "8D AUDIO",
-          color = accentColor,
+          text = "8D",
+          color = Color.White,
           fontSize = 10.sp,
           fontWeight = FontWeight.Black,
-          letterSpacing = 0.8.sp,
+          letterSpacing = 1.sp,
         )
       }
     }
   }
 }
 
-/**
- * Shared artwork composable with gradient+monogram fallback so no separate copies are duplicated across screens.
- */
 @Composable
 fun RhythmArtwork(
   imageUrl: String?,
@@ -446,19 +450,16 @@ fun RhythmArtwork(
     Box(
       modifier = modifier.background(
         Brush.linearGradient(
-          colors = listOf(
-            accentColor.copy(alpha = 0.35f),
-            Color(0xFF14141D),
-          ),
+          colors = listOf(Color(0xFF3A0718), Color(0xFF1C040D), Color(0xFF0A0206)),
         ),
       ),
       contentAlignment = Alignment.Center,
     ) {
       Icon(
-        imageVector = Icons.Rounded.MusicNote,
+        imageVector = Icons.Rounded.Headphones,
         contentDescription = title,
-        tint = Color.White.copy(alpha = 0.75f),
-        modifier = Modifier.size(34.dp),
+        tint = Color.White.copy(alpha = 0.45f),
+        modifier = Modifier.size(30.dp),
       )
     }
   } else {
@@ -468,23 +469,19 @@ fun RhythmArtwork(
       contentScale = ContentScale.Crop,
       modifier = modifier,
       loading = {
-        Box(
-          modifier = Modifier
-            .fillMaxSize()
-            .background(Color(0xFF181821)),
-        )
+        Box(modifier = Modifier.fillMaxSize().background(Color(0xFF22050B)))
       },
       error = {
         Box(
           modifier = Modifier
             .fillMaxSize()
-            .background(accentColor.copy(alpha = 0.22f)),
+            .background(Color(0xFF22050B)),
           contentAlignment = Alignment.Center,
         ) {
           Icon(
-            imageVector = Icons.Rounded.MusicNote,
+            imageVector = Icons.Rounded.Headphones,
             contentDescription = title,
-            tint = Color.White.copy(alpha = 0.75f),
+            tint = accentColor.copy(alpha = 0.65f),
           )
         }
       },
@@ -493,14 +490,17 @@ fun RhythmArtwork(
 }
 
 /**
- * 120Hz Compose Canvas spectrum directly fueled by real decoded 16-bit PCM FFT bins from
- * `PlaybackService.audioProcessor`. Zero memory allocations inside draw pass.
+ * Exact 64-band transparent Canvas spectrum matching the web Visualizer gradients:
+ * - NEON: full horizontal rainbow violet -> blue -> cyan -> green -> lime -> warm orange
+ * - SYNTHWAVE: magenta -> coral -> gold
+ * - MATRIX: emerald greens
+ * - OCEAN: cobalt -> turquoise -> mint
  */
 @Composable
 fun SpectrumVisualizerCanvas(
   isPlaying: Boolean,
   theme: VisualizerTheme,
-  accentColor: Color,
+  alphaMultiplier: Float = 1f,
   modifier: Modifier = Modifier,
 ) {
   val bands = remember { FloatArray(SpectrumAnd8DAudioProcessor.BAND_COUNT) }
@@ -521,54 +521,65 @@ fun SpectrumVisualizerCanvas(
     }
   }
 
-  val palette = remember(theme, accentColor) {
-    when (theme) {
-      VisualizerTheme.NEON -> listOf(accentColor, Color(0xFF38BDF8), Color(0xFFA855F7))
-      VisualizerTheme.SYNTHWAVE -> listOf(Color(0xFFFF2A85), Color(0xFFFF8C42), Color(0xFF9333EA))
-      VisualizerTheme.MATRIX -> listOf(Color(0xFF22C55E), Color(0xFF4ADE80), Color(0xFF15803D))
-      VisualizerTheme.OCEAN -> listOf(Color(0xFF06B6D4), Color(0xFF3B82F6), Color(0xFF818CF8))
+  val columnColors = remember(theme) {
+    val stops = when (theme) {
+      VisualizerTheme.NEON -> listOf(
+        hslToRgb(280f, 92f, 62f).toColor(),
+        hslToRgb(218f, 92f, 62f).toColor(),
+        hslToRgb(172f, 92f, 62f).toColor(),
+        hslToRgb(125f, 92f, 62f).toColor(),
+        hslToRgb(72f, 92f, 62f).toColor(),
+        hslToRgb(30f, 92f, 62f).toColor(),
+      )
+      VisualizerTheme.SYNTHWAVE -> listOf(
+        hslToRgb(320f, 92f, 62f).toColor(),
+        hslToRgb(10f, 92f, 62f).toColor(),
+        hslToRgb(60f, 92f, 62f).toColor(),
+      )
+      VisualizerTheme.MATRIX -> listOf(
+        hslToRgb(120f, 100f, 52f).toColor(),
+        hslToRgb(120f, 100f, 66f).toColor(),
+      )
+      VisualizerTheme.OCEAN -> listOf(
+        hslToRgb(220f, 92f, 60f).toColor(),
+        hslToRgb(190f, 92f, 62f).toColor(),
+        hslToRgb(160f, 92f, 64f).toColor(),
+      )
+    }
+    Array(SpectrumAnd8DAudioProcessor.BAND_COUNT) { idx ->
+      val t = idx.toFloat() / (SpectrumAnd8DAudioProcessor.BAND_COUNT - 1).coerceAtLeast(1)
+      val scaled = t * (stops.size - 1)
+      val i0 = scaled.toInt().coerceIn(0, stops.lastIndex)
+      val i1 = (i0 + 1).coerceAtMost(stops.lastIndex)
+      lerp(stops[i0], stops[i1], scaled - i0)
     }
   }
 
   Canvas(
     modifier = modifier
       .fillMaxWidth()
-      .height(230.dp)
-      .clip(RoundedCornerShape(28.dp))
-      .background(Color(0xFF0B0B10))
-      .border(1.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(28.dp)),
+      .height(276.dp),
   ) {
-    // Consume frameTick so Compose invalidates draw cleanly at vsync cadence.
     @Suppress("UNUSED_EXPRESSION")
     frameTick
 
     val count = bands.size
-    val padH = 16.dp.toPx()
+    val padH = 6.dp.toPx()
     val usableW = (size.width - padH * 2f).coerceAtLeast(10f)
     val slotW = usableW / count
-    val barW = (slotW * 0.62f).coerceAtLeast(2.dp.toPx())
-    val baseY = size.height * 0.80f
-    val maxBarH = size.height * 0.64f
+    val barW = (slotW * 0.56f).coerceAtLeast(2.dp.toPx())
+    val bottomY = size.height * 0.94f
+    val maxBarH = size.height * 0.88f
+    val minDotH = barW * 1.1f
     val corner = CornerRadius(barW / 2f, barW / 2f)
 
     for (i in 0 until count) {
-      val amp = bands[i].coerceIn(0.03f, 1f)
-      val barH = maxBarH * amp
+      val amp = bands[i].coerceIn(0f, 1f)
+      val barH = maxOf(minDotH, maxBarH * amp)
       val x = padH + i * slotW + (slotW - barW) / 2f
-      val color = palette[(i * palette.size / count).coerceIn(0, palette.lastIndex)]
-
-      // Soft reflection halo beneath baseline.
       drawRoundRect(
-        color = color.copy(alpha = 0.18f),
-        topLeft = Offset(x, baseY + 3.dp.toPx()),
-        size = Size(barW, barH * 0.22f),
-        cornerRadius = corner,
-      )
-
-      // Crisp main frequency column.
-      drawRoundRect(
-        color = color.copy(alpha = 0.92f),
-        topLeft = Offset(x, baseY - barH),
+        color = columnColors[i].copy(alpha = 0.96f * alphaMultiplier),
+        topLeft = Offset(x, bottomY - barH),
         size = Size(barW, barH),
         cornerRadius = corner,
       )
@@ -576,4 +587,25 @@ fun SpectrumVisualizerCanvas(
   }
 }
 
-private fun abs(v: Float): Float = if (v < 0f) -v else v
+/**
+ * 3 tiny crimson equalizer bars animated inside the currently playing track row.
+ */
+@Composable
+fun PulsingEqBars(modifier: Modifier = Modifier) {
+  val t = rememberInfiniteTransition(label = "rowEq")
+  val p by t.animateFloat(
+    initialValue = 0.25f,
+    targetValue = 1f,
+    animationSpec = infiniteRepeatable(tween(420, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+    label = "eqH",
+  )
+  Row(
+    modifier = modifier.height(12.dp),
+    horizontalArrangement = Arrangement.spacedBy(2.dp),
+    verticalAlignment = Alignment.Bottom,
+  ) {
+    Box(Modifier.width(2.dp).height((6f + 6f * p).dp).clip(CircleShape).background(Color(0xFFF87171)))
+    Box(Modifier.width(2.dp).height((12f - 5f * p).dp).clip(CircleShape).background(RhythmRose))
+    Box(Modifier.width(2.dp).height((4f + 7f * p).dp).clip(CircleShape).background(RhythmRed))
+  }
+}

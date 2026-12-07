@@ -161,6 +161,7 @@ fun RhythmXModalsHost(
         playback = playback,
         accentColor = accentColor,
         resolveUrl = vm.api::resolveUrl,
+        onClearQueue = vm::clearQueue,
         onSelectTrack = { s ->
           vm.playSong(s, playback.queue, openExpanded = false)
           vm.updateModals { it.copy(showQueueSheet = false) }
@@ -178,9 +179,15 @@ fun RhythmXModalsHost(
       AudioControlsSheetContent(
         speed = playback.playbackSpeed,
         is8D = playback.is8DEnabled,
+        isMuted = playback.isMuted,
+        paletteMode = catalog.paletteMode,
+        visualizerTheme = catalog.visualizerTheme,
         accentColor = accentColor,
         onSetSpeed = vm::setPlaybackSpeed,
         onToggle8D = vm::toggle8DMode,
+        onToggleMute = vm::toggleMute,
+        onSelectPalette = vm::setPaletteMode,
+        onSelectVisualizerTheme = vm::setVisualizerTheme,
       )
     }
   }
@@ -777,6 +784,7 @@ private fun QueueSheetContent(
   playback: PlaybackSlice,
   accentColor: Color,
   resolveUrl: (String?) -> String,
+  onClearQueue: () -> Unit,
   onSelectTrack: (SongDto) -> Unit,
 ) {
   Column(
@@ -785,7 +793,12 @@ private fun QueueSheetContent(
       .padding(horizontal = 18.dp, vertical = 8.dp)
       .padding(bottom = 26.dp),
   ) {
-    Text("Playback Queue (${playback.queue.size})", fontSize = 20.sp, fontWeight = FontWeight.Black)
+    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+      Text("Up Next (${playback.queue.size})", fontSize = 20.sp, fontWeight = FontWeight.Black)
+      if (playback.queue.size > 1) {
+        TextButton(onClick = onClearQueue) { Text("Clear Queue", color = accentColor) }
+      }
+    }
     Spacer(Modifier.height(10.dp))
     LazyColumn(modifier = Modifier.fillMaxWidth().heightIn(max = 380.dp)) {
       items(playback.queue, key = { "q-${it.songKey}" }) { s ->
@@ -821,9 +834,15 @@ private fun QueueSheetContent(
 private fun AudioControlsSheetContent(
   speed: Float,
   is8D: Boolean,
+  isMuted: Boolean,
+  paletteMode: DynamicPaletteMode,
+  visualizerTheme: VisualizerTheme,
   accentColor: Color,
   onSetSpeed: (Float) -> Unit,
   onToggle8D: () -> Unit,
+  onToggleMute: () -> Unit,
+  onSelectPalette: (DynamicPaletteMode) -> Unit,
+  onSelectVisualizerTheme: (VisualizerTheme) -> Unit,
 ) {
   Column(
     modifier = Modifier
@@ -832,20 +851,75 @@ private fun AudioControlsSheetContent(
       .padding(bottom = 26.dp),
     verticalArrangement = Arrangement.spacedBy(14.dp),
   ) {
-    Text("Studio Sound Controls", fontSize = 20.sp, fontWeight = FontWeight.Black)
-    Row(
-      modifier = Modifier.fillMaxWidth(),
-      horizontalArrangement = Arrangement.SpaceBetween,
-      verticalAlignment = Alignment.CenterVertically,
-    ) {
-      Column {
-        Text("8D Spatial Panning", fontWeight = FontWeight.Bold, fontSize = 15.sp)
-        Text("Live stereo orbit inside PCM processor", fontSize = 12.sp, color = Color.White.copy(alpha = 0.6f))
+    Text("Studio Controls", fontSize = 20.sp, fontWeight = FontWeight.Black)
+
+    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+      Box(
+        modifier = Modifier
+          .weight(1f)
+          .clip(RoundedCornerShape(14.dp))
+          .background(if (isMuted) Color(0xCCDC2626) else Color.White.copy(alpha = 0.08f))
+          .clickable(onClick = onToggleMute)
+          .padding(vertical = 10.dp),
+        contentAlignment = Alignment.Center,
+      ) {
+        Text(if (isMuted) "Muted" else "Sound On", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 12.sp)
       }
-      Switch(checked = is8D, onCheckedChange = { onToggle8D() })
+      Box(
+        modifier = Modifier
+          .weight(1f)
+          .clip(RoundedCornerShape(14.dp))
+          .background(if (is8D) accentColor else Color.White.copy(alpha = 0.08f))
+          .clickable(onClick = onToggle8D)
+          .padding(vertical = 10.dp),
+        contentAlignment = Alignment.Center,
+      ) {
+        Text(
+          text = if (is8D) "8D ON" else "8D OFF",
+          color = if (is8D) Color(0xFF120408) else Color.White,
+          fontWeight = FontWeight.Bold,
+          fontSize = 12.sp,
+        )
+      }
     }
 
-    Text("Playback Speed", fontWeight = FontWeight.Bold, fontSize = 14.sp)
+    Text("Dynamic Palette", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = Color.White.copy(alpha = 0.7f))
+    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+      DynamicPaletteMode.entries.forEach { mode ->
+        val selected = paletteMode == mode
+        Box(
+          modifier = Modifier
+            .weight(1f)
+            .clip(RoundedCornerShape(10.dp))
+            .background(if (selected) Color.White else Color.White.copy(alpha = 0.07f))
+            .clickable { onSelectPalette(mode) }
+            .padding(vertical = 7.dp),
+          contentAlignment = Alignment.Center,
+        ) {
+          Text(mode.label.uppercase(), color = if (selected) Color(0xFF120408) else Color.White.copy(alpha = 0.72f), fontSize = 9.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+        }
+      }
+    }
+
+    Text("Visualizer Theme", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = Color.White.copy(alpha = 0.7f))
+    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+      VisualizerTheme.entries.forEach { t ->
+        val selected = visualizerTheme == t
+        Box(
+          modifier = Modifier
+            .weight(1f)
+            .clip(RoundedCornerShape(10.dp))
+            .background(if (selected) Color.White else Color.White.copy(alpha = 0.07f))
+            .clickable { onSelectVisualizerTheme(t) }
+            .padding(vertical = 7.dp),
+          contentAlignment = Alignment.Center,
+        ) {
+          Text(t.label.uppercase(), color = if (selected) Color(0xFF120408) else Color.White.copy(alpha = 0.72f), fontSize = 10.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+        }
+      }
+    }
+
+    Text("Playback Speed", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = Color.White.copy(alpha = 0.7f))
     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
       listOf(0.75f, 1.0f, 1.25f, 1.5f).forEach { sp ->
         val selected = speed == sp
@@ -858,7 +932,7 @@ private fun AudioControlsSheetContent(
             .padding(vertical = 10.dp),
           contentAlignment = Alignment.Center,
         ) {
-          Text("${sp}x", color = if (selected) Color(0xFF0A0A0D) else Color.White, fontWeight = FontWeight.Bold)
+          Text("${sp}x", color = if (selected) Color(0xFF120408) else Color.White, fontWeight = FontWeight.Bold)
         }
       }
     }
