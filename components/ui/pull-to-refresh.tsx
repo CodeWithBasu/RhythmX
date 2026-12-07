@@ -3,10 +3,24 @@
 import React from 'react';
 import { motion } from 'framer-motion';
 
-/** Smooth 12-lobe Material 3 Expressive wavy rosette spinner matching the reference pull-to-refresh badge. */
-function ScallopedRosetteSvg() {
+/** Smooth 12-lobe Material 3 Expressive wavy rosette matching the reference loader & Play/Pause button. */
+export function ScallopedRosetteSvg({
+  size = 24,
+  className = '',
+}: {
+  size?: number | string;
+  className?: string;
+}) {
   return (
-    <svg width="24" height="24" viewBox="0 0 100 100" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 100 100"
+      fill="none"
+      xmlns="http://www.w3.org/2000/svg"
+      aria-hidden="true"
+      className={className}
+    >
       <path
         d="M50 6 C55 6 58 13 62 15 C66 17 72 12 77 15 C81 18 79 25 82 29 C85 33 92 31 94 36 C96 41 90 46 90 50 C90 54 96 59 94 64 C92 69 85 67 82 71 C79 75 81 82 77 85 C72 88 66 83 62 85 C58 87 55 94 50 94 C45 94 42 87 38 85 C34 83 28 88 23 85 C19 82 21 75 18 71 C15 67 8 69 6 64 C4 59 10 54 10 50 C10 46 4 41 6 36 C8 31 15 33 18 29 C21 25 19 18 23 15 C28 12 34 17 38 15 C42 13 45 6 50 6 Z"
         fill="currentColor"
