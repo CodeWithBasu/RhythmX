@@ -21,6 +21,7 @@ import {
   DYNAMIC_PALETTE_OPTIONS,
   extractArtworkColor,
   fetchCachedArtwork,
+  peekArtworkColor,
   resolveSongArtistName as resolveSongArtist,
   type DynamicPaletteMode,
 } from "@/lib/artwork-cache";
@@ -335,7 +336,6 @@ export default function Component() {
     const [localTracks, setLocalTracks] = useState<any[]>([])
     const localObjectUrlsRef = useRef<string[]>([])
     const searchInputRef = useRef<HTMLInputElement | null>(null)
-    const [miniTileClip, setMiniTileClip] = useState("inset(78% 12px 96px 12px round 24px)")
     const [isDockCollapsed, setIsDockCollapsed] = useState(false)
     const lastScrollTopRef = useRef(0)
     const scrollDirAccumRef = useRef(0)
@@ -363,23 +363,6 @@ export default function Component() {
       moved: boolean;
     }>({ active: false, pointerId: null, startX: 0, startY: 0, moved: false })
     const miniDidDragRef = useRef(false)
-
-    useEffect(() => {
-      const updateMiniClip = () => {
-        const w = window.innerWidth;
-        const h = window.innerHeight;
-        const bottom = isDockCollapsed ? (w >= 640 ? 24 : 16) : (w >= 640 ? 96 : 88);
-        const tileH = isDockCollapsed ? 56 : 64;
-        const fullDockW = Math.min(w - 24, 540);
-        const side = Math.max(12, Math.round((w - fullDockW) / 2));
-        const left = isDockCollapsed ? side + 66 : side;
-        const top = Math.max(0, h - bottom - tileH);
-        setMiniTileClip(`inset(${top}px ${side}px ${bottom}px ${left}px round 28px)`);
-      };
-      updateMiniClip();
-      window.addEventListener("resize", updateMiniClip);
-      return () => window.removeEventListener("resize", updateMiniClip);
-    }, [isDockCollapsed]);
 
     const getOrCreateGuestId = useCallback(() => {
       if (typeof window === 'undefined') return '';
@@ -1897,8 +1880,11 @@ export default function Component() {
   }, []);
 
   const playSong = async (song: any) => {
+    const cleanTitle = String(song?.title || '').replace('~/', '').trim();
+    const initialArt = song.imageUrl || artworkCache.get(cleanTitle) || null;
     setCurrentSongObj(song);
-    setAlbumArtUrl(song.imageUrl || null);
+    setAlbumArtUrl(initialArt);
+    setAmbientRgb(peekArtworkColor(initialArt, `~/ ${song?.title || ''}`));
     setAudioError(null);
     const playedKey = song?.id || song?._id || song?.title;
     if (playedKey) {
@@ -3310,12 +3296,16 @@ export default function Component() {
 
   return (
     <div className="h-[100dvh] w-full bg-[#290008] bg-[radial-gradient(circle_at_20%_20%,_#9e0b23_0%,_#420210_50%,_#0a0002_100%)] text-white flex flex-col font-sans overflow-hidden relative">
-      {/* Background Lighting Blurs */}
+      {/* Background Ambient Glows (GPU radial gradients, no filter blur passes) */}
       <div className="absolute inset-0 pointer-events-none z-0 overflow-hidden">
-        {/* Top Blur */}
-        <div className="absolute top-[-20%] left-[-10%] w-[120%] h-[30vh] bg-red-600/20 blur-[100px] rounded-[100%]"></div>
-        {/* Bottom Blur */}
-        <div className="absolute bottom-[-20%] left-[-10%] w-[120%] h-[30vh] bg-red-600/20 blur-[100px] rounded-[100%]"></div>
+        <div
+          className="absolute inset-x-0 top-0 h-[42vh]"
+          style={{ background: 'radial-gradient(ellipse 85% 75% at 50% 0%, rgba(220, 38, 38, 0.24), transparent 72%)' }}
+        />
+        <div
+          className="absolute inset-x-0 bottom-0 h-[38vh]"
+          style={{ background: 'radial-gradient(ellipse 85% 75% at 50% 100%, rgba(220, 38, 38, 0.22), transparent 72%)' }}
+        />
       </div>
 
       {/* Material 3 Expressive Pull-to-Refresh Scalloped Rosette Loader */}
@@ -3416,7 +3406,8 @@ export default function Component() {
           if (e.pointerType === 'mouse') endPullGesture('mouse');
         }}
         onWheel={handleMainWheel}
-        className={`flex-1 overflow-y-auto overflow-x-hidden scroll-smooth transition-opacity duration-300 ${activeTab === 'search' ? 'pb-64' : 'pb-44'} ${isPlayerExpanded ? 'opacity-0 pointer-events-none absolute inset-0' : 'opacity-100 relative z-10'} bg-transparent`}
+        aria-hidden={isPlayerExpanded}
+        className={`flex-1 overflow-y-auto overflow-x-hidden scroll-smooth relative z-10 transition-opacity duration-200 ${activeTab === 'search' ? 'pb-64' : 'pb-44'} ${isPlayerExpanded ? 'opacity-0 pointer-events-none' : 'opacity-100'} bg-transparent`}
       >
         
         <main
@@ -5122,7 +5113,7 @@ export default function Component() {
                   />
                 </motion.div>
 
-                <AnimatePresence>
+                <AnimatePresence initial={false}>
                   {hasAudio && currentSongObj && (() => {
                     const progressRatio = Math.min(1, Math.max(0, currentTime / (duration || 1)));
                     const ringCirc = 2 * Math.PI * 19;
@@ -5368,66 +5359,32 @@ export default function Component() {
         </div>
       )}
 
-      {/* EXPANDED PLAYER (Slow, Seamless Pixel-Matched Tile <-> Full-Screen Clip Morph) */}
+      {/* EXPANDED PLAYER (GPU-Composited Transform/Opacity Sheet Transition) */}
       <AnimatePresence>
         {isPlayerExpanded && (
           <motion.div
             key="expanded-player"
-            initial={{ clipPath: miniTileClip, opacity: 0.85 }}
+            initial={{ opacity: 0, y: 42, scale: 0.985 }}
             animate={{
-              clipPath: "inset(0px 0px 0px 0px round 0px)",
               opacity: 1,
-              transition: {
-                clipPath: { duration: 0.72, ease: [0.16, 1, 0.3, 1] },
-                opacity: { duration: 0.32, ease: [0.22, 1, 0.36, 1] },
-              },
+              y: 0,
+              scale: 1,
+              transition: { duration: 0.28, ease: [0.22, 1, 0.36, 1] },
             }}
             exit={{
-              clipPath: miniTileClip,
               opacity: 0,
-              transition: {
-                clipPath: { duration: 0.68, ease: [0.22, 1, 0.36, 1] },
-                opacity: { duration: 0.28, delay: 0.38, ease: [0.22, 1, 0.36, 1] },
-              },
+              y: 36,
+              scale: 0.985,
+              transition: { duration: 0.22, ease: [0.4, 0, 1, 1] },
             }}
-            className="fixed inset-0 z-[65] overflow-hidden transition-[background] duration-700"
+            className="fixed inset-0 z-[65] overflow-hidden"
             style={{
-              willChange: "clip-path, opacity",
-              background: dynamicThemeColors.bgGradient,
+              willChange: "transform, opacity",
+              backgroundColor: "#090306",
+              backgroundImage: dynamicThemeColors.bgGradient,
             }}
           >
-            {/* Animated Aurora drift highlights only when Gradient Aurora or Expressive palette is active */}
-            {(dynamicPalette === 'aurora' || dynamicPalette === 'expressive') && (
-              <div aria-hidden="true" className="absolute inset-0 pointer-events-none overflow-hidden z-0">
-                <motion.div
-                  animate={{ x: [-24, 30, -24], y: [-16, 22, -16] }}
-                  transition={{ duration: 14, repeat: Infinity, ease: 'easeInOut' }}
-                  style={{ background: `rgb(${dynamicThemeColors.secondaryRgb.join(',')})` }}
-                  className="absolute -top-24 -left-16 w-[360px] h-[360px] rounded-full blur-[120px] opacity-28"
-                />
-                <motion.div
-                  animate={{ x: [28, -24, 28], y: [18, -20, 18] }}
-                  transition={{ duration: 16, repeat: Infinity, ease: 'easeInOut' }}
-                  style={{ background: `rgb(${dynamicThemeColors.tertiaryRgb.join(',')})` }}
-                  className="absolute top-1/4 -right-20 w-[340px] h-[340px] rounded-full blur-[120px] opacity-24"
-                />
-              </div>
-            )}
-
-            <motion.div
-              initial={{ opacity: 0, scale: 0.97 }}
-              animate={{
-                opacity: 1,
-                scale: 1,
-                transition: { duration: 0.52, delay: 0.14, ease: [0.22, 1, 0.36, 1] },
-              }}
-              exit={{
-                opacity: 0,
-                scale: 0.96,
-                transition: { duration: 0.34, ease: [0.22, 1, 0.36, 1] },
-              }}
-              className="h-full w-full overflow-y-auto overflow-x-hidden hide-scrollbar relative z-10"
-            >
+            <div className="h-full w-full overflow-y-auto overflow-x-hidden hide-scrollbar relative z-10">
               <div className="flex flex-col min-h-screen w-full relative">
                 {/* Top Header: Minimize + Echo-Style Mode Switcher Pill */}
                 <div className="sticky top-0 left-0 right-0 z-[60] flex items-center justify-between px-4 sm:px-6 pt-5 pb-3 bg-gradient-to-b from-black/15 to-transparent">
@@ -5477,10 +5434,10 @@ export default function Component() {
 
                 {/* Main Stage: Visualizer Spectrum / 3D Tilted Album Art / Big Left-Aligned Synced Lyrics */}
                 <div className="flex-1 relative flex flex-col items-center justify-center w-full min-h-[42vh] sm:min-h-[48vh] overflow-hidden max-w-full px-4">
-                  {/* Soft adaptive pinkish/artwork shadow glow */}
+                  {/* Soft adaptive artwork shadow glow */}
                   <div
                     aria-hidden="true"
-                    className="absolute inset-0 pointer-events-none transition-all duration-700"
+                    className="absolute inset-0 pointer-events-none transition-opacity duration-300"
                     style={{
                       background: dynamicThemeColors.stageGlow,
                     }}
@@ -6491,7 +6448,7 @@ export default function Component() {
 
           </div>
         )}
-            </motion.div>
+            </div>
           </motion.div>
         )}
       </AnimatePresence>

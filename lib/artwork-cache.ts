@@ -4,6 +4,18 @@ const artworkColorCache = new Map<string, [number, number, number]>();
 
 const DEFAULT_AMBIENT_RGB: [number, number, number] = [184, 52, 92];
 
+/** Returns cached dominant RGB synchronously if available, otherwise a stable seeded fallback. */
+export function peekArtworkColor(
+  imageUrl?: string | null,
+  fallbackSeed?: string
+): [number, number, number] {
+  if (imageUrl) {
+    const cached = artworkColorCache.get(imageUrl);
+    if (cached) return cached;
+  }
+  return deriveSeededRgb(fallbackSeed);
+}
+
 /** Extracts a rich dominant RGB color from artwork URL (falls back gracefully to rose-crimson on CORS/load failure). */
 export function extractArtworkColor(
   imageUrl?: string | null,
