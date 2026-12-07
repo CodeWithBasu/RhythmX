@@ -29,10 +29,12 @@ export function extractArtworkColor(
         ctx.drawImage(img, 0, 0, size, size);
         const data = ctx.getImageData(0, 0, size, size).data;
 
-        let rSum = 0;
-        let gSum = 0;
-        let bSum = 0;
-        let weightSum = 0;
+        // Cluster pixels into 12 hue buckets weighted by vibrancy so opposite hues don't muddy into brown
+        const buckets = Array.from({ length: 12 }, () => ({ r: 0, g: 0, b: 0, w: 0 }));
+        let neutralR = 0;
+        let neutralG = 0;
+        let neutralB = 0;
+        let neutralW = 0;
 
         for (let i = 0; i < data.length; i += 4) {
           const a = data[i + 3];
@@ -44,30 +46,47 @@ export function extractArtworkColor(
           const min = Math.min(r, g, b);
           const sat = max === 0 ? 0 : (max - min) / max;
           const lum = (r + g + b) / (3 * 255);
-          // Skip near-black / blown-out white pixels; boost richer chroma pixels
-          if (lum < 0.08 || lum > 0.92) continue;
-          const w = 0.4 + sat * 2.2;
-          rSum += r * w;
-          gSum += g * w;
-          bSum += b * w;
-          weightSum += w;
+          if (lum < 0.06 || lum > 0.94) continue;
+
+          if (sat < 0.14) {
+            neutralR += r;
+            neutralG += g;
+            neutralB += b;
+            neutralW += 1;
+            continue;
+          }
+
+          const [h] = rgbToHsl(r, g, b);
+          const bucketIdx = Math.floor(((h % 360) + 360) % 360 / 30) % 12;
+          const weight = (sat * sat + 0.12) * (0.45 + Math.min(0.65, lum));
+          buckets[bucketIdx].r += r * weight;
+          buckets[bucketIdx].g += g * weight;
+          buckets[bucketIdx].b += b * weight;
+          buckets[bucketIdx].w += weight;
         }
 
-        if (weightSum <= 0) {
+        const bestBucket = buckets.reduce((best, cur) => (cur.w > best.w ? cur : best), buckets[0]);
+        let r: number;
+        let g: number;
+        let b: number;
+
+        if (bestBucket.w > 0) {
+          r = Math.round(bestBucket.r / bestBucket.w);
+          g = Math.round(bestBucket.g / bestBucket.w);
+          b = Math.round(bestBucket.b / bestBucket.w);
+          // Boost chroma cleanly so extracted backdrop stays bold and punchy
+          const [bh, bs, bl] = rgbToHsl(r, g, b);
+          [r, g, b] = hslToRgb(bh, Math.min(92, Math.max(66, bs * 1.15)), Math.min(56, Math.max(38, bl)));
+        } else if (neutralW > 0) {
+          r = Math.round(neutralR / neutralW);
+          g = Math.round(neutralG / neutralW);
+          b = Math.round(neutralB / neutralW);
+        } else {
           const fallback = deriveSeededRgb(fallbackSeed);
           artworkColorCache.set(imageUrl, fallback);
           resolve(fallback);
           return;
         }
-
-        let r = Math.round(rSum / weightSum);
-        let g = Math.round(gSum / weightSum);
-        let b = Math.round(bSum / weightSum);
-        // Keep ambient tones warm/luminous rather than muddy brown/gray
-        const avg = (r + g + b) / 3;
-        r = Math.min(230, Math.max(48, Math.round(avg + (r - avg) * 1.25)));
-        g = Math.min(210, Math.max(24, Math.round(avg + (g - avg) * 1.25)));
-        b = Math.min(230, Math.max(40, Math.round(avg + (b - avg) * 1.25)));
 
         const rgb: [number, number, number] = [r, g, b];
         artworkColorCache.set(imageUrl, rgb);
@@ -179,35 +198,40 @@ export function computeDynamicThemeColors(
 
   switch (mode) {
     case 'monochrome': {
-      const lum = Math.round(Math.min(110, Math.max(68, l * 1.45)));
+      const lum = Math.round(Math.min(115, Math.max(76, l * 1.45)));
       pRgb = [lum, lum + 2, lum + 6];
-      secRgb = [Math.round(lum * 0.65), Math.round(lum * 0.66), Math.round(lum * 0.7)];
-      triRgb = [Math.round(lum * 0.4), Math.round(lum * 0.42), Math.round(lum * 0.46)];
+      secRgb = [Math.round(lum * 0.56), Math.round(lum * 0.58), Math.round(lum * 0.62)];
+      triRgb = [Math.round(lum * 0.24), Math.round(lum * 0.26), Math.round(lum * 0.3)];
       break;
     }
     case 'vibrant': {
-      pRgb = hslToRgb(h, Math.min(96, Math.max(68, s * 1.38)), Math.min(54, Math.max(38, l)));
-      secRgb = hslToRgb(h + 18, Math.min(92, s * 1.25), Math.max(26, l * 0.72));
-      triRgb = hslToRgb(h - 22, Math.min(88, s * 1.15), 22);
+      const boldS = Math.min(96, Math.max(74, s * 1.35));
+      pRgb = hslToRgb(h, boldS, 38);
+      secRgb = hslToRgb(h, Math.min(92, boldS), 22);
+      triRgb = hslToRgb(h, Math.min(84, boldS * 0.9), 10);
       break;
     }
     case 'expressive': {
-      pRgb = hslToRgb(h, Math.min(90, Math.max(58, s * 1.2)), Math.min(52, Math.max(36, l)));
-      secRgb = hslToRgb(h + 52, Math.min(88, Math.max(56, s * 1.15)), 40);
-      triRgb = hslToRgb(h - 46, Math.min(80, Math.max(48, s)), 30);
+      const boldS = Math.min(92, Math.max(68, s * 1.25));
+      pRgb = hslToRgb(h, boldS, 35);
+      secRgb = hslToRgb(h + 44, Math.min(88, boldS), 22);
+      triRgb = hslToRgb(h - 32, Math.min(80, boldS * 0.88), 10);
       break;
     }
     case 'aurora': {
-      pRgb = hslToRgb(h, Math.min(92, Math.max(62, s * 1.25)), 48);
-      secRgb = hslToRgb(h + 75, 78, 44);
-      triRgb = hslToRgb(h - 65, 82, 40);
+      const boldS = Math.min(94, Math.max(70, s * 1.28));
+      pRgb = hslToRgb(h, boldS, 38);
+      secRgb = hslToRgb(h + 70, 82, 26);
+      triRgb = hslToRgb(h - 60, 80, 12);
       break;
     }
     case 'tonal':
     default: {
-      pRgb = hslToRgb(h, Math.min(72, Math.max(40, s * 0.95)), Math.min(48, Math.max(34, l)));
-      secRgb = hslToRgb(h + 10, Math.min(64, s * 0.85), 26);
-      triRgb = hslToRgb(h - 10, Math.min(54, s * 0.75), 18);
+      // Bold saturated tonal shadow curve matching reference player (rich cover hue top -> velvet shadow bottom)
+      const boldS = Math.min(82, Math.max(60, s * 1.15));
+      pRgb = hslToRgb(h, boldS, 32);
+      secRgb = hslToRgb(h, Math.min(76, boldS * 0.95), 19);
+      triRgb = hslToRgb(h, Math.min(68, boldS * 0.85), 9);
       break;
     }
   }
@@ -215,25 +239,26 @@ export function computeDynamicThemeColors(
   const [r1, g1, b1] = pRgb;
   const [r2, g2, b2] = secRgb;
   const [r3, g3, b3] = triRgb;
+  const glowRgb = hslToRgb(h, Math.min(94, Math.max(68, s * 1.25)), mode === 'monochrome' ? 68 : 48);
 
   const bgGradient =
     mode === 'aurora' || mode === 'expressive'
-      ? `radial-gradient(circle at 24% 22%, rgba(${r1}, ${g1}, ${b1}, 0.76) 0%, transparent 56%), radial-gradient(circle at 78% 28%, rgba(${r2}, ${g2}, ${b2}, 0.62) 0%, transparent 54%), radial-gradient(circle at 50% 62%, rgba(${r3}, ${g3}, ${b3}, 0.56) 0%, #090306 88%)`
-      : `radial-gradient(circle at 50% 28%, rgba(${r1}, ${g1}, ${b1}, ${mode === 'monochrome' ? 0.48 : 0.82}) 0%, rgba(${Math.round(r2 * 0.52)}, ${Math.round(g2 * 0.46)}, ${Math.round(b2 * 0.5)}, 0.94) 56%, #070204 100%)`;
+      ? `radial-gradient(ellipse 85% 60% at 22% 18%, rgba(${r1}, ${g1}, ${b1}, 0.88) 0%, transparent 62%), radial-gradient(ellipse 80% 55% at 82% 24%, rgba(${r2}, ${g2}, ${b2}, 0.72) 0%, transparent 62%), linear-gradient(180deg, rgb(${r1}, ${g1}, ${b1}) 0%, rgb(${r2}, ${g2}, ${b2}) 48%, rgb(${r3}, ${g3}, ${b3}) 100%)`
+      : `radial-gradient(ellipse 90% 55% at 50% 24%, rgba(${glowRgb[0]}, ${glowRgb[1]}, ${glowRgb[2]}, ${mode === 'monochrome' ? 0.25 : 0.34}) 0%, transparent 68%), linear-gradient(180deg, rgb(${r1}, ${g1}, ${b1}) 0%, rgb(${r2}, ${g2}, ${b2}) 52%, rgb(${r3}, ${g3}, ${b3}) 100%)`;
 
   const stageGlow =
     mode === 'aurora' || mode === 'expressive'
-      ? `radial-gradient(circle at 38% 42%, rgba(${r1}, ${g1}, ${b1}, 0.42) 0%, transparent 62%), radial-gradient(circle at 65% 48%, rgba(${r2}, ${g2}, ${b2}, 0.34) 0%, transparent 64%)`
-      : `radial-gradient(circle at 50% 45%, rgba(${r1}, ${g1}, ${b1}, ${mode === 'monochrome' ? 0.24 : 0.46}) 0%, rgba(${r1}, ${g1}, ${b1}, 0.12) 48%, transparent 74%)`;
+      ? `radial-gradient(circle at 38% 42%, rgba(${glowRgb[0]}, ${glowRgb[1]}, ${glowRgb[2]}, 0.42) 0%, transparent 62%), radial-gradient(circle at 65% 48%, rgba(${r2}, ${g2}, ${b2}, 0.32) 0%, transparent 64%)`
+      : `radial-gradient(ellipse 80% 58% at 50% 42%, rgba(${glowRgb[0]}, ${glowRgb[1]}, ${glowRgb[2]}, ${mode === 'monochrome' ? 0.22 : 0.38}) 0%, rgba(${r1}, ${g1}, ${b1}, 0.14) 50%, transparent 76%)`;
 
   return {
-    primaryRgb: pRgb,
+    primaryRgb: glowRgb,
     secondaryRgb: secRgb,
     tertiaryRgb: triRgb,
     bgGradient,
     stageGlow,
-    shadowRgba: `rgba(${r1}, ${g1}, ${b1}, ${mode === 'monochrome' ? 0.35 : 0.76})`,
-    accentCss: `rgb(${r1}, ${g1}, ${b1})`,
+    shadowRgba: `rgba(${glowRgb[0]}, ${glowRgb[1]}, ${glowRgb[2]}, ${mode === 'monochrome' ? 0.4 : 0.86})`,
+    accentCss: `rgb(${glowRgb[0]}, ${glowRgb[1]}, ${glowRgb[2]})`,
   };
 }
 

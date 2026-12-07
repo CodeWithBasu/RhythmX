@@ -5418,30 +5418,7 @@ export default function Component() {
               background: dynamicThemeColors.bgGradient,
             }}
           >
-            {/* Adaptive blurred cover image aura casting dynamic theme-matched shadow across visualizer */}
-            {(albumArtUrl || currentSongObj?.imageUrl) && (
-              <div aria-hidden="true" className="absolute inset-0 pointer-events-none overflow-hidden z-0">
-                <img
-                  src={albumArtUrl || currentSongObj?.imageUrl}
-                  alt=""
-                  className={`w-full h-full object-cover scale-150 blur-[100px] transition-all duration-700 ${
-                    dynamicPalette === 'monochrome'
-                      ? 'grayscale opacity-20'
-                      : dynamicPalette === 'vibrant' || dynamicPalette === 'aurora'
-                        ? 'saturate-[1.75] opacity-48'
-                        : 'saturate-[1.35] opacity-38'
-                  }`}
-                />
-                <div
-                  className="absolute inset-0"
-                  style={{
-                    background: `linear-gradient(180deg, rgba(16,4,9,0.2) 0%, rgba(12,3,7,0.56) 54%, rgba(8,2,5,0.92) 100%)`,
-                  }}
-                />
-              </div>
-            )}
-
-            {/* Animated Aurora drift highlights when Gradient Aurora or Expressive palette is active */}
+            {/* Animated Aurora drift highlights only when Gradient Aurora or Expressive palette is active */}
             {(dynamicPalette === 'aurora' || dynamicPalette === 'expressive') && (
               <div aria-hidden="true" className="absolute inset-0 pointer-events-none overflow-hidden z-0">
                 <motion.div
@@ -5475,7 +5452,7 @@ export default function Component() {
             >
               <div className="flex flex-col min-h-screen w-full relative">
                 {/* Top Header: Minimize + Echo-Style Mode Switcher Pill */}
-                <div className="sticky top-0 left-0 right-0 z-[60] flex items-center justify-between px-4 sm:px-6 pt-5 pb-3 bg-gradient-to-b from-black/50 to-transparent">
+                <div className="sticky top-0 left-0 right-0 z-[60] flex items-center justify-between px-4 sm:px-6 pt-5 pb-3 bg-gradient-to-b from-black/15 to-transparent">
                   <button
                     type="button"
                     onClick={() => {
@@ -5650,7 +5627,7 @@ export default function Component() {
                 </div>
 
                 {/* Seamless Tinted Song Controls Deck */}
-                <div className="w-full bg-gradient-to-t from-black/55 via-black/25 to-transparent pt-3 pb-8 px-4 sm:px-8 lg:px-12 relative z-20 shrink-0">
+                <div className="w-full bg-gradient-to-t from-black/15 via-transparent to-transparent pt-3 pb-8 px-4 sm:px-8 lg:px-12 relative z-20 shrink-0">
                   <div className="max-w-3xl mx-auto flex flex-col gap-5">
 
                     {/* Row 1: Artwork Thumbnail + Title/Artist + White Action Pill Trio */}
