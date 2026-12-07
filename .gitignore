@@ -30,6 +30,12 @@ next-env.d.ts
 # mobile signing & export scratch
 *.jks
 *.keystore
+*.apk
 /android/keystore.properties
+/android-native/keystore.properties
+/android-native/local.properties
+/android-native/.gradle/
+/android-native/build/
+/android-native/app/build/
 /_mobile_stash_*
 /_mobile_build_stage/

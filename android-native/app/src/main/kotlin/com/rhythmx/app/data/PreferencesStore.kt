@@ -1,0 +1,129 @@
+package com.rhythmx.app.data
+
+import android.content.Context
+import android.content.SharedPreferences
+import androidx.core.content.edit
+import com.rhythmx.app.model.DynamicPaletteMode
+import com.rhythmx.app.model.SongDto
+import com.rhythmx.app.model.VisualizerTheme
+import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.builtins.SetSerializer
+import kotlinx.serialization.builtins.serializer
+import kotlinx.serialization.json.Json
+import java.util.UUID
+
+enum class StreamingQuality(val id: String, val label: String) {
+  HIGH("high", "320 kbps Ultra"),
+  BALANCED("balanced", "160 kbps Balanced"),
+  DATA_SAVER("saver", "96 kbps Saver");
+
+  companion object {
+    fun fromId(raw: String?): StreamingQuality =
+      entries.firstOrNull { it.id == raw } ?: HIGH
+  }
+}
+
+/**
+ * Lightweight SharedPreferences wrapper preserving guest likes, listening history,
+ * offline local tracks, and audio/visual preferences without blocking the UI thread.
+ */
+class PreferencesStore(context: Context) {
+  private val prefs: SharedPreferences =
+    context.getSharedPreferences("rhythmx_native_prefs", Context.MODE_PRIVATE)
+
+  private val json = Json {
+    ignoreUnknownKeys = true
+    isLenient = true
+    coerceInputValues = true
+    encodeDefaults = true
+  }
+
+  val guestId: String by lazy {
+    val existing = prefs.getString(KEY_GUEST_ID, null)
+    if (!existing.isNullOrBlank()) return@lazy existing
+    val generated = "rx_${UUID.randomUUID().toString().replace("-", "").take(20)}"
+    prefs.edit { putString(KEY_GUEST_ID, generated) }
+    generated
+  }
+
+  fun loadLikedIds(): Set<String> = readStringSet(KEY_LIKED_IDS)
+  fun saveLikedIds(ids: Set<String>) = writeStringSet(KEY_LIKED_IDS, ids)
+
+  fun loadFollowedArtists(): Set<String> = readStringSet(KEY_FOLLOWED_ARTISTS)
+  fun saveFollowedArtists(artists: Set<String>) = writeStringSet(KEY_FOLLOWED_ARTISTS, artists)
+
+  fun loadRecentSearches(): List<String> = readStringList(KEY_RECENT_SEARCHES)
+  fun saveRecentSearches(items: List<String>) = writeStringList(KEY_RECENT_SEARCHES, items.take(8))
+
+  fun loadRecentTracks(): List<SongDto> = readSongList(KEY_RECENT_TRACKS)
+  fun saveRecentTracks(tracks: List<SongDto>) = writeSongList(KEY_RECENT_TRACKS, tracks.take(24))
+
+  fun loadLocalTracks(): List<SongDto> = readSongList(KEY_LOCAL_TRACKS)
+  fun saveLocalTracks(tracks: List<SongDto>) = writeSongList(KEY_LOCAL_TRACKS, tracks)
+
+  var paletteMode: DynamicPaletteMode
+    get() = DynamicPaletteMode.fromId(prefs.getString(KEY_PALETTE_MODE, null))
+    set(value) = prefs.edit { putString(KEY_PALETTE_MODE, value.id) }
+
+  var visualizerTheme: VisualizerTheme
+    get() = VisualizerTheme.entries.firstOrNull {
+      it.id == prefs.getString(KEY_VISUALIZER_THEME, null)
+    } ?: VisualizerTheme.NEON
+    set(value) = prefs.edit { putString(KEY_VISUALIZER_THEME, value.id) }
+
+  var streamingQuality: StreamingQuality
+    get() = StreamingQuality.fromId(prefs.getString(KEY_STREAMING_QUALITY, null))
+    set(value) = prefs.edit { putString(KEY_STREAMING_QUALITY, value.id) }
+
+  var autoShowLyrics: Boolean
+    get() = prefs.getBoolean(KEY_AUTO_SHOW_LYRICS, false)
+    set(value) = prefs.edit { putBoolean(KEY_AUTO_SHOW_LYRICS, value) }
+
+  var crossfadeSeconds: Int
+    get() = prefs.getInt(KEY_CROSSFADE_SECONDS, 0).coerceIn(0, 12)
+    set(value) = prefs.edit { putInt(KEY_CROSSFADE_SECONDS, value.coerceIn(0, 12)) }
+
+  private fun readStringSet(key: String): Set<String> {
+    val raw = prefs.getString(key, null) ?: return emptySet()
+    return runCatching { json.decodeFromString(SetSerializer(String.serializer()), raw) }
+      .getOrDefault(emptySet())
+  }
+
+  private fun writeStringSet(key: String, values: Set<String>) {
+    prefs.edit { putString(key, json.encodeToString(SetSerializer(String.serializer()), values)) }
+  }
+
+  private fun readStringList(key: String): List<String> {
+    val raw = prefs.getString(key, null) ?: return emptyList()
+    return runCatching { json.decodeFromString(ListSerializer(String.serializer()), raw) }
+      .getOrDefault(emptyList())
+  }
+
+  private fun writeStringList(key: String, values: List<String>) {
+    prefs.edit { putString(key, json.encodeToString(ListSerializer(String.serializer()), values)) }
+  }
+
+  private fun readSongList(key: String): List<SongDto> {
+    val raw = prefs.getString(key, null) ?: return emptyList()
+    return runCatching { json.decodeFromString(ListSerializer(SongDto.serializer()), raw) }
+      .getOrDefault(emptyList())
+  }
+
+  private fun writeSongList(key: String, values: List<SongDto>) {
+    prefs.edit { putString(key, json.encodeToString(ListSerializer(SongDto.serializer()), values)) }
+  }
+
+  companion object {
+    private const val KEY_GUEST_ID = "guest_id"
+    private const val KEY_LIKED_IDS = "liked_ids"
+    private const val KEY_FOLLOWED_ARTISTS = "followed_artists"
+    private const val KEY_RECENT_SEARCHES = "recent_searches"
+    private const val KEY_RECENT_TRACKS = "recent_tracks"
+    private const val KEY_LOCAL_TRACKS = "local_tracks"
+    private const val KEY_PALETTE_MODE = "palette_mode"
+    private const val KEY_VISUALIZER_THEME = "visualizer_theme"
+    private const val KEY_STREAMING_QUALITY = "streaming_quality"
+    private const val KEY_AUTO_SHOW_LYRICS = "auto_show_lyrics"
+    private const val KEY_CROSSFADE_SECONDS = "crossfade_seconds"
+  }
+}
