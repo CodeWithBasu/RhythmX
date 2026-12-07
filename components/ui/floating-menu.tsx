@@ -455,7 +455,7 @@ export default function FloatingMenu({
                   <WavyScrubber
                     progress={progressRatio}
                     isPlaying={nowPlaying.isPlaying}
-                    accentColor={nowPlaying.accentColor || "#ff4d6d"}
+                    accentColor="rgba(255, 255, 255, 0.94)"
                     onSeek={nowPlaying.onSeek}
                   />
                   <div className="flex items-center justify-between text-[10px] text-white/55 tabular-nums">

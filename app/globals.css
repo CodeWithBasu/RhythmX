@@ -224,3 +224,21 @@
     transform: translate3d(240%, 0, 0);
   }
 }
+
+@keyframes rhythmx-wave-24 {
+  0% {
+    transform: translate3d(-24px, 0, 0);
+  }
+  100% {
+    transform: translate3d(0px, 0, 0);
+  }
+}
+
+@keyframes rhythmx-wave-16 {
+  0% {
+    transform: translate3d(-16px, 0, 0);
+  }
+  100% {
+    transform: translate3d(0px, 0, 0);
+  }
+}

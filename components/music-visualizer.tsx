@@ -12,6 +12,7 @@ import FloatingMenu, { type FloatingMenuItem } from "@/components/ui/floating-me
 import { HomeHeroCarousel } from "@/components/ui/home-hero-carousel";
 import { PullToRefreshBadge, ScallopedRosetteSvg } from "@/components/ui/pull-to-refresh";
 import { TiltedArtwork3D } from "@/components/ui/tilted-artwork-3d";
+import { WavyScrubber } from "@/components/ui/wavy-scrubber";
 import { EngagementSuiteHub, LiveChatPanel, type ChatMessageItem } from "@/components/ui/engagement-suite";
 import {
   artworkCache,
@@ -5737,29 +5738,22 @@ export default function Component() {
                       </div>
                     </div>
 
-                    {/* Row 2: Clean White Progress Seek Bar + Timestamps */}
-                    <div className="flex flex-col gap-2 w-full">
-                      <div
-                        className="w-full h-2 sm:h-2.5 bg-white/20 rounded-full overflow-hidden cursor-pointer relative group"
-                        onClick={(e) => {
-                          const rect = e.currentTarget.getBoundingClientRect();
-                          const percent = (e.clientX - rect.left) / rect.width;
-                          if (duration) {
-                            const newTime = percent * duration;
-                            if (audioRef.current) audioRef.current.currentTime = newTime;
+                    {/* Row 2: Android Material-3 Moving Wavy Slider + Vertical Bar Thumb */}
+                    <div className="w-full py-0.5">
+                      <WavyScrubber
+                        currentTime={currentTime}
+                        duration={duration}
+                        isPlaying={isPlaying}
+                        showTimes
+                        accentColor="rgba(255, 255, 255, 0.94)"
+                        onSeek={(ratio) => {
+                          if (duration && audioRef.current) {
+                            const newTime = ratio * duration;
+                            audioRef.current.currentTime = newTime;
                             setCurrentTime(newTime);
                           }
                         }}
-                      >
-                        <div
-                          className="h-full bg-white rounded-full transition-[width] duration-100"
-                          style={{ width: `${(currentTime / (duration || 1)) * 100}%` }}
-                        />
-                      </div>
-                      <div className="flex items-center justify-between text-xs text-white/70 font-medium tabular-nums">
-                        <span>{formatTime(currentTime)}</span>
-                        <span>{formatTime(duration)}</span>
-                      </div>
+                      />
                     </div>
 
                     {/* Row 3: Exact Playback Trio (Dark Glass Squircle Prev | White Scalloped Rosette Play/Pause | Squircle Next) */}
