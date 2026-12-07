@@ -87,6 +87,7 @@ data class CatalogSlice(
   val homeCategory: HomeCategory = HomeCategory.ALL,
   val libraryFilter: LibraryFilter = LibraryFilter.ALL,
   val isLoading: Boolean = true,
+  val catalogError: String? = null,
   val isOnline: Boolean = true,
   val paletteMode: DynamicPaletteMode = DynamicPaletteMode.EXPRESSIVE,
   val visualizerTheme: VisualizerTheme = VisualizerTheme.NEON,
@@ -141,13 +142,17 @@ class RhythmXViewModel(application: Application) : AndroidViewModel(application)
   private val _playback = MutableStateFlow(PlaybackSlice())
   val playback: StateFlow<PlaybackSlice> = _playback.asStateFlow()
 
+  private val initialCachedSongs = prefs.loadCachedCatalog()
+
   private val _catalog = MutableStateFlow(
     CatalogSlice(
+      songs = initialCachedSongs,
       localSongs = prefs.loadLocalTracks(),
       recentSongs = prefs.loadRecentTracks(),
       likedIds = prefs.loadLikedIds(),
       followedArtists = prefs.loadFollowedArtists(),
       recentSearches = prefs.loadRecentSearches(),
+      isLoading = initialCachedSongs.isEmpty(),
       paletteMode = prefs.paletteMode,
       visualizerTheme = prefs.visualizerTheme,
       streamingQuality = prefs.streamingQuality,
@@ -287,18 +292,43 @@ class RhythmXViewModel(application: Application) : AndroidViewModel(application)
 
   fun refreshCatalog() {
     viewModelScope.launch {
-      _catalog.update { it.copy(isLoading = true) }
+      if (_catalog.value.songs.isEmpty()) {
+        _catalog.update { it.copy(isLoading = true, catalogError = null) }
+      }
       val startedAt = System.currentTimeMillis()
-      val loaded = runCatching { api.fetchSongs() }.getOrElse { emptyList() }
+      val loaded = runCatching {
+        api.fetchSongsIncremental { batch ->
+          _catalog.update { state ->
+            state.copy(
+              songs = batch,
+              isLoading = false,
+              catalogError = null,
+            )
+          }
+        }
+      }.onFailure { err ->
+        _catalog.update { state ->
+          state.copy(
+            isLoading = false,
+            catalogError = if (state.songs.isEmpty()) (err.message ?: "Unable to connect to RhythmX catalog.") else null,
+          )
+        }
+      }.getOrElse { emptyList() }
+
       syncLikesFromServer()
-      // Keep the boot pulse visible briefly if cache answered instantly, never flicker under 450ms.
       val elapsed = System.currentTimeMillis() - startedAt
       if (loaded.isNotEmpty() && elapsed < 320L) delay(320L - elapsed)
-      _catalog.update { state ->
-        state.copy(
-          songs = loaded.ifEmpty { state.songs },
-          isLoading = false,
-        )
+      if (loaded.isNotEmpty()) {
+        prefs.saveCachedCatalog(loaded)
+        _catalog.update { state ->
+          state.copy(
+            songs = loaded,
+            isLoading = false,
+            catalogError = null,
+          )
+        }
+      } else {
+        _catalog.update { it.copy(isLoading = false) }
       }
     }
   }
@@ -377,6 +407,7 @@ class RhythmXViewModel(application: Application) : AndroidViewModel(application)
   private fun updateDynamicThemeForSong(song: SongDto) {
     viewModelScope.launch {
       val art = api.resolveUrl(song.imageUrl).takeIf { it.isNotBlank() }
+        ?: api.lookupArtworkCached(song.cleanTitle)
       val rgb = extractDominantRgb(getApplication(), art, song.cleanTitle)
       _dynamicTheme.value = generateDynamicThemeColors(rgb, _catalog.value.paletteMode)
     }
@@ -1035,13 +1066,14 @@ class RhythmXViewModel(application: Application) : AndroidViewModel(application)
       .setArtist(resolvedArtist)
       .setAlbumTitle(language)
     val art = api.resolveUrl(imageUrl).takeIf { it.isNotBlank() }
+      ?: RhythmXApi.cachedArtworkForTitle(cleanTitle)
     if (art != null) metaBuilder.setArtworkUri(Uri.parse(art))
     val extras = Bundle().apply { putString("songKey", songKey) }
     metaBuilder.setExtras(extras)
 
     return MediaItem.Builder()
       .setMediaId(songKey)
-      .setUri(api.resolveUrl(url))
+      .setUri(api.resolveStreamUrl(this))
       .setMediaMetadata(metaBuilder.build())
       .build()
   }

@@ -67,6 +67,7 @@ import androidx.compose.ui.unit.sp
 import coil.compose.SubcomposeAsyncImage
 import com.rhythmx.app.audio.PlaybackService
 import com.rhythmx.app.audio.SpectrumAnd8DAudioProcessor
+import com.rhythmx.app.data.RhythmXApi
 import com.rhythmx.app.model.VisualizerTheme
 import com.rhythmx.app.ui.theme.RhythmRed
 import com.rhythmx.app.ui.theme.RhythmRose
@@ -446,7 +447,20 @@ fun RhythmArtwork(
   accentColor: Color,
   modifier: Modifier = Modifier,
 ) {
-  if (imageUrl.isNullOrBlank()) {
+  val initial = remember(imageUrl, title) {
+    imageUrl?.takeIf { it.isNotBlank() } ?: RhythmXApi.cachedArtworkForTitle(title)
+  }
+  var resolvedArt by remember(imageUrl, title) { mutableStateOf(initial) }
+
+  LaunchedEffect(imageUrl, title) {
+    if (resolvedArt.isNullOrBlank() && title.isNotBlank()) {
+      val fetched = RhythmXApi.lookupArtworkCached(title)
+      if (!fetched.isNullOrBlank()) resolvedArt = fetched
+    }
+  }
+
+  val modelUrl = resolvedArt
+  if (modelUrl.isNullOrBlank()) {
     Box(
       modifier = modifier.background(
         Brush.linearGradient(
@@ -464,7 +478,7 @@ fun RhythmArtwork(
     }
   } else {
     SubcomposeAsyncImage(
-      model = imageUrl,
+      model = modelUrl,
       contentDescription = title,
       contentScale = ContentScale.Crop,
       modifier = modifier,

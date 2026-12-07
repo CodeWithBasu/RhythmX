@@ -37,6 +37,7 @@ import java.io.IOException
 import java.net.URLEncoder
 import java.security.MessageDigest
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.Semaphore
 import java.util.concurrent.TimeUnit
 
 data class LyricFetchResult(
@@ -123,9 +124,13 @@ class RhythmXApi(
   }
 
   val httpClient: OkHttpClient = OkHttpClient.Builder()
-    .connectTimeout(12, TimeUnit.SECONDS)
-    .readTimeout(25, TimeUnit.SECONDS)
+    .connectTimeout(15, TimeUnit.SECONDS)
+    .readTimeout(45, TimeUnit.SECONDS)
     .writeTimeout(60, TimeUnit.SECONDS)
+    .build()
+
+  private val catalogClient: OkHttpClient = httpClient.newBuilder()
+    .readTimeout(20, TimeUnit.SECONDS)
     .build()
 
   val baseUrl: String = BuildConfig.API_BASE_URL.trimEnd('/')
@@ -133,16 +138,100 @@ class RhythmXApi(
   private val insightsCache = ConcurrentHashMap<String, TrackInsights>()
   private val lyricsCache = ConcurrentHashMap<String, LyricFetchResult>()
 
-  suspend fun fetchSongs(): List<SongDto> = withContext(Dispatchers.IO) {
+  suspend fun fetchSongs(): List<SongDto> = fetchSongsIncremental {}
+
+  /**
+   * Loads catalog pages cleanly (`limit=15`), streaming the first batch immediately to the UI
+   * and sub-chunking any oversized batch (e.g. inline data-URI documents) so all songs appear fast.
+   */
+  suspend fun fetchSongsIncremental(
+    onBatch: suspend (List<SongDto>) -> Unit,
+  ): List<SongDto> = withContext(Dispatchers.IO) {
+    val pageSize = 15
+    var skip = 0
+    val accumulated = ArrayList<SongDto>(96)
+    val seen = HashSet<String>()
+    var consecutiveFailures = 0
+
+    while (skip < 500) {
+      val pageResult = runCatching { fetchSongsPage(skip = skip, limit = pageSize) }
+      val items = pageResult.getOrNull()
+      if (items != null) {
+        consecutiveFailures = 0
+        for (song in items) {
+          if (seen.add(song.songKey)) accumulated += song
+        }
+        if (accumulated.isNotEmpty()) {
+          onBatch(accumulated.toList())
+        }
+        if (items.size < pageSize) break
+        skip += pageSize
+      } else {
+        // Retry oversized / transient windows in fine slices of 3 records so one 4MB item won't block 76 others.
+        var recoveredAny = false
+        for (subSkip in skip until (skip + pageSize) step 3) {
+          val subItems = runCatching { fetchSongsPage(skip = subSkip, limit = 3) }.getOrNull()
+          if (subItems != null) {
+            recoveredAny = true
+            for (song in subItems) {
+              if (seen.add(song.songKey)) accumulated += song
+            }
+          }
+        }
+        if (recoveredAny) {
+          consecutiveFailures = 0
+          if (accumulated.isNotEmpty()) onBatch(accumulated.toList())
+          skip += pageSize
+        } else {
+          consecutiveFailures++
+          if (accumulated.isEmpty() || consecutiveFailures >= 2) {
+            if (accumulated.isEmpty()) throw pageResult.exceptionOrNull() ?: IOException("Unable to load catalog")
+            break
+          }
+          skip += pageSize
+        }
+      }
+    }
+    accumulated.toList()
+  }
+
+  private fun fetchSongsPage(skip: Int, limit: Int): List<SongDto> {
     val req = Request.Builder()
-      .url("$baseUrl/api/songs")
+      .url("$baseUrl/api/songs?skip=$skip&limit=$limit")
       .header("Accept", "application/json")
       .get()
       .build()
-    executeJson(req) { body ->
-      json.decodeFromString(ListSerializer(SongDto.serializer()), body)
+    catalogClient.newCall(req).execute().use { response ->
+      val body = response.body?.string().orEmpty()
+      if (!response.isSuccessful) {
+        throw IOException("HTTP ${response.code}: ${response.message}")
+      }
+      return decodeSongsArraySafely(body)
     }
   }
+
+  fun decodeSongsArraySafely(rawJson: String): List<SongDto> {
+    val arr = runCatching { json.parseToJsonElement(rawJson).jsonArray }.getOrNull() ?: return emptyList()
+    return arr.mapNotNull { elem ->
+      val parsed = runCatching { json.decodeFromJsonElement(SongDto.serializer(), elem) }.getOrNull()
+        ?: return@mapNotNull null
+      val idVal = parsed.resolvedId
+      val normalizedUrl = if (parsed.url.startsWith("data:") && idVal.isNotBlank()) {
+        "/api/songs/$idVal/stream"
+      } else {
+        parsed.url
+      }
+      val normalizedTitle = parsed.title.ifBlank { return@mapNotNull null }
+      parsed.copy(
+        id = idVal,
+        title = normalizedTitle,
+        url = normalizedUrl,
+      )
+    }
+  }
+
+  suspend fun lookupArtworkCached(rawTitle: String): String? =
+    Companion.lookupArtworkCached(rawTitle)
 
   suspend fun createSong(
     token: String,
@@ -556,7 +645,7 @@ class RhythmXApi(
    */
   fun enqueueSystemDownload(song: SongDto): Boolean {
     val ctx = context ?: return false
-    val resolved = resolveUrl(song.url)
+    val resolved = resolveStreamUrl(song)
     if (!resolved.startsWith("http")) return false
     val safeName = song.cleanTitle.replace(Regex("[^a-zA-Z0-9._ -]"), "_").ifBlank { "RhythmX_Track" }
     val dm = ctx.getSystemService(Context.DOWNLOAD_SERVICE) as? DownloadManager ?: return false
@@ -624,15 +713,31 @@ class RhythmXApi(
     }
   }
 
-  fun resolveUrl(raw: String?): String {
+  fun resolveUrl(raw: String?): String = resolveUrlWithFallback(raw, null)
+
+  fun resolveStreamUrl(song: SongDto): String =
+    resolveUrlWithFallback(song.url, song.resolvedId.takeIf { it.isNotBlank() })
+
+  private fun resolveUrlWithFallback(raw: String?, streamFallbackId: String?): String {
     val trimmed = raw?.trim().orEmpty()
-    if (trimmed.isBlank()) return ""
+    if (trimmed.isBlank()) {
+      return if (!streamFallbackId.isNullOrBlank()) "$baseUrl/api/songs/$streamFallbackId/stream" else ""
+    }
+    if (trimmed.startsWith("data:")) {
+      return if (!streamFallbackId.isNullOrBlank()) "$baseUrl/api/songs/$streamFallbackId/stream" else ""
+    }
     if (trimmed.startsWith("content://") || trimmed.startsWith("file://")) return trimmed
-    if (trimmed.startsWith("https://")) return trimmed
-    if (trimmed.startsWith("http://")) return "https://${trimmed.removePrefix("http://")}"
-    if (trimmed.startsWith("/")) return "$baseUrl$trimmed"
-    return "$baseUrl/$trimmed"
+    val absolute = when {
+      trimmed.startsWith("https://") -> trimmed
+      trimmed.startsWith("http://") -> "https://${trimmed.removePrefix("http://")}"
+      trimmed.startsWith("/") -> "$baseUrl$trimmed"
+      else -> "$baseUrl/$trimmed"
+    }
+    return encodeWhitespaceSafe(absolute)
   }
+
+  private fun encodeWhitespaceSafe(url: String): String =
+    url.replace(" ", "%20")
 
   private fun executeRaw(request: Request): String {
     httpClient.newCall(request).execute().use { response ->
@@ -678,6 +783,54 @@ class RhythmXApi(
   companion object {
     private val JSON_MEDIA = "application/json; charset=utf-8".toMediaType()
     private val LRC_TAG_REGEX = Regex("\\[(\\d{1,3}):(\\d{2})(?:\\.(\\d{1,3}))?]")
+    private val sharedArtworkCache = ConcurrentHashMap<String, String>()
+    private val artworkSemaphore = Semaphore(4)
+    private val artworkHttpClient: OkHttpClient by lazy {
+      OkHttpClient.Builder()
+        .connectTimeout(10, TimeUnit.SECONDS)
+        .readTimeout(12, TimeUnit.SECONDS)
+        .build()
+    }
+    private val artworkJson = Json { ignoreUnknownKeys = true; isLenient = true }
+
+    fun cachedArtworkForTitle(rawTitle: String): String? {
+      val clean = rawTitle.removePrefix("~/").trim()
+      return sharedArtworkCache[clean]?.ifBlank { null }
+    }
+
+    /**
+     * Fetches and caches 600x600 iTunes album artwork when DB tracks lack `imageUrl`.
+     */
+    suspend fun lookupArtworkCached(rawTitle: String): String? = withContext(Dispatchers.IO) {
+      val cleanTitle = rawTitle.removePrefix("~/").trim()
+      if (cleanTitle.isBlank()) return@withContext null
+      sharedArtworkCache[cleanTitle]?.let { return@withContext it.ifBlank { null } }
+
+      artworkSemaphore.acquire()
+      try {
+        sharedArtworkCache[cleanTitle]?.let { return@withContext it.ifBlank { null } }
+        val encoded = URLEncoder.encode(cleanTitle, "UTF-8")
+        val req = Request.Builder()
+          .url("https://itunes.apple.com/search?term=$encoded&entity=song&limit=1")
+          .get()
+          .build()
+        val artUrl = runCatching {
+          artworkHttpClient.newCall(req).execute().use { resp ->
+            if (!resp.isSuccessful) return@use null
+            val raw = resp.body?.string().orEmpty()
+            val first = artworkJson.parseToJsonElement(raw).jsonObject["results"]
+              ?.jsonArray?.firstOrNull()?.jsonObject ?: return@use null
+            first["artworkUrl100"]?.jsonPrimitive?.content
+              ?.replace("100x100", "600x600")
+              ?.replace("http://", "https://")
+          }
+        }.getOrNull()
+        sharedArtworkCache[cleanTitle] = artUrl.orEmpty()
+        artUrl
+      } finally {
+        artworkSemaphore.release()
+      }
+    }
 
     /**
      * Parses standard LRC timestamps (including multi-tag chorus lines `[00:15.10][01:42.00]Text`)

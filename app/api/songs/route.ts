@@ -15,9 +15,13 @@ export const dynamic = 'force-dynamic';
 
 function sanitizeSongForClient(song: Record<string, any>) {
   const { likedBy, uploadedByEmail: _email, ...safe } = song;
+  const resolvedId = song._id ? song._id.toString() : String(song.id || '');
+  const rawUrl = typeof song.url === 'string' ? song.url : '';
   return {
     ...safe,
-    id: song._id ? song._id.toString() : String(song.id || ''),
+    id: resolvedId,
+    // Keep /api/songs lightweight by streaming inline data-URI audio through /api/songs/[id]/stream.
+    url: rawUrl.startsWith('data:') && resolvedId ? `/api/songs/${resolvedId}/stream` : rawUrl,
     likesCount: Array.isArray(likedBy) ? likedBy.length : 0,
   };
 }

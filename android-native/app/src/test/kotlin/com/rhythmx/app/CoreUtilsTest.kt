@@ -65,4 +65,23 @@ class CoreUtilsTest {
     processor.copyBandsInto(out)
     assertTrue(out.all { it in 0f..1f })
   }
+
+  @Test
+  fun `decodeSongsArraySafely handles mmss duration strings and inline data URLs`() {
+    val api = RhythmXApi()
+    val payload = """
+      [
+        {"_id":"69a6ec98","id":"69a6ec98","title":"Aankh Marey (Simmba)","language":"Hindi","url":"/songs/Aankh Marey Simmba.mp3","duration":213,"likesCount":2},
+        {"_id":"69aefe87","id":"69aefe87","title":"Aavan Jaavan","language":"Hindi","url":"/songs/aavan-jaavan.mp3","duration":"03:15","likesCount":null},
+        {"_id":"69af0a81","id":"69af0a81","title":"Na Kajre Ki Dhar","language":"Hindi","url":"data:audio/mpeg;base64,SUQz","duration":194}
+      ]
+    """.trimIndent()
+
+    val decoded = api.decodeSongsArraySafely(payload)
+    assertEquals(3, decoded.size)
+    assertEquals(195.0, decoded[1].duration, 0.01)
+    assertEquals(0, decoded[1].likesCount)
+    assertEquals("/api/songs/69af0a81/stream", decoded[2].url)
+    assertTrue(api.resolveStreamUrl(decoded[0]).endsWith("/songs/Aankh%20Marey%20Simmba.mp3"))
+  }
 }

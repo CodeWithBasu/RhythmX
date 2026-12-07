@@ -180,9 +180,15 @@ private fun RhythmXRootApp(vm: RhythmXViewModel) {
             currentUserId = authUser?.uid,
             authUser = authUser,
             isPartyActive = party.roomId != null,
+            catalogError = catalog.catalogError,
             themeColors = themeColors,
             resolveUrl = vm.api::resolveUrl,
             onSelectCategory = vm::selectHomeCategory,
+            onRetryCatalog = vm::refreshCatalog,
+            onOpenLibraryTab = {
+              isDockCollapsed = false
+              vm.selectTab(AppTab.LIBRARY)
+            },
             onPlaySong = { song, list -> vm.playSong(song, list, openExpanded = true) },
             onToggleLike = vm::toggleLike,
             onAddToQueue = vm::addToQueue,

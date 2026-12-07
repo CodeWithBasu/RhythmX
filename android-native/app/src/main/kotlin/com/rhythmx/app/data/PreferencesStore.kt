@@ -61,6 +61,9 @@ class PreferencesStore(context: Context) {
   fun loadLocalTracks(): List<SongDto> = readSongList(KEY_LOCAL_TRACKS)
   fun saveLocalTracks(tracks: List<SongDto>) = writeSongList(KEY_LOCAL_TRACKS, tracks)
 
+  fun loadCachedCatalog(): List<SongDto> = readSongList(KEY_CACHED_CATALOG)
+  fun saveCachedCatalog(tracks: List<SongDto>) = writeSongList(KEY_CACHED_CATALOG, tracks.take(150))
+
   var paletteMode: DynamicPaletteMode
     get() = DynamicPaletteMode.fromId(prefs.getString(KEY_PALETTE_MODE, null))
     set(value) = prefs.edit { putString(KEY_PALETTE_MODE, value.id) }
@@ -120,6 +123,7 @@ class PreferencesStore(context: Context) {
     private const val KEY_RECENT_SEARCHES = "recent_searches"
     private const val KEY_RECENT_TRACKS = "recent_tracks"
     private const val KEY_LOCAL_TRACKS = "local_tracks"
+    private const val KEY_CACHED_CATALOG = "cached_catalog_v1"
     private const val KEY_PALETTE_MODE = "palette_mode"
     private const val KEY_VISUALIZER_THEME = "visualizer_theme"
     private const val KEY_STREAMING_QUALITY = "streaming_quality"

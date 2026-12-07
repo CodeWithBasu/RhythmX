@@ -1,22 +1,81 @@
 package com.rhythmx.app.model
 
+import kotlinx.serialization.KSerializer
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.descriptors.PrimitiveKind
+import kotlinx.serialization.descriptors.PrimitiveSerialDescriptor
+import kotlinx.serialization.descriptors.SerialDescriptor
+import kotlinx.serialization.encoding.Decoder
+import kotlinx.serialization.encoding.Encoder
+import kotlinx.serialization.json.JsonDecoder
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.doubleOrNull
+import kotlinx.serialization.json.intOrNull
+
+/**
+ * Decodes numeric seconds (`213`, `213.5`), colon strings (`"03:15"`, `"1:02:05"`),
+ * numeric strings (`"213"`), and JSON `null` gracefully without breaking array decoding.
+ */
+object FlexibleDurationSerializer : KSerializer<Double> {
+  override val descriptor: SerialDescriptor =
+    PrimitiveSerialDescriptor("FlexibleDuration", PrimitiveKind.DOUBLE)
+
+  override fun deserialize(decoder: Decoder): Double {
+    if (decoder !is JsonDecoder) return decoder.decodeDouble()
+    val element = decoder.decodeJsonElement()
+    if (element is JsonNull || element !is JsonPrimitive) return 0.0
+    element.doubleOrNull?.let { return it.coerceAtLeast(0.0) }
+    val raw = element.content.trim()
+    if (raw.isBlank()) return 0.0
+    raw.toDoubleOrNull()?.let { return it.coerceAtLeast(0.0) }
+    if (':' in raw) {
+      val parts = raw.split(':').mapNotNull { it.trim().toDoubleOrNull() }
+      if (parts.size == 2) return (parts[0] * 60.0 + parts[1]).coerceAtLeast(0.0)
+      if (parts.size == 3) return (parts[0] * 3600.0 + parts[1] * 60.0 + parts[2]).coerceAtLeast(0.0)
+    }
+    return 0.0
+  }
+
+  override fun serialize(encoder: Encoder, value: Double) = encoder.encodeDouble(value)
+}
+
+object FlexibleIntSerializer : KSerializer<Int> {
+  override val descriptor: SerialDescriptor =
+    PrimitiveSerialDescriptor("FlexibleInt", PrimitiveKind.INT)
+
+  override fun deserialize(decoder: Decoder): Int {
+    if (decoder !is JsonDecoder) return decoder.decodeInt()
+    val element = decoder.decodeJsonElement()
+    if (element is JsonNull || element !is JsonPrimitive) return 0
+    return element.intOrNull
+      ?: element.doubleOrNull?.toInt()
+      ?: element.content.trim().toIntOrNull()
+      ?: 0
+  }
+
+  override fun serialize(encoder: Encoder, value: Int) = encoder.encodeInt(value)
+}
 
 @Serializable
 data class SongDto(
   val id: String = "",
+  val _id: String? = null,
   val title: String = "",
   val artist: String = "Unknown Artist",
   val language: String = "Unknown",
   val mood: String? = null,
   val url: String = "",
   val imageUrl: String? = null,
+  @Serializable(with = FlexibleDurationSerializer::class)
   val duration: Double = 0.0,
+  @Serializable(with = FlexibleIntSerializer::class)
   val likesCount: Int = 0,
   val uploadedBy: String? = null,
   val isLocal: Boolean = false,
 ) {
-  val songKey: String get() = id.ifBlank { title }
+  val resolvedId: String get() = id.ifBlank { _id.orEmpty() }
+  val songKey: String get() = resolvedId.ifBlank { title }
   val cleanTitle: String get() = title.removePrefix("~/").trim()
   val resolvedArtist: String
     get() {

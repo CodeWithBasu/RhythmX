@@ -330,9 +330,12 @@ fun HomeScreen(
   currentUserId: String?,
   authUser: AuthUserSnapshot?,
   isPartyActive: Boolean,
+  catalogError: String? = null,
   themeColors: DynamicThemeColors,
   resolveUrl: (String?) -> String,
   onSelectCategory: (HomeCategory) -> Unit,
+  onRetryCatalog: () -> Unit = {},
+  onOpenLibraryTab: () -> Unit = {},
   onPlaySong: (SongDto, List<SongDto>) -> Unit,
   onToggleLike: (SongDto) -> Unit,
   onAddToQueue: (SongDto) -> Unit,
@@ -632,6 +635,55 @@ fun HomeScreen(
           onPlaySong = onPlaySong,
           modifier = Modifier.padding(top = 6.dp),
         )
+      }
+
+      if (songs.isEmpty()) {
+        item(key = "home-empty-error") {
+          Column(
+            modifier = Modifier
+              .fillMaxWidth()
+              .padding(horizontal = 18.dp, vertical = 18.dp)
+              .clip(RoundedCornerShape(24.dp))
+              .background(Color.White.copy(alpha = 0.06f))
+              .border(1.dp, RhythmRose.copy(alpha = 0.4f), RoundedCornerShape(24.dp))
+              .padding(22.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+          ) {
+            Text(
+              text = if (catalogError != null) "Unable to load songs" else "No songs loaded yet",
+              color = Color.White,
+              fontSize = 16.sp,
+              fontWeight = FontWeight.Bold,
+            )
+            Text(
+              text = catalogError ?: "Pull or tap Retry to fetch tracks, or open your Offline Library.",
+              color = Color.White.copy(alpha = 0.65f),
+              fontSize = 12.sp,
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+              Box(
+                modifier = Modifier
+                  .clip(CircleShape)
+                  .background(Brush.horizontalGradient(listOf(RhythmRed, RhythmRose)))
+                  .clickable(onClick = onRetryCatalog)
+                  .padding(horizontal = 18.dp, vertical = 9.dp),
+              ) {
+                Text("Retry", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+              }
+              Box(
+                modifier = Modifier
+                  .clip(CircleShape)
+                  .background(Color.White.copy(alpha = 0.1f))
+                  .border(1.dp, Color.White.copy(alpha = 0.16f), CircleShape)
+                  .clickable(onClick = onOpenLibraryTab)
+                  .padding(horizontal = 16.dp, vertical = 9.dp),
+              ) {
+                Text("Offline Studio", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+              }
+            }
+          }
+        }
       }
 
       if (activeCategory == HomeCategory.ALL) {
