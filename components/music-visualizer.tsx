@@ -19,6 +19,7 @@ import { WavyScrubber } from "@/components/ui/wavy-scrubber";
 import { EngagementSuiteHub, LiveChatPanel, type ChatMessageItem } from "@/components/ui/engagement-suite";
 import { API_BASE } from "@/lib/api-base";
 import { uploadMediaAsset } from "@/lib/audio-upload";
+import { extractCanonicalBaseTitle, extractPrimaryArtistKey, rankAndDeduplicateTracks } from "@/lib/track-ranking";
 import {
   artworkCache,
   computeDynamicThemeColors,
@@ -2641,7 +2642,14 @@ export default function Component() {
   }, []);
 
   const filteredSearchSongs = useMemo(
-    () => (searchQuery.trim() ? songs.filter((s) => matchesSearchTerm(s, searchQuery)) : []),
+    () =>
+      searchQuery.trim()
+        ? rankAndDeduplicateTracks(
+            songs.filter((s) => matchesSearchTerm(s, searchQuery)),
+            searchQuery,
+            60
+          )
+        : [],
     [songs, searchQuery, matchesSearchTerm]
   );
 
@@ -4502,12 +4510,26 @@ export default function Component() {
                     </section>
                   </div>
                 ) : (() => {
+                  const localIds = new Set(
+                    filteredSearchSongs.map((s) => String(s.id || s._id || '')).filter(Boolean)
+                  );
+                  const localUrls = new Set(
+                    filteredSearchSongs.map((s) => String(s.url || '').trim().toLowerCase()).filter(Boolean)
+                  );
                   const localKeys = new Set(
-                    filteredSearchSongs.map((s) => `${String(s.title || '').toLowerCase()}::${resolveSongArtist(s).toLowerCase()}`)
+                    filteredSearchSongs.map((s) => {
+                      const artist = resolveSongArtist(s);
+                      return `${extractCanonicalBaseTitle(s.title || '', artist)}::${extractPrimaryArtistKey(s.title || '', artist)}`;
+                    })
                   );
-                  const worldMatches = discoverTracks.filter(
-                    (s) => !localKeys.has(`${String(s.title || '').toLowerCase()}::${String(s.artist || '').toLowerCase()}`)
-                  );
+                  const worldMatches = discoverTracks.filter((s) => {
+                    const id = String(s.id || s._id || '');
+                    const url = String(s.url || '').trim().toLowerCase();
+                    if ((id && localIds.has(id)) || (url && localUrls.has(url))) return false;
+                    const artist = String(s.artist || '');
+                    const key = `${extractCanonicalBaseTitle(s.title || '', artist)}::${extractPrimaryArtistKey(s.title || '', artist)}`;
+                    return !localKeys.has(key);
+                  });
                   return (
                     <div className="space-y-6">
                       <div className="flex items-center justify-between">

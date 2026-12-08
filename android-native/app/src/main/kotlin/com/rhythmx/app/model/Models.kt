@@ -12,6 +12,7 @@ import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.intOrNull
+import java.text.Normalizer
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
@@ -554,5 +555,200 @@ object PartySyncEngine {
       )
     }
     return SyncDecision.Locked(speed = safeBase)
+  }
+}
+
+/**
+ * Pure Kotlin original-first ranking & deduplication engine matching `/api/discover`:
+ * keeps genuine studio originals ranked #1, merges duplicate soundtrack tags
+ * (`(From "Movie")`), and strips unsolicited cover/slowed/relight/mashup clutter
+ * unless explicitly requested in the query.
+ */
+object TrackRanking {
+  enum class DerivativeLevel { ORIGINAL, OFFICIAL_ALT, DERIVATIVE }
+
+  private val EXPLICIT_VARIANT_QUERY = Regex(
+    """\b(remix|rmx|relight|rework|flip|bootleg|club mix|lofi|lo-fi|slowed|reverb|sped up|nightcore|8d|cover|karaoke|instrumental|acoustic|unplugged|live|reprise|mashup|female version|male version|female|vocals|a cappella|version|edit)\b""",
+    RegexOption.IGNORE_CASE,
+  )
+  private val SPAM_DERIVATIVE = Regex(
+    """\b(cover|cover of|relight|slowed|reverb|reverb[ed]*|lofi|lo-fi|sped up|nightcore|8d|karaoke|instrumental|mashup|female version|male version|female reply|reply version|edit audio|ringtone|bgm|tribute|parody|chipmunk)\b""",
+    RegexOption.IGNORE_CASE,
+  )
+  private val OFFICIAL_ALT_VERSION = Regex(
+    """\b(remix|rmx|club mix|acoustic|unplugged|live|reprise|radio edit|extended mix|vocals|a cappella|different version|kannada version|tamil version|telugu version|malayalam version|hindi version|english version)\b""",
+    RegexOption.IGNORE_CASE,
+  )
+  private val SOUNDTRACK_SUFFIX = Regex(
+    """\s*[\[(](?:from\s+["'“”]?[^)\]]+["'“”]?|original motion picture soundtrack|ost|motion picture|title track|featured in[^)\]]*)[\])]""",
+    RegexOption.IGNORE_CASE,
+  )
+  private val SUSPICIOUS_REUPLOADER = Regex(
+    """\b(slow hindi|tuneit|lofi|reverb|slowvii|luckymuzzic|sirchox|alone lofi|echo vibe|also holic|dj remix|ringtone)\b""",
+    RegexOption.IGNORE_CASE,
+  )
+
+  fun decodeHtml(input: String): String =
+    input
+      .replace("&amp;", "&")
+      .replace("&quot;", "\"")
+      .replace("&#039;", "'")
+      .replace("&apos;", "'")
+      .replace("&#39;", "'")
+      .replace("&lt;", "<")
+      .replace("&gt;", ">")
+      .trim()
+
+  fun normalizeTokens(input: String): List<String> {
+    val folded = Normalizer.normalize(decodeHtml(input), Normalizer.Form.NFKD)
+      .replace(Regex("[\\p{InCombiningDiacriticalMarks}]"), "")
+      .lowercase()
+      .replace(Regex("[^a-z0-9]+"), " ")
+      .trim()
+    if (folded.isBlank()) return emptyList()
+    return folded.split(Regex("\\s+")).filter { it.isNotBlank() }
+  }
+
+  fun canonicalBaseTitle(rawTitle: String, rawArtist: String = ""): String {
+    val stripped = decodeHtml(rawTitle).replace(SOUNDTRACK_SUFFIX, " ")
+    val cleaned = MetadataCleaner.clean(stripped, decodeHtml(rawArtist))
+    return normalizeTokens(cleaned.cleanTitle).joinToString(" ")
+  }
+
+  fun artistTokenSet(rawTitle: String, rawArtist: String = ""): Set<String> {
+    val cleaned = MetadataCleaner.clean(decodeHtml(rawTitle), decodeHtml(rawArtist))
+    val combined = listOf(cleaned.primaryArtist, cleaned.cleanArtist) + cleaned.featuredArtists
+    return normalizeTokens(combined.joinToString(" ")).filter { it.length >= 2 }.toSet()
+  }
+
+  fun primaryArtistKey(rawTitle: String, rawArtist: String = ""): String {
+    val cleaned = MetadataCleaner.clean(decodeHtml(rawTitle), decodeHtml(rawArtist))
+    val first = cleaned.primaryArtist.ifBlank { cleaned.cleanArtist }.split('&', ',').firstOrNull().orEmpty().trim()
+    return normalizeTokens(first).take(2).joinToString(" ")
+  }
+
+  fun classifyDerivativeLevel(title: String, artist: String = ""): DerivativeLevel {
+    val safeTitle = decodeHtml(title)
+    val safeArtist = decodeHtml(artist)
+    if (SPAM_DERIVATIVE.containsMatchIn(safeTitle) || SUSPICIOUS_REUPLOADER.containsMatchIn(safeArtist)) {
+      return DerivativeLevel.DERIVATIVE
+    }
+    if (OFFICIAL_ALT_VERSION.containsMatchIn(safeTitle)) {
+      return DerivativeLevel.OFFICIAL_ALT
+    }
+    return DerivativeLevel.ORIGINAL
+  }
+
+  fun queryWantsVariant(query: String): Boolean =
+    EXPLICIT_VARIANT_QUERY.containsMatchIn(decodeHtml(query))
+
+  fun scoreRelevance(song: SongDto, rawQuery: String): Int {
+    val cleanTitle = decodeHtml(song.title)
+    val cleanArtist = decodeHtml(song.resolvedArtist)
+    val baseTitle = canonicalBaseTitle(cleanTitle, cleanArtist)
+    val titleTokens = normalizeTokens(cleanTitle)
+    val baseTitleTokens = normalizeTokens(baseTitle)
+    val artistTokens = normalizeTokens(cleanArtist)
+    val queryTokens = normalizeTokens(rawQuery)
+    val wantsVariant = queryWantsVariant(rawQuery)
+    val level = classifyDerivativeLevel(cleanTitle, cleanArtist)
+
+    var score = 0
+    if (!song.isExternal) score += 140
+    score += when (level) {
+      DerivativeLevel.ORIGINAL -> 240
+      DerivativeLevel.OFFICIAL_ALT -> if (wantsVariant) 120 else -180
+      DerivativeLevel.DERIVATIVE -> if (wantsVariant) 80 else -460
+    }
+    if (!song.imageUrl.isNullOrBlank()) score += 15
+    if (queryTokens.isEmpty()) return score
+
+    val queryJoined = queryTokens.joinToString(" ")
+    val fullTitleNorm = titleTokens.joinToString(" ")
+    val titleSet = titleTokens.toSet()
+    val artistSet = artistTokens.toSet()
+
+    score += when {
+      baseTitle == queryJoined || fullTitleNorm == queryJoined -> 360
+      baseTitleTokens.isNotEmpty() && baseTitleTokens.all { it in queryTokens } -> 270
+      baseTitle.startsWith(queryJoined) || fullTitleNorm.startsWith(queryJoined) -> 190
+      else -> 0
+    }
+
+    var matchedTitle = 0
+    var matchedArtist = 0
+    for (qt in queryTokens) {
+      if (qt in titleSet || titleTokens.any { it.startsWith(qt) }) {
+        matchedTitle += 1
+      } else if (qt in artistSet || artistTokens.any { it.startsWith(qt) }) {
+        matchedArtist += 1
+      }
+    }
+    score += matchedTitle * 65
+    score += matchedArtist * 85
+    if (matchedTitle == 0 && matchedArtist == 0) {
+      score -= 220
+    } else if (matchedTitle > 0 && matchedArtist > 0) {
+      score += 130
+    }
+
+    if (wantsVariant) {
+      for (qt in queryTokens) {
+        if (EXPLICIT_VARIANT_QUERY.containsMatchIn(qt) && qt in titleSet) {
+          score += 180
+        }
+      }
+    }
+    score -= minOf(40, cleanTitle.length / 4)
+    return score
+  }
+
+  private fun shareArtist(a: Set<String>, b: Set<String>): Boolean {
+    if (a.isEmpty() || b.isEmpty()) return a.isEmpty() && b.isEmpty()
+    return a.any { it in b }
+  }
+
+  fun rankAndDeduplicate(
+    songs: List<SongDto>,
+    rawQuery: String = "",
+    limit: Int = songs.size.coerceAtLeast(1),
+  ): List<SongDto> {
+    if (songs.isEmpty()) return emptyList()
+    val wantsVariant = queryWantsVariant(rawQuery)
+    data class Scored(val song: SongDto, val idx: Int, val level: DerivativeLevel, val score: Int)
+    val scored = songs.mapIndexed { idx, song ->
+      Scored(song, idx, classifyDerivativeLevel(song.title, song.resolvedArtist), scoreRelevance(song, rawQuery))
+    }.sortedWith(compareByDescending<Scored> { it.score }.thenBy { it.idx })
+
+    val hasOriginal = scored.any { it.level == DerivativeLevel.ORIGINAL && it.score > 150 }
+    val out = ArrayList<SongDto>(minOf(limit, scored.size))
+    val seenUrls = HashSet<String>()
+    val acceptedOriginals = HashMap<String, MutableList<Set<String>>>()
+    val seenVariants = HashSet<String>()
+
+    for (item in scored) {
+      if (!wantsVariant && hasOriginal && item.level == DerivativeLevel.DERIVATIVE) continue
+      if (rawQuery.isBlank() && item.level == DerivativeLevel.DERIVATIVE) continue
+
+      val urlKey = item.song.url.trim().lowercase()
+      if (urlKey.isNotEmpty() && !seenUrls.add(urlKey)) continue
+
+      val baseTitle = canonicalBaseTitle(item.song.title, item.song.resolvedArtist)
+      val artistTokens = artistTokenSet(item.song.title, item.song.resolvedArtist)
+
+      if (item.level == DerivativeLevel.ORIGINAL && baseTitle.isNotEmpty()) {
+        val priors = acceptedOriginals.getOrPut(baseTitle) { mutableListOf() }
+        if (priors.any { shareArtist(it, artistTokens) }) continue
+        priors.add(artistTokens)
+      } else if (baseTitle.isNotEmpty()) {
+        val variantNorm = normalizeTokens(item.song.title).joinToString(" ")
+        val variantKey = "$variantNorm::${primaryArtistKey(item.song.title, item.song.resolvedArtist)}"
+        if (!seenVariants.add(variantKey)) continue
+      }
+
+      out.add(item.song)
+      if (out.size >= limit) break
+    }
+    return out
   }
 }

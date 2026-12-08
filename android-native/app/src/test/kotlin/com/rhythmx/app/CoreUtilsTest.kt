@@ -15,6 +15,7 @@ import com.rhythmx.app.model.HomeCategory
 import com.rhythmx.app.model.MetadataCleaner
 import com.rhythmx.app.model.PartySyncEngine
 import com.rhythmx.app.model.SongDto
+import com.rhythmx.app.model.TrackRanking
 import com.rhythmx.app.model.categorizeSongs
 import com.rhythmx.app.model.extractPartyRoomId
 import com.rhythmx.app.ui.theme.Rgb
@@ -272,5 +273,32 @@ class CoreUtilsTest {
       isSnapWindow = true,
     )
     assertTrue(postBufferSnap is PartySyncEngine.SyncDecision.HardSeek)
+  }
+
+  @Test
+  fun `trackRanking promotes authentic originals over covers and collapses duplicate copies`() {
+    val alfaazPool = listOf(
+      SongDto(id = "1", title = "Alfaaz (Alan Walker Relight)", artist = "Alan Walker, Hamza Malik", url = "https://a/1", isExternal = true),
+      SongDto(id = "2", title = "Alfaaz - Acoustic", artist = "Hamza Malik, Atif Khan", url = "https://a/2", isExternal = true),
+      SongDto(id = "3", title = "Alfaaz (Female Version)", artist = "Tuneit, Ajima", url = "https://a/3", isExternal = true),
+      SongDto(id = "4", title = "Alfaaz (Cover of Hamza Mailk &amp; Zain Zohaib)", artist = "Teesh Beats", url = "https://a/4", isExternal = true),
+      SongDto(id = "5", title = "ALFAAZ", artist = "Toshit Saini, Samaya", url = "https://a/5", isExternal = true),
+      SongDto(id = "db1", title = "Alfaaz", artist = "Hamza Malik & Zain Zohaib", url = "https://res.cloudinary.com/demo/alfaaz.m4a", isExternal = false),
+    )
+    val ranked = TrackRanking.rankAndDeduplicate(alfaazPool, "Alfaaz Hamza Malik", limit = 10)
+    assertEquals("db1", ranked.first().id)
+    assertFalse(ranked.any { it.title.contains("Cover", ignoreCase = true) || it.title.contains("Female", ignoreCase = true) })
+
+    val acousticRanked = TrackRanking.rankAndDeduplicate(alfaazPool, "Alfaaz Acoustic", limit = 10)
+    assertEquals("2", acousticRanked.first().id)
+
+    val raanjhanPool = listOf(
+      SongDto(id = "r1", title = "Raanjhan (From &quot;Do Patti&quot;)", artist = "Parampara Tandon, Sachet-Parampara", url = "https://r/1", isExternal = true),
+      SongDto(id = "r2", title = "Raanjhan", artist = "Sachet-Parampara, Parampara Tandon", url = "https://r/2", isExternal = true),
+      SongDto(id = "r3", title = "Raanjhan (Slowed + Reverb)", artist = "DJ Lofi", url = "https://r/3", isExternal = true),
+    )
+    val dedupedRaanjhan = TrackRanking.rankAndDeduplicate(raanjhanPool, "Raanjhan", limit = 10)
+    assertEquals(1, dedupedRaanjhan.size)
+    assertEquals("r2", dedupedRaanjhan.first().id)
   }
 }

@@ -1,4 +1,6 @@
 import { NextResponse } from 'next/server';
+import clientPromise from '@/lib/mongodb';
+import { rankAndDeduplicateTracks } from '@/lib/track-ranking';
 import { LRUCache } from 'lru-cache';
 import { decryptDesEcbBase64 } from '@/lib/des-ecb';
 import { handleCorsPreflight, withCors } from '@/lib/api-utils';
@@ -7,6 +9,7 @@ export const dynamic = 'force-dynamic';
 
 export interface DiscoverTrack {
   id: string;
+  _id?: string;
   title: string;
   artist: string;
   language: string;
@@ -15,8 +18,8 @@ export interface DiscoverTrack {
   imageUrl: string | null;
   duration: number;
   likesCount: number;
-  source: 'saavn' | 'audius';
-  isExternal: true;
+  source: 'saavn' | 'audius' | 'rhythmx';
+  isExternal: boolean;
   album?: string;
   year?: string;
 }
@@ -208,7 +211,7 @@ export async function GET(request: Request) {
 
     const categoryQueries = CATEGORY_QUERY_LISTS[category] || CATEGORY_QUERY_LISTS.trending;
     const resolvedQuery = rawQuery || categoryQueries.join(' • ');
-    const cacheKey = `${(rawQuery || `cat:${category || 'trending'}`).toLowerCase()}::${limit}`;
+    const cacheKey = `${(rawQuery || `cat:${category || 'trending'}`).toLowerCase()}::${limit}:v2`;
 
     const cached = discoverCache.get(cacheKey);
     if (cached) {
@@ -217,7 +220,9 @@ export async function GET(request: Request) {
     }
 
     const queryList = rawQuery ? [rawQuery] : categoryQueries;
-    const perQuerySaavnLimit = Math.min(20, Math.ceil(limit / queryList.length) + 4);
+    const perQuerySaavnLimit = rawQuery
+      ? Math.min(32, Math.max(limit * 2, 24))
+      : Math.min(20, Math.ceil(limit / queryList.length) + 6);
     const includeAudius =
       !rawQuery && category === 'instrumental'
         ? true
@@ -249,15 +254,66 @@ export async function GET(request: Request) {
       fallbackAudius = await queryAudiusTracks(queryList[0], 8).catch(() => []);
     }
 
-    const seenKeys = new Set<string>();
-    const combined: DiscoverTrack[] = [];
-    for (const track of [...saavnTracks, ...fallbackAudius]) {
-      const key = `${track.title.toLowerCase()}::${track.artist.toLowerCase()}`;
-      if (seenKeys.has(key)) continue;
-      seenKeys.add(key);
-      combined.push(track);
-      if (combined.length >= limit) break;
+    let catalogMatches: DiscoverTrack[] = [];
+    if (rawQuery) {
+      try {
+        const tokens = rawQuery
+          .split(/\s+/)
+          .map((t) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
+          .filter(Boolean)
+          .slice(0, 5);
+        if (tokens.length > 0) {
+          const client = await clientPromise;
+          const db = client.db('RhythmX');
+          const tokenFilters = tokens.flatMap((t) => {
+            const rx = new RegExp(t, 'i');
+            return [{ title: rx }, { artist: rx }];
+          });
+          const docs = await db
+            .collection('songs')
+            .find(
+              { $or: tokenFilters },
+              {
+                projection: {
+                  title: 1,
+                  artist: 1,
+                  language: 1,
+                  mood: 1,
+                  url: 1,
+                  imageUrl: 1,
+                  duration: 1,
+                  likesCount: 1,
+                },
+              }
+            )
+            .limit(40)
+            .toArray();
+          catalogMatches = docs.map((d) => ({
+            id: String(d._id),
+            _id: String(d._id),
+            title: String(d.title || 'Unknown Title'),
+            artist: String(d.artist || 'RhythmX'),
+            language: String(d.language || 'Hindi'),
+            mood: d.mood ? String(d.mood) : null,
+            url: String(d.url || ''),
+            imageUrl: d.imageUrl ? String(d.imageUrl) : null,
+            duration: Number(d.duration) || 0,
+            likesCount: Number(d.likesCount) || 0,
+            isExternal: false,
+            source: 'rhythmx',
+          }));
+        }
+      } catch (dbErr) {
+        console.warn('[API] /api/discover Mongo match skipped:', dbErr);
+      }
     }
+
+    const mergedPool: DiscoverTrack[] = [...catalogMatches, ...saavnTracks, ...fallbackAudius];
+    const combined: DiscoverTrack[] = rankAndDeduplicateTracks(
+      mergedPool,
+      rawQuery,
+      limit
+    );
 
     if (combined.length > 0) {
       discoverCache.set(cacheKey, combined);

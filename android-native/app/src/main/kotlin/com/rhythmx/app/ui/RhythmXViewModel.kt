@@ -840,9 +840,14 @@ class RhythmXViewModel(application: Application) : AndroidViewModel(application)
       val tracks = runCatching {
         api.searchUnlimitedCatalog(query = cleanQuery, category = safeCat, limit = 24)
       }.getOrDefault(emptyList())
+      val ranked = com.rhythmx.app.model.TrackRanking.rankAndDeduplicate(
+        songs = tracks,
+        rawQuery = cleanQuery,
+        limit = 24,
+      )
       _catalog.update { state ->
         state.copy(
-          discoverResults = tracks,
+          discoverResults = ranked,
           isDiscoverLoading = false,
         )
       }
@@ -856,9 +861,14 @@ class RhythmXViewModel(application: Application) : AndroidViewModel(application)
     homeWorldJob?.cancel()
     _catalog.update { it.copy(homeWorldCategory = safeCat, isHomeWorldLoading = true) }
     homeWorldJob = viewModelScope.launch {
-      val tracks = runCatching {
+      val rawTracks = runCatching {
         api.searchUnlimitedCatalog(query = "", category = safeCat, limit = 14)
       }.getOrDefault(emptyList())
+      val tracks = com.rhythmx.app.model.TrackRanking.rankAndDeduplicate(
+        songs = rawTracks,
+        rawQuery = "",
+        limit = 14,
+      )
       _catalog.update { state ->
         state.copy(
           homeWorldMix = if (tracks.isNotEmpty()) tracks else state.homeWorldMix,
@@ -871,10 +881,14 @@ class RhythmXViewModel(application: Application) : AndroidViewModel(application)
   fun isSavedInLibrary(song: SongDto): Boolean {
     if (!song.isExternal) return true
     val u = song.url.trim().lowercase()
-    val t = song.cleanTitle.trim().lowercase()
-    return _catalog.value.songs.any {
-      (u.isNotBlank() && it.url.trim().lowercase() == u) ||
-        (t.isNotBlank() && it.cleanTitle.trim().lowercase() == t)
+    val candBase = com.rhythmx.app.model.TrackRanking.canonicalBaseTitle(song.title, song.resolvedArtist)
+    val candArtists = com.rhythmx.app.model.TrackRanking.artistTokenSet(song.title, song.resolvedArtist)
+    return _catalog.value.songs.any { existing ->
+      if (u.isNotBlank() && existing.url.trim().lowercase() == u) return@any true
+      val exBase = com.rhythmx.app.model.TrackRanking.canonicalBaseTitle(existing.title, existing.resolvedArtist)
+      if (candBase.isBlank() || exBase != candBase) return@any false
+      val exArtists = com.rhythmx.app.model.TrackRanking.artistTokenSet(existing.title, existing.resolvedArtist)
+      candArtists.isEmpty() || exArtists.isEmpty() || candArtists.any { it in exArtists }
     }
   }
 

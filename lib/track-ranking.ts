@@ -1,0 +1,257 @@
+import { cleanTrackMetadata } from './metadata-cleaner';
+
+export interface RankableTrack {
+  id?: string;
+  _id?: string;
+  title: string;
+  artist?: string;
+  url?: string;
+  imageUrl?: string | null;
+  language?: string;
+  mood?: string | null;
+  duration?: number;
+  likesCount?: number;
+  isExternal?: boolean;
+  source?: string;
+}
+
+const EXPLICIT_VARIANT_QUERY_REGEX =
+  /\b(remix|rmx|relight|rework|flip|bootleg|club mix|lofi|lo-fi|slowed|reverb|sped up|nightcore|8d|cover|karaoke|instrumental|acoustic|unplugged|live|reprise|mashup|female version|male version|female|vocals|a cappella|version|edit)\b/i;
+
+const SPAM_DERIVATIVE_REGEX =
+  /\b(cover|cover of|relight|slowed|reverb|reverbs?|reverb[ed]*|lofi|lo-fi|sped up|nightcore|8d|karaoke|instrumental|mashup|female version|male version|female reply|reply version|edit audio|ringtone|bgm|tribute|parody|chipmunk)\b/i;
+
+const OFFICIAL_ALT_VERSION_REGEX =
+  /\b(remix|rmx|club mix|acoustic|unplugged|live|reprise|radio edit|extended mix|vocals|a cappella|different version|kannada version|tamil version|telugu version|malayalam version|hindi version|english version)\b/i;
+
+const SOUNDTRACK_SUFFIX_REGEX =
+  /\s*[\[(](?:from\s+["'“”]?[^)\]]+["'“”]?|original motion picture soundtrack|ost|motion picture|title track|featured in[^)\]]*)[\])]/gi;
+
+const SUSPICIOUS_REUPLOADER_REGEX =
+  /\b(slow hindi|tuneit|lofi|reverb|slowvii|luckymuzzic|sirchox|alone lofi|echo vibe|also holic|dj remix|ringtone)\b/i;
+
+export function decodeHtmlText(input: string): string {
+  return String(input || '')
+    .replace(/&amp;/g, '&')
+    .replace(/&quot;/g, '"')
+    .replace(/&#039;|&apos;|&#39;/g, "'")
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .trim();
+}
+
+export function normalizeSearchTokens(input: string): string[] {
+  const clean = decodeHtmlText(input)
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim();
+  if (!clean) return [];
+  return clean.split(/\s+/).filter(Boolean);
+}
+
+export function extractCanonicalBaseTitle(rawTitle: string, rawArtist = ''): string {
+  const withoutSoundtrack = decodeHtmlText(rawTitle).replace(SOUNDTRACK_SUFFIX_REGEX, ' ');
+  const cleaned = cleanTrackMetadata(withoutSoundtrack, decodeHtmlText(rawArtist));
+  return normalizeSearchTokens(cleaned.cleanTitle).join(' ');
+}
+
+export function extractPrimaryArtistKey(rawTitle: string, rawArtist = ''): string {
+  const cleaned = cleanTrackMetadata(decodeHtmlText(rawTitle), decodeHtmlText(rawArtist));
+  const firstArtist = (cleaned.primaryArtist || cleaned.cleanArtist || '')
+    .split(/[&,]/)[0]
+    .trim();
+  const tokens = normalizeSearchTokens(firstArtist);
+  return tokens.slice(0, 2).join(' ');
+}
+
+export function classifyDerivativeLevel(title: string, artist = ''): 'original' | 'official_alt' | 'derivative' {
+  const safeTitle = decodeHtmlText(title);
+  const safeArtist = decodeHtmlText(artist);
+  if (SPAM_DERIVATIVE_REGEX.test(safeTitle) || SUSPICIOUS_REUPLOADER_REGEX.test(safeArtist)) {
+    return 'derivative';
+  }
+  const cleaned = cleanTrackMetadata(safeTitle, safeArtist);
+  if (cleaned.version) {
+    if (
+      cleaned.version.type === 'COVER' ||
+      cleaned.version.type === 'SLOWED' ||
+      cleaned.version.type === 'SPED_UP' ||
+      cleaned.version.type === 'INSTRUMENTAL'
+    ) {
+      return 'derivative';
+    }
+    return 'official_alt';
+  }
+  if (OFFICIAL_ALT_VERSION_REGEX.test(safeTitle)) {
+    return 'official_alt';
+  }
+  return 'original';
+}
+
+export function queryExplicitlyWantsVariant(query: string): boolean {
+  return EXPLICIT_VARIANT_QUERY_REGEX.test(decodeHtmlText(query));
+}
+
+export function scoreTrackRelevance<T extends RankableTrack>(track: T, rawQuery: string): number {
+  const cleanTitle = decodeHtmlText(track.title || '');
+  const cleanArtist = decodeHtmlText(track.artist || '');
+  const baseTitle = extractCanonicalBaseTitle(cleanTitle, cleanArtist);
+  const titleTokens = normalizeSearchTokens(cleanTitle);
+  const baseTitleTokens = normalizeSearchTokens(baseTitle);
+  const artistTokens = normalizeSearchTokens(cleanArtist);
+  const queryTokens = normalizeSearchTokens(rawQuery);
+  const wantsVariant = queryExplicitlyWantsVariant(rawQuery);
+  const derivLevel = classifyDerivativeLevel(cleanTitle, cleanArtist);
+
+  let score = 0;
+
+  if (!track.isExternal) {
+    score += 140;
+  }
+
+  if (derivLevel === 'original') {
+    score += 240;
+  } else if (derivLevel === 'official_alt') {
+    score += wantsVariant ? 120 : -180;
+  } else {
+    score += wantsVariant ? 80 : -460;
+  }
+
+  if (track.imageUrl) score += 15;
+
+  if (queryTokens.length === 0) {
+    return score;
+  }
+
+  const queryJoined = queryTokens.join(' ');
+  const fullTitleNorm = titleTokens.join(' ');
+  const titleSet = new Set(titleTokens);
+  const artistSet = new Set(artistTokens);
+
+  if (baseTitle === queryJoined || fullTitleNorm === queryJoined) {
+    score += 360;
+  } else if (baseTitleTokens.length > 0 && baseTitleTokens.every((t) => queryTokens.includes(t))) {
+    // Query starts with or contains full song title plus artist tokens (e.g. "Alfaaz Hamza Malik")
+    score += 270;
+  } else if (baseTitle.startsWith(queryJoined) || fullTitleNorm.startsWith(queryJoined)) {
+    score += 190;
+  }
+
+  let matchedTitleTokens = 0;
+  let matchedArtistTokens = 0;
+  for (const qt of queryTokens) {
+    if (titleSet.has(qt) || titleTokens.some((tt) => tt.startsWith(qt))) {
+      matchedTitleTokens += 1;
+    } else if (artistSet.has(qt) || artistTokens.some((at) => at.startsWith(qt))) {
+      matchedArtistTokens += 1;
+    }
+  }
+
+  score += matchedTitleTokens * 65;
+  score += matchedArtistTokens * 85;
+
+  if (matchedTitleTokens === 0 && matchedArtistTokens === 0) {
+    score -= 220;
+  } else if (matchedTitleTokens > 0 && matchedArtistTokens > 0) {
+    score += 130;
+  }
+
+  if (wantsVariant) {
+    for (const qt of queryTokens) {
+      if (EXPLICIT_VARIANT_QUERY_REGEX.test(qt) && titleSet.has(qt)) {
+        score += 180;
+      }
+    }
+  }
+
+  // Prefer cleaner shorter canonical titles on exact ties (e.g. "Raanjhan" over "Raanjhan (From ...)")
+  score -= Math.min(40, Math.floor(cleanTitle.length / 4));
+
+  return score;
+}
+
+function extractArtistTokenSet(rawTitle: string, rawArtist = ''): Set<string> {
+  const cleaned = cleanTrackMetadata(decodeHtmlText(rawTitle), decodeHtmlText(rawArtist));
+  const combined = [cleaned.primaryArtist, cleaned.cleanArtist, ...cleaned.featuredArtists].join(' ');
+  return new Set(normalizeSearchTokens(combined).filter((tok) => tok.length >= 2));
+}
+
+function tracksShareSameArtist(a: Set<string>, b: Set<string>): boolean {
+  if (a.size === 0 || b.size === 0) return a.size === b.size;
+  for (const tok of a) {
+    if (b.has(tok)) return true;
+  }
+  return false;
+}
+
+/**
+ * Ranks tracks original-first, collapses duplicate/soundtrack copies sharing the same
+ * canonical base title + overlapping artist tokens, and filters unsolicited covers/slowed/mashup
+ * clutter when genuine originals match the query.
+ */
+export function rankAndDeduplicateTracks<T extends RankableTrack>(
+  tracks: T[],
+  rawQuery = '',
+  limit = tracks.length || 24
+): T[] {
+  const wantsVariant = queryExplicitlyWantsVariant(rawQuery);
+  const scored = tracks.map((track, idx) => ({
+    track,
+    idx,
+    level: classifyDerivativeLevel(track.title || '', track.artist || ''),
+    score: scoreTrackRelevance(track, rawQuery),
+  }));
+
+  scored.sort((a, b) => {
+    if (b.score !== a.score) return b.score - a.score;
+    return a.idx - b.idx;
+  });
+
+  const hasOriginal = scored.some((item) => item.level === 'original' && item.score > 150);
+
+  const deduped: T[] = [];
+  const seenUrls = new Set<string>();
+  const acceptedOriginalsByBase = new Map<string, Set<string>[]>();
+  const seenVariantKeys = new Set<string>();
+
+  for (const item of scored) {
+    // Drop unsolicited spam derivatives (slowed+reverb, covers, female versions, mashups)
+    // once genuine original studio versions are present.
+    if (!wantsVariant && hasOriginal && item.level === 'derivative') {
+      continue;
+    }
+    // Also drop derivatives during default browse feeds
+    if (!rawQuery.trim() && item.level === 'derivative') {
+      continue;
+    }
+
+    const urlKey = (item.track.url || '').trim().toLowerCase();
+    if (urlKey && seenUrls.has(urlKey)) continue;
+
+    const baseTitle = extractCanonicalBaseTitle(item.track.title || '', item.track.artist || '');
+    const artistTokens = extractArtistTokenSet(item.track.title || '', item.track.artist || '');
+
+    if (item.level === 'original' && baseTitle) {
+      const priorArtists = acceptedOriginalsByBase.get(baseTitle) || [];
+      if (priorArtists.some((prevSet) => tracksShareSameArtist(prevSet, artistTokens))) {
+        continue;
+      }
+      priorArtists.push(artistTokens);
+      acceptedOriginalsByBase.set(baseTitle, priorArtists);
+    } else if (baseTitle) {
+      const variantTitleNorm = normalizeSearchTokens(item.track.title || '').join(' ');
+      const variantKey = `${variantTitleNorm}::${extractPrimaryArtistKey(item.track.title || '', item.track.artist || '')}`;
+      if (seenVariantKeys.has(variantKey)) continue;
+      seenVariantKeys.add(variantKey);
+    }
+
+    if (urlKey) seenUrls.add(urlKey);
+    deduped.push(item.track);
+
+    if (deduped.length >= limit) break;
+  }
+
+  return deduped;
+}
