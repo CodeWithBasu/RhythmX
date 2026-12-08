@@ -581,15 +581,16 @@ fun RhythmArtwork(
   title: String,
   accentColor: Color,
   modifier: Modifier = Modifier,
+  artistHint: String = "",
 ) {
-  val initial = remember(imageUrl, title) {
-    imageUrl?.takeIf { it.isNotBlank() } ?: RhythmXApi.cachedArtworkForTitle(title)
+  val initial = remember(imageUrl, title, artistHint) {
+    imageUrl?.takeIf { it.isNotBlank() } ?: RhythmXApi.cachedArtworkForTitle(title, artistHint)
   }
-  var resolvedArt by remember(imageUrl, title) { mutableStateOf(initial) }
+  var resolvedArt by remember(imageUrl, title, artistHint) { mutableStateOf(initial) }
 
-  LaunchedEffect(imageUrl, title) {
+  LaunchedEffect(imageUrl, title, artistHint) {
     if (resolvedArt.isNullOrBlank() && title.isNotBlank()) {
-      val fetched = RhythmXApi.lookupArtworkCached(title)
+      val fetched = RhythmXApi.lookupArtworkCached(title, artistHint)
       if (!fetched.isNullOrBlank()) resolvedArt = fetched
     }
   }

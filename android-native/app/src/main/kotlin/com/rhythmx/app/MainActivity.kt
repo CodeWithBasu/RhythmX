@@ -395,8 +395,10 @@ private fun RhythmXRootApp(vm: RhythmXViewModel) {
           )
 
           AppTab.MUSIC_FLOW -> {
-            val flowSongs = remember(catalog.songs, catalog.homeWorldMix) {
-              (catalog.songs + catalog.homeWorldMix).distinctBy { it.songKey }
+            val flowSongs = remember(catalog.flowMixTracks, catalog.songs, catalog.homeWorldMix) {
+              catalog.flowMixTracks.ifEmpty {
+                (catalog.songs + catalog.homeWorldMix).distinctBy { it.songKey }.shuffled()
+              }
             }
             MusicFlowScreen(
               songs = flowSongs,

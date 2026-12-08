@@ -55,6 +55,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -105,6 +107,7 @@ data class CatalogSlice(
   val homeWorldCategory: String = "odia",
   val isHomeWorldLoading: Boolean = false,
   val savingExternalKeys: Set<String> = emptySet(),
+  val flowMixTracks: List<SongDto> = emptyList(),
 )
 
 data class LyricsInsightsSlice(
@@ -240,6 +243,7 @@ class RhythmXViewModel(application: Application) : AndroidViewModel(application)
   private var lastArtworkPalette: List<Rgb> = emptyList()
   private var toastJob: Job? = null
   private var connectivityCallback: ConnectivityManager.NetworkCallback? = null
+  private val partySyncMutex = Mutex()
 
   private val pusherClient = PusherSyncClient(
     api = api,
@@ -296,11 +300,31 @@ class RhythmXViewModel(application: Application) : AndroidViewModel(application)
     }
 
     override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+      if (!_party.value.isHost && _party.value.roomId != null &&
+        reason == Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED
+      ) {
+        return
+      }
       val mediaId = mediaItem?.mediaId ?: return
       val matched = findSongByKey(mediaId) ?: return
       onActiveSongUpdated(matched)
       if (_party.value.isHost && reason != Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED) {
-        pushHostSyncSnapshot()
+        val srvMs = api.estimatedServerNowMs()
+        val seq = ++hostSyncSeq
+        val rate = _playback.value.playbackSpeed
+        val playing = controller?.playWhenReady ?: true
+        pusherClient.sendClientSync(
+          PartySyncEvent(
+            song = matched,
+            currentTime = 0.0,
+            isPlaying = playing,
+            playbackRate = rate,
+            syncSeq = seq,
+            updatedAt = srvMs,
+            serverTime = srvMs,
+          ),
+        )
+        syncHostRoomRestAsync(currentTimeSec = 0.0, isPlaying = playing, songOverride = matched)
       }
     }
 
@@ -435,7 +459,12 @@ class RhythmXViewModel(application: Application) : AndroidViewModel(application)
     queueContext: List<SongDto> = allKnownSongs(),
     openExpanded: Boolean = true,
   ) {
-    val list = queueContext.ifEmpty { listOf(song) }.distinctBy { it.songKey }
+    val ensuredQueue = if (queueContext.any { it.songKey == song.songKey }) {
+      queueContext
+    } else {
+      listOf(song) + queueContext
+    }
+    val list = ensuredQueue.distinctBy { it.songKey }
     val targetIdx = list.indexOfFirst { it.songKey == song.songKey }.coerceAtLeast(0)
     val mc = controller
     if (mc != null) {
@@ -718,7 +747,18 @@ class RhythmXViewModel(application: Application) : AndroidViewModel(application)
   }
 
   fun selectTab(tab: AppTab) {
-    _catalog.update { it.copy(activeTab = tab) }
+    if (tab == AppTab.MUSIC_FLOW) {
+      val pool = (_catalog.value.songs + _catalog.value.homeWorldMix).distinctBy { it.songKey }
+      val active = _playback.value.currentSong
+      val shuffled = if (active != null && _playback.value.isPlaying) {
+        listOf(active) + pool.filterNot { it.songKey == active.songKey }.shuffled()
+      } else {
+        pool.shuffled()
+      }
+      _catalog.update { it.copy(activeTab = tab, flowMixTracks = shuffled) }
+    } else {
+      _catalog.update { it.copy(activeTab = tab) }
+    }
   }
 
   fun selectHomeCategory(category: HomeCategory) {
@@ -1289,20 +1329,12 @@ class RhythmXViewModel(application: Application) : AndroidViewModel(application)
             estimatedServerNowMs = api.estimatedServerNowMs(),
             manualOffsetMs = _party.value.syncOffsetMs,
           )
-          playSong(partySong, allKnownSongs(), openExpanded = false)
-          _positionMs.value = initialTargetMs
-          val mc = controller
-          if (mc != null) {
-            mc.seekTo(initialTargetMs)
-            mc.setPlaybackSpeed(anchor.playbackRate)
-            if (room.isPlaying && !mc.playWhenReady) {
-              mc.play()
-            } else if (!room.isPlaying && mc.playWhenReady) {
-              mc.pause()
-            }
-          } else {
-            pendingControllerPlay = room.isPlaying
-          }
+          loadGuestPartyMedia(
+            incomingSong = partySong,
+            initialSeekMs = initialTargetMs,
+            shouldPlay = room.isPlaying,
+            playbackRate = anchor.playbackRate,
+          )
         }
         showToast("Joined Listen Together • Tight Sync active")
       }.onFailure { err ->
@@ -1428,6 +1460,7 @@ class RhythmXViewModel(application: Application) : AndroidViewModel(application)
   private fun syncHostRoomRestAsync(
     currentTimeSec: Double? = null,
     isPlaying: Boolean? = null,
+    songOverride: SongDto? = null,
   ) {
     val p = _party.value
     val roomId = p.roomId ?: return
@@ -1438,13 +1471,14 @@ class RhythmXViewModel(application: Application) : AndroidViewModel(application)
     val posSec = currentTimeSec ?: ((mc?.currentPosition?.coerceAtLeast(0L) ?: _positionMs.value) / 1000.0)
     val srvMs = api.estimatedServerNowMs()
     val seq = ++hostSyncSeq
+    val syncSong = songOverride ?: snap.currentSong
     viewModelScope.launch {
       lastRestSyncAtMs = System.currentTimeMillis()
       runCatching {
         api.updatePartyRoom(
           roomId = roomId,
           hostKey = hostKey,
-          song = snap.currentSong,
+          song = syncSong,
           currentTime = posSec,
           isPlaying = isPlaying ?: snap.isPlaying,
           playbackRate = snap.playbackSpeed,
@@ -1476,52 +1510,106 @@ class RhythmXViewModel(application: Application) : AndroidViewModel(application)
     pusherClient.sendClientSync(event)
   }
 
+  private fun loadGuestPartyMedia(
+    incomingSong: SongDto,
+    initialSeekMs: Long,
+    shouldPlay: Boolean,
+    playbackRate: Float,
+  ) {
+    val singleQueue = listOf(incomingSong)
+    val item = incomingSong.toMediaItem()
+    _positionMs.value = initialSeekMs
+    onActiveSongUpdated(incomingSong)
+    _playback.update {
+      it.copy(
+        currentSong = incomingSong,
+        queue = singleQueue,
+        isMiniDismissed = false,
+        isBuffering = true,
+      )
+    }
+    val mc = controller
+    if (mc != null) {
+      pendingControllerPlay = shouldPlay
+      mc.stop()
+      mc.setMediaItems(listOf(item), 0, initialSeekMs)
+      mc.prepare()
+      mc.setPlaybackSpeed(playbackRate)
+      mc.volume = if (_playback.value.isMuted) 0f else 1f
+      if (shouldPlay) mc.play() else mc.pause()
+    } else {
+      pendingControllerPlay = shouldPlay
+    }
+  }
+
   private fun handleRemotePartySync(event: PartySyncEvent, fromServer: Boolean = false) {
     if (_party.value.isHost) return
     viewModelScope.launch {
-      val incomingSong = event.song
-      val activeKey = _playback.value.currentSong?.songKey
-      val songKey = incomingSong?.songKey ?: activeKey ?: return@launch
-      val eventServerMs = when {
-        event.updatedAt > 0L -> event.updatedAt
-        event.serverTime > 0L -> event.serverTime
-        else -> api.estimatedServerNowMs()
-      }
+      partySyncMutex.withLock {
+        if (_party.value.isHost || _party.value.roomId == null) return@withLock
+        val incomingSong = event.song
+        val activeSong = _playback.value.currentSong
+        val activeKey = activeSong?.songKey
+        val songKey = incomingSong?.songKey ?: activeKey ?: return@withLock
+        val eventServerMs = when {
+          event.updatedAt > 0L -> event.updatedAt
+          event.serverTime > 0L -> event.serverTime
+          else -> api.estimatedServerNowMs()
+        }
 
-      val isTrackChanged = incomingSong != null && incomingSong.songKey != activeKey
-      if (!isTrackChanged && event.syncSeq > 0L && event.syncSeq < lastAppliedSeq) {
-        return@launch
-      }
-      if (!isTrackChanged && fromServer && eventServerMs in 1L..(lastAppliedServerMs - 120L)) {
-        return@launch
-      }
-      if (event.syncSeq > lastAppliedSeq) lastAppliedSeq = event.syncSeq
-      if (eventServerMs > lastAppliedServerMs) lastAppliedServerMs = eventServerMs
+        val activeResolvedUrl = activeSong?.let { api.resolveStreamUrl(it) }.orEmpty()
+        val incomingResolvedUrl = incomingSong?.let { api.resolveStreamUrl(it) }.orEmpty()
+        val isTrackChanged = incomingSong != null && (
+          activeSong == null ||
+            incomingSong.songKey != activeSong.songKey ||
+            (incomingResolvedUrl.isNotBlank() && incomingResolvedUrl != activeResolvedUrl)
+          )
 
-      val anchor = PartySyncEngine.PartySyncAnchor(
-        songKey = songKey,
-        basePosMs = (event.currentTime * 1000.0).toLong().coerceAtLeast(0L),
-        anchorServerMs = eventServerMs,
-        isPlaying = event.isPlaying,
-        playbackRate = event.playbackRate.coerceIn(0.5f, 2f),
-        syncSeq = event.syncSeq,
-      )
-      guestAnchor = anchor
+        if (!isTrackChanged && event.syncSeq > 0L && event.syncSeq < lastAppliedSeq) {
+          return@withLock
+        }
+        if (!isTrackChanged && fromServer && eventServerMs in 1L..(lastAppliedServerMs - 120L)) {
+          return@withLock
+        }
+        if (event.syncSeq > lastAppliedSeq) lastAppliedSeq = event.syncSeq
+        if (eventServerMs > lastAppliedServerMs) lastAppliedServerMs = eventServerMs
 
-      if (isTrackChanged) {
-        pendingGuestSnap = true
-        playSong(incomingSong, allKnownSongs(), openExpanded = false)
-      }
+        val anchor = PartySyncEngine.PartySyncAnchor(
+          songKey = songKey,
+          basePosMs = (event.currentTime * 1000.0).toLong().coerceAtLeast(0L),
+          anchorServerMs = eventServerMs,
+          isPlaying = event.isPlaying,
+          playbackRate = event.playbackRate.coerceIn(0.5f, 2f),
+          syncSeq = event.syncSeq,
+        )
+        guestAnchor = anchor
 
-      val mc = controller ?: return@launch
-      if (event.isPlaying && !mc.playWhenReady) {
-        mc.play()
-      } else if (!event.isPlaying && mc.playWhenReady) {
-        mc.pause()
-      }
+        if (isTrackChanged) {
+          pendingGuestSnap = true
+          val initialTargetMs = PartySyncEngine.computeTargetPositionMs(
+            anchor = anchor,
+            estimatedServerNowMs = api.estimatedServerNowMs(),
+            manualOffsetMs = _party.value.syncOffsetMs,
+          )
+          loadGuestPartyMedia(
+            incomingSong = incomingSong,
+            initialSeekMs = initialTargetMs,
+            shouldPlay = event.isPlaying,
+            playbackRate = anchor.playbackRate,
+          )
+          return@withLock
+        }
 
-      if (!isTrackChanged && mc.playbackState == Player.STATE_READY) {
-        applyGuestPhaseLock(isSnapWindow = pendingGuestSnap)
+        val mc = controller ?: return@withLock
+        if (event.isPlaying && !mc.playWhenReady) {
+          mc.play()
+        } else if (!event.isPlaying && mc.playWhenReady) {
+          mc.pause()
+        }
+
+        if (mc.playbackState == Player.STATE_READY) {
+          applyGuestPhaseLock(isSnapWindow = pendingGuestSnap)
+        }
       }
     }
   }

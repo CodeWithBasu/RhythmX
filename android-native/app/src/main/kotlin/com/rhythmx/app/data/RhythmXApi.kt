@@ -1385,37 +1385,42 @@ class RhythmXApi(
     }
     private val artworkJson = Json { ignoreUnknownKeys = true; isLenient = true }
 
-    private fun normalizedArtworkCacheKey(rawTitle: String): String {
-      val cleaned = MetadataCleaner.clean(rawTitle)
+    private fun normalizedArtworkCacheKey(rawTitle: String, rawArtist: String = ""): String {
+      val cleaned = MetadataCleaner.clean(rawTitle, rawArtist)
       return cleaned.searchQuery.ifBlank { rawTitle.removePrefix("~/").trim() }
     }
 
-    fun cachedArtworkForTitle(rawTitle: String): String? {
+    fun cachedArtworkForTitle(rawTitle: String, rawArtist: String = ""): String? {
       val rawKey = rawTitle.removePrefix("~/").trim()
-      val cleanKey = normalizedArtworkCacheKey(rawTitle)
+      val cleanKey = normalizedArtworkCacheKey(rawTitle, rawArtist)
       return (sharedArtworkCache[cleanKey] ?: sharedArtworkCache[rawKey])?.ifBlank { null }
     }
 
     /**
-     * Fetches and caches 600x600 iTunes album artwork when DB tracks lack `imageUrl`,
-     * sanitizing filenames first via MetadataCleaner for high hit rates.
+     * Fetches and caches 600x600 iTunes (with 500x500 JioSaavn fallback for Hindi/Odia/Punjabi tracks)
+     * album artwork when DB tracks lack `imageUrl`, sanitizing filenames first via MetadataCleaner.
      */
-    suspend fun lookupArtworkCached(rawTitle: String): String? = withContext(Dispatchers.IO) {
+    suspend fun lookupArtworkCached(
+      rawTitle: String,
+      rawArtist: String = "",
+    ): String? = withContext(Dispatchers.IO) {
       val rawKey = rawTitle.removePrefix("~/").trim()
-      val cleanQuery = normalizedArtworkCacheKey(rawTitle)
+      val cleanQuery = normalizedArtworkCacheKey(rawTitle, rawArtist)
       if (cleanQuery.isBlank() && rawKey.isBlank()) return@withContext null
       (sharedArtworkCache[cleanQuery] ?: sharedArtworkCache[rawKey])?.let { return@withContext it.ifBlank { null } }
 
       artworkSemaphore.acquire()
       try {
         (sharedArtworkCache[cleanQuery] ?: sharedArtworkCache[rawKey])?.let { return@withContext it.ifBlank { null } }
-        val encoded = URLEncoder.encode(cleanQuery.ifBlank { rawKey }, "UTF-8")
-        val req = Request.Builder()
+        val searchTerm = cleanQuery.ifBlank { rawKey }
+        val encoded = URLEncoder.encode(searchTerm, "UTF-8")
+
+        val itunesReq = Request.Builder()
           .url("https://itunes.apple.com/search?term=$encoded&entity=song&limit=1")
           .get()
           .build()
-        val artUrl = runCatching {
-          artworkHttpClient.newCall(req).execute().use { resp ->
+        val itunesArt = runCatching {
+          artworkHttpClient.newCall(itunesReq).execute().use { resp ->
             if (!resp.isSuccessful) return@use null
             val raw = resp.body?.string().orEmpty()
             val first = artworkJson.parseToJsonElement(raw).jsonObject["results"]
@@ -1425,10 +1430,30 @@ class RhythmXApi(
               ?.replace("http://", "https://")
           }
         }.getOrNull()
-        val finalUrl = artUrl.orEmpty()
-        if (cleanQuery.isNotBlank()) sharedArtworkCache[cleanQuery] = finalUrl
-        if (rawKey.isNotBlank()) sharedArtworkCache[rawKey] = finalUrl
-        artUrl
+
+        val resolved = itunesArt ?: runCatching {
+          val saavnReq = Request.Builder()
+            .url("https://www.jiosaavn.com/api.php?__call=search.getResults&_format=json&_marker=0&cc=in&n=1&p=1&q=$encoded")
+            .header("User-Agent", "Mozilla/5.0")
+            .get()
+            .build()
+          artworkHttpClient.newCall(saavnReq).execute().use { resp ->
+            if (!resp.isSuccessful) return@use null
+            val raw = resp.body?.string().orEmpty()
+            val first = artworkJson.parseToJsonElement(raw).jsonObject["results"]
+              ?.jsonArray?.firstOrNull()?.jsonObject ?: return@use null
+            first["image"]?.jsonPrimitive?.content
+              ?.replace("150x150", "500x500")
+              ?.replace("50x50", "500x500")
+              ?.replace("http://", "https://")
+          }
+        }.getOrNull()
+
+        if (!resolved.isNullOrBlank()) {
+          if (cleanQuery.isNotBlank()) sharedArtworkCache[cleanQuery] = resolved
+          if (rawKey.isNotBlank()) sharedArtworkCache[rawKey] = resolved
+        }
+        resolved
       } finally {
         artworkSemaphore.release()
       }

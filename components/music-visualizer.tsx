@@ -1069,7 +1069,14 @@ export default function Component() {
   const processSyncEvent = async (data: any, fromServer = false) => {
     const incomingId = data.song ? String(data.song.id || data.song._id || '') : '';
     const currentId = currentSongObjRef.current ? String(currentSongObjRef.current.id || currentSongObjRef.current._id || '') : '';
-    const hasNewSong = Boolean(data.song && (!currentSongObjRef.current || currentId !== incomingId));
+    const incomingUrl = data.song?.url ? String(data.song.url) : '';
+    const currentUrl = currentSongObjRef.current?.url ? String(currentSongObjRef.current.url) : '';
+    const hasNewSong = Boolean(
+      data.song &&
+        (!currentSongObjRef.current ||
+          currentId !== incomingId ||
+          (incomingUrl && incomingUrl !== currentUrl))
+    );
 
     const eventSeq = typeof data.syncSeq === 'number' ? data.syncSeq : 0;
     const eventServerMs =

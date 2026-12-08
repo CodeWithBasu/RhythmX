@@ -2675,7 +2675,17 @@ fun MusicFlowScreen(
       modifier = Modifier.fillMaxSize(),
     ) { page ->
       val song = songs[page]
-      val artUrl = resolveUrl(song.imageUrl).takeIf { it.isNotBlank() }
+      val directArtUrl = resolveUrl(song.imageUrl).takeIf { it.isNotBlank() }
+      var resolvedFlowArt by remember(song.songKey, directArtUrl) {
+        mutableStateOf(
+          directArtUrl ?: com.rhythmx.app.data.RhythmXApi.cachedArtworkForTitle(song.cleanTitle, song.resolvedArtist),
+        )
+      }
+      LaunchedEffect(song.songKey, directArtUrl) {
+        if (resolvedFlowArt.isNullOrBlank()) {
+          resolvedFlowArt = com.rhythmx.app.data.RhythmXApi.lookupArtworkCached(song.cleanTitle, song.resolvedArtist)
+        }
+      }
       val isActiveTrack = song.songKey == currentSongKey
       val isLiked = song.songKey in likedIds
       val likeCount = likeCounts[song.songKey] ?: song.likesCount
@@ -2708,8 +2718,9 @@ fun MusicFlowScreen(
       ) {
         // Subtle ambient cover backdrop layer
         RhythmArtwork(
-          imageUrl = artUrl,
+          imageUrl = resolvedFlowArt,
           title = song.cleanTitle,
+          artistHint = song.resolvedArtist,
           accentColor = themeColors.accent,
           modifier = Modifier.fillMaxSize().graphicsLayer { alpha = 0.30f },
         )
@@ -2781,8 +2792,9 @@ fun MusicFlowScreen(
             contentAlignment = Alignment.Center,
           ) {
             RhythmArtwork(
-              imageUrl = artUrl,
+              imageUrl = resolvedFlowArt,
               title = song.cleanTitle,
+              artistHint = song.resolvedArtist,
               accentColor = themeColors.accent,
               modifier = Modifier.fillMaxSize(),
             )
@@ -2932,12 +2944,7 @@ fun MusicFlowScreen(
         Text("MUSIC FLOW", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Black, letterSpacing = 1.sp)
       }
 
-      Text(
-        text = "${pagerState.currentPage + 1}/${songs.size}",
-        color = Color.White.copy(alpha = 0.72f),
-        fontSize = 11.sp,
-        fontWeight = FontWeight.Bold,
-      )
+      Spacer(Modifier.size(38.dp))
     }
   }
 }
