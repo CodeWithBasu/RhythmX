@@ -41,6 +41,16 @@ export async function OPTIONS(request: Request) {
 export async function GET(request: Request) {
   try {
     const { searchParams } = new URL(request.url);
+    if (searchParams.get('ping') === '1') {
+      return withCors(
+        request,
+        NextResponse.json(
+          { serverTime: Date.now() },
+          { headers: { 'Cache-Control': 'no-store' } }
+        )
+      );
+    }
+
     const id = searchParams.get('id');
     if (!isValidObjectId(id)) {
       return withCors(request, NextResponse.json({ error: 'Invalid party ID' }, { status: 400 }));
@@ -153,6 +163,14 @@ export async function PUT(request: Request) {
     }
     const currentTime = Math.max(0, Math.min(86400, Number(body?.currentTime) || 0));
     const isPlaying = Boolean(body?.isPlaying);
+    const playbackRate = Math.min(2, Math.max(0.5, Number(body?.playbackRate) || 1));
+    const syncSeq = Number.isFinite(Number(body?.syncSeq)) ? Math.max(0, Number(body?.syncSeq)) : 0;
+    const serverNow = Date.now();
+    const rawAnchorMs = Number(body?.updatedAt);
+    const anchorTimeMs =
+      Number.isFinite(rawAnchorMs) && rawAnchorMs >= serverNow - 12_000 && rawAnchorMs <= serverNow + 2_000
+        ? Math.round(rawAnchorMs)
+        : serverNow;
     const providedHostKey =
       request.headers.get('x-party-key') || (typeof body?.hostKey === 'string' ? body.hostKey : '');
 
@@ -177,11 +195,12 @@ export async function PUT(request: Request) {
       );
     }
 
-    const now = new Date();
     const updates: Record<string, any> = {
       currentTime,
       isPlaying,
-      updatedAt: now,
+      playbackRate,
+      syncSeq,
+      updatedAt: new Date(anchorTimeMs),
     };
     if (song) updates.song = song;
 
@@ -192,8 +211,10 @@ export async function PUT(request: Request) {
         song,
         currentTime,
         isPlaying,
-        updatedAt: now.getTime(),
-        serverTime: now.getTime(),
+        playbackRate,
+        syncSeq,
+        updatedAt: anchorTimeMs,
+        serverTime: Date.now(),
       });
     } catch (err) {
       console.error('Pusher trigger error:', err);
@@ -203,8 +224,8 @@ export async function PUT(request: Request) {
       request,
       NextResponse.json({
         success: true,
-        updatedAt: now.getTime(),
-        serverTime: now.getTime(),
+        updatedAt: anchorTimeMs,
+        serverTime: Date.now(),
       })
     );
   } catch (e) {

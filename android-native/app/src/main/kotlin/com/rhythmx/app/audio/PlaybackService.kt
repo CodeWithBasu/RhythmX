@@ -6,6 +6,7 @@ import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.audio.AudioSink
@@ -43,7 +44,12 @@ class PlaybackService : MediaSessionService() {
       }
     }
 
+    val lowLatencyLoadControl = DefaultLoadControl.Builder()
+      .setBufferDurationsMs(15_000, 45_000, 450, 900)
+      .build()
+
     val player = ExoPlayer.Builder(this, renderersFactory)
+      .setLoadControl(lowLatencyLoadControl)
       .setAudioAttributes(
         AudioAttributes.Builder()
           .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)

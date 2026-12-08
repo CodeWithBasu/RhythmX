@@ -5,6 +5,7 @@ import android.content.Context
 import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.os.Environment
+import android.os.SystemClock
 import android.provider.OpenableColumns
 import com.rhythmx.app.BuildConfig
 import com.rhythmx.app.model.LikeToggleResponse
@@ -12,6 +13,7 @@ import com.rhythmx.app.model.LikesResponse
 import com.rhythmx.app.model.LyricLine
 import com.rhythmx.app.model.MetadataCleaner
 import com.rhythmx.app.model.PartyRoomResponse
+import com.rhythmx.app.model.PartySyncEngine
 import com.rhythmx.app.model.SongDto
 import com.rhythmx.app.model.TrackInsights
 import kotlinx.coroutines.Dispatchers
@@ -93,6 +95,14 @@ private data class PartyUpdateBody(
   val song: SongDto? = null,
   val currentTime: Double,
   val isPlaying: Boolean,
+  val playbackRate: Float = 1f,
+  val syncSeq: Long = 0L,
+  val updatedAt: Long? = null,
+)
+
+@Serializable
+private data class PartyPingResponse(
+  val serverTime: Long = 0L,
 )
 
 @Serializable
@@ -184,6 +194,45 @@ class RhythmXApi(
 
   private val insightsCache = ConcurrentHashMap<String, TrackInsights>()
   private val lyricsCache = ConcurrentHashMap<String, LyricFetchResult>()
+  private val clockLock = Any()
+
+  @Volatile
+  private var clockEstimate = PartySyncEngine.ClockEstimate()
+
+  fun estimatedServerNowMs(): Long =
+    PartySyncEngine.estimateServerNowMs(clockEstimate, SystemClock.elapsedRealtime())
+
+  val isClockCalibrated: Boolean
+    get() = clockEstimate.calibrated
+
+  val estimatedBestRttMs: Long
+    get() = clockEstimate.bestRttMs
+
+  private fun recordClock(t0MonoMs: Long, serverTimeMs: Long, t1MonoMs: Long) {
+    if (serverTimeMs <= 0L) return
+    synchronized(clockLock) {
+      clockEstimate = PartySyncEngine.recordClockSample(clockEstimate, t0MonoMs, serverTimeMs, t1MonoMs)
+    }
+  }
+
+  suspend fun calibrateServerClock(samples: Int = 3) = withContext(Dispatchers.IO) {
+    repeat(samples.coerceIn(1, 5)) {
+      val t0 = SystemClock.elapsedRealtime()
+      val req = Request.Builder()
+        .url("$baseUrl/api/party?ping=1")
+        .header("Cache-Control", "no-cache")
+        .get()
+        .build()
+      val raw = executeMetadataRaw(req)
+      val t1 = SystemClock.elapsedRealtime()
+      if (raw != null) {
+        runCatching {
+          val ping = json.decodeFromString(PartyPingResponse.serializer(), raw)
+          recordClock(t0, ping.serverTime, t1)
+        }
+      }
+    }
+  }
 
   suspend fun fetchSongs(): List<SongDto> = fetchSongsIncremental {}
 
@@ -395,19 +444,26 @@ class RhythmXApi(
       .url("$baseUrl/api/party")
       .post(payload.toRequestBody(JSON_MEDIA))
       .build()
-    executeJson(req) { body ->
+    val t0 = SystemClock.elapsedRealtime()
+    val res = executeJson(req) { body ->
       json.decodeFromString(PartyRoomResponse.serializer(), body)
     }
+    recordClock(t0, res.serverTime, SystemClock.elapsedRealtime())
+    res
   }
 
   suspend fun fetchPartyRoom(roomId: String): PartyRoomResponse = withContext(Dispatchers.IO) {
     val req = Request.Builder()
       .url("$baseUrl/api/party?id=${encodeParam(roomId.trim())}")
+      .header("Cache-Control", "no-cache")
       .get()
       .build()
-    executeJson(req) { body ->
+    val t0 = SystemClock.elapsedRealtime()
+    val res = executeJson(req) { body ->
       json.decodeFromString(PartyRoomResponse.serializer(), body)
     }
+    recordClock(t0, res.serverTime, SystemClock.elapsedRealtime())
+    res
   }
 
   suspend fun updatePartyRoom(
@@ -416,6 +472,9 @@ class RhythmXApi(
     song: SongDto?,
     currentTime: Double,
     isPlaying: Boolean,
+    playbackRate: Float = 1f,
+    syncSeq: Long = 0L,
+    updatedAt: Long? = null,
   ) = withContext(Dispatchers.IO) {
     val payload = json.encodeToString(
       PartyUpdateBody.serializer(),
@@ -425,6 +484,9 @@ class RhythmXApi(
         song = song,
         currentTime = currentTime,
         isPlaying = isPlaying,
+        playbackRate = playbackRate,
+        syncSeq = syncSeq,
+        updatedAt = updatedAt,
       ),
     )
     val req = Request.Builder()
@@ -432,7 +494,13 @@ class RhythmXApi(
       .header("x-party-key", hostKey)
       .put(payload.toRequestBody(JSON_MEDIA))
       .build()
-    executeEmpty(req)
+    val t0 = SystemClock.elapsedRealtime()
+    val raw = executeRaw(req)
+    val t1 = SystemClock.elapsedRealtime()
+    runCatching {
+      val ping = json.decodeFromString(PartyPingResponse.serializer(), raw)
+      recordClock(t0, ping.serverTime, t1)
+    }
   }
 
   suspend fun endPartyRoom(roomId: String, hostKey: String) = withContext(Dispatchers.IO) {

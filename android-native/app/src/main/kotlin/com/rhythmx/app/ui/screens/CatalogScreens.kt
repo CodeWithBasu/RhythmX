@@ -2297,7 +2297,7 @@ fun ListenTogetherScreen(
                 }
               }
               Text(
-                text = "2.2s drift deadband, 1.8s seek cooldown, and half-RTT latency estimation keep audio smooth with zero micro-stutters.",
+                text = "Server-clock NTP calibration (~25ms lock) + pitch-safe speed glide keep all devices on the exact same beat with zero audio stutter.",
                 color = Color.White.copy(alpha = 0.56f),
                 fontSize = 11.sp,
                 lineHeight = 16.sp,

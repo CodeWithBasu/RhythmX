@@ -506,6 +506,26 @@ export default function Component() {
   const [syncOffset, setSyncOffset] = useState(0)
   const syncOffsetRef = useRef(0)
   syncOffsetRef.current = syncOffset
+  const serverClockRef = useRef<{ offsetFromPerfMs: number; bestRttMs: number; calibrated: boolean }>({
+    offsetFromPerfMs: 0,
+    bestRttMs: Number.POSITIVE_INFINITY,
+    calibrated: false,
+  })
+  const guestAnchorRef = useRef<{
+    songId: string;
+    baseTimeSec: number;
+    anchorServerMs: number;
+    isPlaying: boolean;
+    playbackRate: number;
+    syncSeq: number;
+  } | null>(null)
+  const hostSyncSeqRef = useRef(0)
+  const lastAppliedSeqRef = useRef(0)
+  const lastAppliedServerMsRef = useRef(0)
+  const lastRemoteSeekPerfRef = useRef(0)
+  const pendingGuestSnapRef = useRef(false)
+  const isGuestWarpingRef = useRef(false)
+  const lastRestPutPerfRef = useRef(0)
   const [dragActive, setDragActive] = useState(false)
   const [newSongMeta, setNewSongMeta] = useState({ title: '', artist: '', url: '', imageUrl: '', language: 'English', mood: 'Auto' })
   const [selectedFile, setSelectedFile] = useState<File | null>(null)
@@ -838,15 +858,108 @@ export default function Component() {
     }
   };
 
+  const recordServerClockSample = useCallback((t0Perf: number, serverTimeMs: number, t1Perf: number) => {
+    if (!Number.isFinite(serverTimeMs) || serverTimeMs <= 0 || t1Perf < t0Perf) return;
+    const rtt = t1Perf - t0Perf;
+    const prev = serverClockRef.current;
+    if (rtt > 2500 && prev.calibrated) return;
+    const sampleOffset = serverTimeMs - (t0Perf + rtt / 2);
+    if (!prev.calibrated || rtt <= prev.bestRttMs) {
+      serverClockRef.current = { offsetFromPerfMs: sampleOffset, bestRttMs: rtt, calibrated: true };
+    } else if (rtt <= prev.bestRttMs + 80) {
+      serverClockRef.current = {
+        offsetFromPerfMs: prev.offsetFromPerfMs * 0.7 + sampleOffset * 0.3,
+        bestRttMs: prev.bestRttMs,
+        calibrated: true,
+      };
+    }
+  }, []);
+
+  const getEstimatedServerMs = useCallback(() => {
+    const c = serverClockRef.current;
+    return c.calibrated ? performance.now() + c.offsetFromPerfMs : Date.now();
+  }, []);
+
+  const calibrateServerClock = useCallback(async (samples = 3) => {
+    for (let i = 0; i < samples; i++) {
+      const t0 = performance.now();
+      try {
+        const res = await fetch(`${API_BASE}/api/party?ping=1`, { cache: 'no-store' });
+        const t1 = performance.now();
+        if (res.ok) {
+          const data = await res.json();
+          if (typeof data?.serverTime === 'number') {
+            recordServerClockSample(t0, data.serverTime, t1);
+          }
+        }
+      } catch {}
+    }
+  }, [recordServerClockSample]);
+
+  const applyGuestPhaseLock = useCallback((isSnapWindow: boolean) => {
+    const audio = audioRef.current;
+    const anchor = guestAnchorRef.current;
+    if (!audio || !anchor || isHost || !partyId) return;
+    const activeSongId = String(currentSongObjRef.current?.id || currentSongObjRef.current?._id || '');
+    if (activeSongId && activeSongId !== anchor.songId) return;
+    if (audio.readyState < 2) return;
+
+    const nowSrvMs = getEstimatedServerMs();
+    const elapsedSec = anchor.isPlaying
+      ? Math.min(120, Math.max(0, (nowSrvMs - anchor.anchorServerMs) / 1000)) * anchor.playbackRate
+      : 0;
+    const targetSec = Math.max(0, anchor.baseTimeSec + elapsedSec + syncOffsetRef.current);
+    const drift = targetSec - audio.currentTime;
+    const absDrift = Math.abs(drift);
+    const baseRate = Math.min(2, Math.max(0.5, anchor.playbackRate || 1));
+
+    if ((isSnapWindow && absDrift > 0.075) || absDrift > 0.85) {
+      const nowPerf = performance.now();
+      const cooldown = isSnapWindow ? 220 : 650;
+      if (nowPerf - lastRemoteSeekPerfRef.current > cooldown) {
+        lastRemoteSeekPerfRef.current = nowPerf;
+        pendingGuestSnapRef.current = false;
+        isGuestWarpingRef.current = false;
+        try {
+          audio.currentTime = Math.max(0, targetSec + 0.03);
+        } catch {}
+        audio.playbackRate = baseRate;
+      }
+      return;
+    }
+
+    const threshold = isGuestWarpingRef.current ? 0.022 : 0.042;
+    if (absDrift > threshold && anchor.isPlaying) {
+      pendingGuestSnapRef.current = false;
+      isGuestWarpingRef.current = true;
+      const rawDelta = Math.max(-0.07, Math.min(0.07, drift / 1.4));
+      const bounded = Math.abs(rawDelta) < 0.025 ? (drift > 0 ? 0.025 : -0.025) : rawDelta;
+      try {
+        (audio as any).preservesPitch = true;
+        audio.playbackRate = Math.min(2, Math.max(0.5, baseRate + bounded));
+      } catch {}
+    } else {
+      pendingGuestSnapRef.current = false;
+      if (isGuestWarpingRef.current || Math.abs(audio.playbackRate - baseRate) > 0.008) {
+        audio.playbackRate = baseRate;
+      }
+      isGuestWarpingRef.current = false;
+    }
+  }, [getEstimatedServerMs, isHost, partyId]);
+
   // Party Guest Sync via Pusher
   useEffect(() => {
     if (!partyId || isHost || !hasJoinedMobile) return;
     let active = true;
+    lastAppliedSeqRef.current = 0;
+    lastAppliedServerMsRef.current = 0;
 
     const fetchInitial = async () => {
-      const startFetch = Date.now();
+      await calibrateServerClock(3);
+      const t0 = performance.now();
       try {
-        const res = await fetch(`${API_BASE}/api/party?id=${partyId}`);
+        const res = await fetch(`${API_BASE}/api/party?id=${partyId}`, { cache: 'no-store' });
+        const t1 = performance.now();
         if (!res.ok) {
           if (active && res.status === 404) {
             toast.error('Party room no longer exists or has ended.');
@@ -855,12 +968,37 @@ export default function Component() {
           return;
         }
         const data = await res.json();
-        if (active) processSyncEvent(data, (Date.now() - startFetch) / 2000);
+        if (typeof data?.serverTime === 'number') {
+          recordServerClockSample(t0, data.serverTime, t1);
+        }
+        if (active) processSyncEvent(data, true);
       } catch (e) {
         console.error('Initial sync error', e);
       }
     };
     fetchInitial();
+
+    const phaseTicker = setInterval(() => {
+      if (active) applyGuestPhaseLock(pendingGuestSnapRef.current);
+    }, 180);
+
+    const calInterval = setInterval(() => {
+      if (active) void calibrateServerClock(2);
+    }, 35_000);
+
+    const pollFallback = setInterval(() => {
+      if (!active) return;
+      const t0 = performance.now();
+      fetch(`${API_BASE}/api/party?id=${partyId}`, { cache: 'no-store' })
+        .then(async (res) => {
+          const t1 = performance.now();
+          if (!res.ok) return;
+          const data = await res.json();
+          if (typeof data?.serverTime === 'number') recordServerClockSample(t0, data.serverTime, t1);
+          if (active) processSyncEvent(data, true);
+        })
+        .catch(() => {});
+    }, 7500);
 
     const pusher = getPusherClient();
     const channelName = `private-party-${partyId}`;
@@ -870,10 +1008,10 @@ export default function Component() {
     }
 
     channel.bind('client-sync', (data: any) => {
-      processSyncEvent(data, 0.05);
+      processSyncEvent(data, false);
     });
     channel.bind('sync', (data: any) => {
-      processSyncEvent(data, 0.05);
+      processSyncEvent(data, false);
     });
     channel.bind('client-reaction', (data: any) => {
       addReaction(data.emoji);
@@ -890,10 +1028,13 @@ export default function Component() {
 
     return () => {
       active = false;
+      clearInterval(phaseTicker);
+      clearInterval(calInterval);
+      clearInterval(pollFallback);
       channel.unbind_all();
       pusher.unsubscribe(channelName);
     };
-  }, [partyId, isHost, hasJoinedMobile]);
+  }, [partyId, isHost, hasJoinedMobile, calibrateServerClock, recordServerClockSample, applyGuestPhaseLock]);
 
   // Immediately apply Manual Sync Calibration to audio playback when slider is moved
   const prevSyncOffsetRef = useRef(syncOffset);
@@ -907,21 +1048,39 @@ export default function Component() {
     }
   }, [syncOffset, isHost, partyId]);
 
-  const processSyncEvent = async (data: any, latency = 0) => {
-    const hasNewSong = data.song && (!currentSongObjRef.current || currentSongObjRef.current.id !== data.song.id);
+  const processSyncEvent = async (data: any, fromServer = false) => {
+    const incomingId = data.song ? String(data.song.id || data.song._id || '') : '';
+    const currentId = currentSongObjRef.current ? String(currentSongObjRef.current.id || currentSongObjRef.current._id || '') : '';
+    const hasNewSong = Boolean(data.song && (!currentSongObjRef.current || currentId !== incomingId));
 
-    let timeSinceUpdate = 0;
-    if (data.serverTime && data.updatedAt) {
-      timeSinceUpdate = (data.serverTime - data.updatedAt) / 1000;
-    } else if (data.clientTime) {
-      timeSinceUpdate = (Date.now() - data.clientTime) / 1000;
-    }
-    const offset = syncOffsetRef.current;
-    const expectedTime = data.isPlaying
-      ? Math.max(0, (data.currentTime || 0) + Math.max(0, Math.min(30, timeSinceUpdate)) + latency + offset)
-      : Math.max(0, data.currentTime || 0);
+    const eventSeq = typeof data.syncSeq === 'number' ? data.syncSeq : 0;
+    const eventServerMs =
+      typeof data.updatedAt === 'number' && data.updatedAt > 0
+        ? data.updatedAt
+        : typeof data.serverTime === 'number' && data.serverTime > 0
+          ? data.serverTime
+          : getEstimatedServerMs();
+
+    if (!hasNewSong && eventSeq > 0 && eventSeq < lastAppliedSeqRef.current) return;
+    if (!hasNewSong && fromServer && eventServerMs > 0 && eventServerMs < lastAppliedServerMsRef.current - 120) return;
+
+    if (eventSeq > lastAppliedSeqRef.current) lastAppliedSeqRef.current = eventSeq;
+    if (eventServerMs > lastAppliedServerMsRef.current) lastAppliedServerMsRef.current = eventServerMs;
+
+    const songKey = incomingId || currentId;
+    const rate = Math.min(2, Math.max(0.5, Number(data.playbackRate) || 1));
+    const anchor = {
+      songId: songKey,
+      baseTimeSec: Math.max(0, Number(data.currentTime) || 0),
+      anchorServerMs: eventServerMs,
+      isPlaying: Boolean(data.isPlaying),
+      playbackRate: rate,
+      syncSeq: eventSeq,
+    };
+    guestAnchorRef.current = anchor;
 
     if (hasNewSong) {
+      pendingGuestSnapRef.current = true;
       setCurrentSongObj(data.song);
       setAlbumArtUrl(data.song.imageUrl || null);
 
@@ -937,8 +1096,14 @@ export default function Component() {
         setAudioError(null);
 
         const applyInitialSeekAndPlay = async () => {
+          const liveNow = getEstimatedServerMs();
+          const liveElapsed = anchor.isPlaying
+            ? Math.min(120, Math.max(0, (liveNow - anchor.anchorServerMs) / 1000)) * anchor.playbackRate
+            : 0;
+          const liveTarget = Math.max(0, anchor.baseTimeSec + liveElapsed + syncOffsetRef.current);
           try {
-            audio.currentTime = expectedTime;
+            audio.currentTime = liveTarget;
+            audio.playbackRate = anchor.playbackRate;
           } catch {}
           if (audioContextRef.current?.state === 'suspended') {
             await audioContextRef.current.resume().catch(() => {});
@@ -951,6 +1116,12 @@ export default function Component() {
             setIsPlaying(true);
           }
         };
+
+        const onPlayingSnap = () => {
+          audio.removeEventListener('playing', onPlayingSnap);
+          applyGuestPhaseLock(true);
+        };
+        audio.addEventListener('playing', onPlayingSnap);
 
         if (audio.readyState >= 1) {
           await applyInitialSeekAndPlay();
@@ -966,28 +1137,24 @@ export default function Component() {
         setHasAudio(true);
       }
     } else if (audioRef.current) {
-      const drift = expectedTime - audioRef.current.currentTime;
-      if (Math.abs(drift) > 1.5) {
-        audioRef.current.currentTime = expectedTime;
-      }
-
       if (data.isPlaying && audioRef.current.paused) {
-        audioRef.current.currentTime = expectedTime;
-        audioRef.current.play().catch(() => {});
+        await audioRef.current.play().catch(() => {});
         setIsPlaying(true);
       } else if (!data.isPlaying && !audioRef.current.paused) {
         audioRef.current.pause();
         setIsPlaying(false);
       }
+      applyGuestPhaseLock(pendingGuestSnapRef.current);
     }
   };
 
   // Party Host Sync
   const channelRef = useRef<any>(null);
-  const pendingSyncRef = useRef<NodeJS.Timeout | null>(null);
 
   useEffect(() => {
     if (!partyId || !isHost || !audioRef.current || !currentSongObj) return;
+    let active = true;
+    void calibrateServerClock(3);
 
     const pusher = getPusherClient();
     const channelName = `private-party-${partyId}`;
@@ -1005,60 +1172,83 @@ export default function Component() {
       appendIncomingChatMessage(data);
     });
 
-    const broadcast = async () => {
-      if (!audioRef.current) return;
-      const now = Date.now();
+    const broadcast = async (forceRest = false) => {
+      if (!audioRef.current || !active) return;
+      const srvMs = getEstimatedServerMs();
+      const seq = ++hostSyncSeqRef.current;
       const payload = {
         id: partyId,
         hostKey: partyHostKey,
         song: currentSongObj,
         currentTime: audioRef.current.currentTime,
         isPlaying: !audioRef.current.paused,
-        clientTime: now,
-        updatedAt: now,
-        serverTime: now,
+        playbackRate: audioRef.current.playbackRate || 1,
+        syncSeq: seq,
+        clientTime: Date.now(),
+        updatedAt: srvMs,
+        serverTime: srvMs,
       };
 
       channelRef.current?.trigger('client-sync', payload);
 
-      try {
-        await fetch(`${API_BASE}/api/party`, {
-          method: 'PUT',
-          headers: {
-            'Content-Type': 'application/json',
-            ...(partyHostKey ? { 'x-party-key': partyHostKey } : {}),
-          },
-          body: JSON.stringify(payload),
-        });
-      } catch (e) {
-        console.error('Failed to host sync', e);
+      const nowPerf = performance.now();
+      if (forceRest || nowPerf - lastRestPutPerfRef.current >= 5000) {
+        lastRestPutPerfRef.current = nowPerf;
+        try {
+          const t0 = performance.now();
+          const res = await fetch(`${API_BASE}/api/party`, {
+            method: 'PUT',
+            headers: {
+              'Content-Type': 'application/json',
+              ...(partyHostKey ? { 'x-party-key': partyHostKey } : {}),
+            },
+            body: JSON.stringify(payload),
+          });
+          const t1 = performance.now();
+          if (res.ok) {
+            const d = await res.json().catch(() => null);
+            if (typeof d?.serverTime === 'number') recordServerClockSample(t0, d.serverTime, t1);
+          }
+        } catch (e) {
+          console.error('Failed to host sync', e);
+        }
       }
     };
 
-    const interval = setInterval(broadcast, 1000);
-    const handleAction = () => {
-      if (pendingSyncRef.current) clearTimeout(pendingSyncRef.current);
-      pendingSyncRef.current = setTimeout(broadcast, 10);
+    void broadcast(true);
+    const interval = setInterval(() => {
+      if (audioRef.current && !audioRef.current.paused) void broadcast(false);
+    }, 1200);
+    const calInterval = setInterval(() => {
+      void calibrateServerClock(2);
+    }, 35_000);
+    const handleActionImmediate = () => {
+      void broadcast(true);
     };
 
     const audioEl = audioRef.current;
     if (audioEl) {
-      audioEl.addEventListener('play', handleAction);
-      audioEl.addEventListener('pause', handleAction);
-      audioEl.addEventListener('seeked', handleAction);
+      audioEl.addEventListener('play', handleActionImmediate);
+      audioEl.addEventListener('playing', handleActionImmediate);
+      audioEl.addEventListener('pause', handleActionImmediate);
+      audioEl.addEventListener('seeked', handleActionImmediate);
+      audioEl.addEventListener('ratechange', handleActionImmediate);
     }
 
     return () => {
+      active = false;
       clearInterval(interval);
-      if (pendingSyncRef.current) clearTimeout(pendingSyncRef.current);
+      clearInterval(calInterval);
       if (audioEl) {
-        audioEl.removeEventListener('play', handleAction);
-        audioEl.removeEventListener('pause', handleAction);
-        audioEl.removeEventListener('seeked', handleAction);
+        audioEl.removeEventListener('play', handleActionImmediate);
+        audioEl.removeEventListener('playing', handleActionImmediate);
+        audioEl.removeEventListener('pause', handleActionImmediate);
+        audioEl.removeEventListener('seeked', handleActionImmediate);
+        audioEl.removeEventListener('ratechange', handleActionImmediate);
       }
       pusher.unsubscribe(channelName);
     };
-  }, [partyId, partyHostKey, isHost, currentSongObj]);
+  }, [partyId, partyHostKey, isHost, currentSongObj, calibrateServerClock, getEstimatedServerMs, recordServerClockSample]);
 
   const startParty = async () => {
     if (partyId) {

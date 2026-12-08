@@ -13,6 +13,7 @@ import com.rhythmx.app.model.DynamicPaletteMode
 import com.rhythmx.app.model.EqualPowerCurve
 import com.rhythmx.app.model.HomeCategory
 import com.rhythmx.app.model.MetadataCleaner
+import com.rhythmx.app.model.PartySyncEngine
 import com.rhythmx.app.model.SongDto
 import com.rhythmx.app.model.categorizeSongs
 import com.rhythmx.app.model.extractPartyRoomId
@@ -223,5 +224,53 @@ class CoreUtilsTest {
     val theme = generateDynamicThemeColors(swatches.first(), DynamicPaletteMode.GLOW, swatches)
     assertEquals(6, theme.orbColors.size)
     assertTrue(theme.orbColors.distinct().size >= 4)
+  }
+
+  @Test
+  fun `partySyncEngine calibrates min-RTT server clock and extrapolates across buffering`() {
+    var est = PartySyncEngine.ClockEstimate()
+    est = PartySyncEngine.recordClockSample(est, t0MonoMs = 1_000L, serverTimeMs = 100_050L, t1MonoMs = 1_100L) // rtt 100 -> offset 99,000
+    est = PartySyncEngine.recordClockSample(est, t0MonoMs = 2_000L, serverTimeMs = 101_010L, t1MonoMs = 2_020L) // rtt 20 -> offset 99,000
+    est = PartySyncEngine.recordClockSample(est, t0MonoMs = 3_000L, serverTimeMs = 105_000L, t1MonoMs = 5_800L) // outlier spike >2.5s ignored
+
+    assertTrue(est.calibrated)
+    assertEquals(20L, est.bestRttMs)
+    assertEquals(104_000L, PartySyncEngine.estimateServerNowMs(est, nowMonoMs = 5_000L))
+
+    val anchor = PartySyncEngine.PartySyncAnchor(
+      songKey = "s1",
+      basePosMs = 30_000L,
+      anchorServerMs = 100_000L,
+      isPlaying = true,
+      playbackRate = 1f,
+    )
+    val extrapolated = PartySyncEngine.computeTargetPositionMs(anchor, estimatedServerNowMs = 101_650L, manualOffsetMs = 50)
+    assertEquals(31_700L, extrapolated)
+  }
+
+  @Test
+  fun `partySyncEngine selects locked, smooth pitch-safe micro-nudge, or hard seek across drift zones`() {
+    val locked = PartySyncEngine.decideDriftCorrection(targetPosMs = 10_020L, actualPosMs = 10_000L)
+    assertTrue(locked is PartySyncEngine.SyncDecision.Locked)
+
+    val behind = PartySyncEngine.decideDriftCorrection(targetPosMs = 10_220L, actualPosMs = 10_000L)
+    assertTrue(behind is PartySyncEngine.SyncDecision.MicroNudge)
+    val behindSpeed = (behind as PartySyncEngine.SyncDecision.MicroNudge).speed
+    assertTrue(behindSpeed > 1.0f && behindSpeed <= 1.07f)
+
+    val ahead = PartySyncEngine.decideDriftCorrection(targetPosMs = 9_820L, actualPosMs = 10_000L)
+    assertTrue(ahead is PartySyncEngine.SyncDecision.MicroNudge)
+    val aheadSpeed = (ahead as PartySyncEngine.SyncDecision.MicroNudge).speed
+    assertTrue(aheadSpeed < 1.0f && aheadSpeed >= 0.93f)
+
+    val bigJump = PartySyncEngine.decideDriftCorrection(targetPosMs = 12_000L, actualPosMs = 10_000L)
+    assertTrue(bigJump is PartySyncEngine.SyncDecision.HardSeek)
+
+    val postBufferSnap = PartySyncEngine.decideDriftCorrection(
+      targetPosMs = 10_140L,
+      actualPosMs = 10_000L,
+      isSnapWindow = true,
+    )
+    assertTrue(postBufferSnap is PartySyncEngine.SyncDecision.HardSeek)
   }
 }

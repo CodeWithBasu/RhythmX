@@ -35,6 +35,7 @@ import com.rhythmx.app.model.FloatingReaction
 import com.rhythmx.app.model.HomeCategory
 import com.rhythmx.app.model.LibraryFilter
 import com.rhythmx.app.model.LyricLine
+import com.rhythmx.app.model.PartySyncEngine
 import com.rhythmx.app.model.PartySyncEvent
 import com.rhythmx.app.model.PlayerViewMode
 import com.rhythmx.app.model.SongDto
@@ -212,6 +213,13 @@ class RhythmXViewModel(application: Application) : AndroidViewModel(application)
   private var pendingControllerPlay: Boolean? = null
   private var lastRemoteSeekAtMs: Long = 0L
   private var lastRestSyncAtMs: Long = 0L
+  private var hostSyncSeq: Long = 0L
+  private var guestAnchor: PartySyncEngine.PartySyncAnchor? = null
+  private var lastAppliedServerMs: Long = 0L
+  private var lastAppliedSeq: Long = 0L
+  private var pendingGuestSnap: Boolean = false
+  private var isGuestWarpingSpeed: Boolean = false
+  private var clockCalibrationJob: Job? = null
   private var lastArtworkPalette: List<Rgb> = emptyList()
   private var toastJob: Job? = null
   private var connectivityCallback: ConnectivityManager.NetworkCallback? = null
@@ -236,6 +244,8 @@ class RhythmXViewModel(application: Application) : AndroidViewModel(application)
       if (_party.value.isHost) {
         pushHostSyncSnapshot()
         syncHostRoomRestAsync(isPlaying = isPlaying)
+      } else if (isPlaying && _party.value.roomId != null && pendingGuestSnap) {
+        applyGuestPhaseLock(isSnapWindow = true)
       }
     }
 
@@ -244,6 +254,27 @@ class RhythmXViewModel(application: Application) : AndroidViewModel(application)
       if (state == Player.STATE_READY) {
         val dur = controller?.duration?.takeIf { it > 0L } ?: 0L
         _durationMs.value = dur
+        if (_party.value.isHost) {
+          pushHostSyncSnapshot()
+        } else if (_party.value.roomId != null && pendingGuestSnap) {
+          applyGuestPhaseLock(isSnapWindow = true)
+        }
+      }
+    }
+
+    override fun onPositionDiscontinuity(
+      oldPosition: Player.PositionInfo,
+      newPosition: Player.PositionInfo,
+      reason: Int,
+    ) {
+      if (_party.value.isHost && (
+          reason == Player.DISCONTINUITY_REASON_SEEK ||
+            reason == Player.DISCONTINUITY_REASON_SEEK_ADJUSTMENT ||
+            reason == Player.DISCONTINUITY_REASON_AUTO_TRANSITION
+          )
+      ) {
+        pushHostSyncSnapshot()
+        syncHostRoomRestAsync(currentTimeSec = newPosition.positionMs / 1000.0)
       }
     }
 
@@ -418,6 +449,20 @@ class RhythmXViewModel(application: Application) : AndroidViewModel(application)
 
     if (_party.value.isHost) {
       viewModelScope.launch {
+        val srvMs = api.estimatedServerNowMs()
+        val seq = ++hostSyncSeq
+        val rate = _playback.value.playbackSpeed
+        pusherClient.sendClientSync(
+          PartySyncEvent(
+            song = song,
+            currentTime = 0.0,
+            isPlaying = true,
+            playbackRate = rate,
+            syncSeq = seq,
+            updatedAt = srvMs,
+            serverTime = srvMs,
+          ),
+        )
         runCatching {
           api.updatePartyRoom(
             roomId = _party.value.roomId ?: return@launch,
@@ -425,9 +470,11 @@ class RhythmXViewModel(application: Application) : AndroidViewModel(application)
             song = song,
             currentTime = 0.0,
             isPlaying = true,
+            playbackRate = rate,
+            syncSeq = seq,
+            updatedAt = srvMs,
           )
         }
-        pusherClient.sendClientSync(PartySyncEvent(song = song, currentTime = 0.0, isPlaying = true))
       }
     }
   }
@@ -561,6 +608,10 @@ class RhythmXViewModel(application: Application) : AndroidViewModel(application)
     val safe = speed.coerceIn(0.5f, 2.0f)
     controller?.setPlaybackSpeed(safe)
     _playback.update { it.copy(playbackSpeed = safe) }
+    if (_party.value.isHost) {
+      pushHostSyncSnapshot()
+      syncHostRoomRestAsync()
+    }
   }
 
   fun cyclePlaybackSpeed() {
@@ -956,14 +1007,22 @@ class RhythmXViewModel(application: Application) : AndroidViewModel(application)
     val displayName = _party.value.username.trim().ifBlank { _authUser.value?.displayName ?: "Listener" }
     prefs.partyUsername = displayName
     viewModelScope.launch {
+      api.calibrateServerClock(3)
+      val currentPosMs = controller?.currentPosition?.coerceAtLeast(0L) ?: _positionMs.value
       runCatching {
         api.createPartyRoom(
           song = active,
-          currentTime = _positionMs.value / 1000.0,
+          currentTime = currentPosMs / 1000.0,
           isPlaying = _playback.value.isPlaying,
         )
       }.onSuccess { room ->
         partyPollJob?.cancel()
+        guestAnchor = null
+        lastAppliedSeq = 0L
+        lastAppliedServerMs = 0L
+        pendingGuestSnap = false
+        isGuestWarpingSpeed = false
+        hostSyncSeq = 1L
         lastRemoteSeekAtMs = 0L
         lastRestSyncAtMs = System.currentTimeMillis()
         _party.value = PartySlice(
@@ -976,6 +1035,8 @@ class RhythmXViewModel(application: Application) : AndroidViewModel(application)
         )
         pusherClient.connect(room.id)
         startPartyHeartbeat()
+        startPartyClockCalibration()
+        syncHostRoomRestAsync(currentTimeSec = currentPosMs / 1000.0)
         showToast("Room live! Share code ${room.id}")
       }.onFailure { err ->
         showToast(err.message ?: "Failed to create room")
@@ -992,34 +1053,48 @@ class RhythmXViewModel(application: Application) : AndroidViewModel(application)
     val displayName = _party.value.username.trim().ifBlank { _authUser.value?.displayName ?: "Listener" }
     prefs.partyUsername = displayName
     viewModelScope.launch {
-      val startedAtMs = System.currentTimeMillis()
+      api.calibrateServerClock(3)
       runCatching { api.fetchPartyRoom(roomId) }.onSuccess { room ->
-        val halfRttSec = ((System.currentTimeMillis() - startedAtMs).coerceIn(0L, 4000L)) / 2000.0
         partyHeartbeatJob?.cancel()
-        lastRemoteSeekAtMs = System.currentTimeMillis()
+        lastAppliedSeq = room.syncSeq
+        lastAppliedServerMs = room.updatedAt.takeIf { it > 0L } ?: room.serverTime
+        lastRemoteSeekAtMs = 0L
+        isGuestWarpingSpeed = false
         _party.value = PartySlice(
           roomId = room.id,
           isHost = false,
           username = displayName,
           syncOffsetMs = _party.value.syncOffsetMs,
-          statusMessage = "Joining live room...",
+          statusMessage = "Syncing with host...",
         )
         pusherClient.connect(room.id)
         startGuestPollingFallback(room.id)
+        startPartyClockCalibration()
         room.song?.let { partySong ->
-          val driftSec = if (room.isPlaying && room.updatedAt > 0L) {
-            ((room.serverTime - room.updatedAt).coerceAtLeast(0L)) / 1000.0 + halfRttSec
-          } else {
-            0.0
-          }
-          val offsetSec = _party.value.syncOffsetMs / 1000.0
+          val anchorMs = room.updatedAt.takeIf { it > 0L }
+            ?: room.serverTime.takeIf { it > 0L }
+            ?: api.estimatedServerNowMs()
+          val anchor = PartySyncEngine.PartySyncAnchor(
+            songKey = partySong.songKey,
+            basePosMs = (room.currentTime * 1000.0).toLong().coerceAtLeast(0L),
+            anchorServerMs = anchorMs,
+            isPlaying = room.isPlaying,
+            playbackRate = room.playbackRate.coerceIn(0.5f, 2f),
+            syncSeq = room.syncSeq,
+          )
+          guestAnchor = anchor
+          pendingGuestSnap = true
+          val initialTargetMs = PartySyncEngine.computeTargetPositionMs(
+            anchor = anchor,
+            estimatedServerNowMs = api.estimatedServerNowMs(),
+            manualOffsetMs = _party.value.syncOffsetMs,
+          )
           playSong(partySong, allKnownSongs(), openExpanded = false)
-          val seekMs = ((room.currentTime + driftSec + offsetSec) * 1000.0).toLong().coerceAtLeast(0L)
-          delay(260L)
-          _positionMs.value = seekMs
+          _positionMs.value = initialTargetMs
           val mc = controller
           if (mc != null) {
-            mc.seekTo(seekMs)
+            mc.seekTo(initialTargetMs)
+            mc.setPlaybackSpeed(anchor.playbackRate)
             if (room.isPlaying && !mc.playWhenReady) {
               mc.play()
             } else if (!room.isPlaying && mc.playWhenReady) {
@@ -1029,7 +1104,7 @@ class RhythmXViewModel(application: Application) : AndroidViewModel(application)
             pendingControllerPlay = room.isPlaying
           }
         }
-        showToast("Joined Listen Together room")
+        showToast("Joined Listen Together • Tight Sync active")
       }.onFailure { err ->
         showToast(err.message ?: "Room not found or ended")
       }
@@ -1050,8 +1125,27 @@ class RhythmXViewModel(application: Application) : AndroidViewModel(application)
   private fun leavePartyInternal() {
     partyHeartbeatJob?.cancel()
     partyPollJob?.cancel()
+    clockCalibrationJob?.cancel()
+    guestAnchor = null
+    pendingGuestSnap = false
+    if (isGuestWarpingSpeed) {
+      isGuestWarpingSpeed = false
+      controller?.setPlaybackSpeed(_playback.value.playbackSpeed)
+    }
     pusherClient.disconnect()
     _party.update { old -> PartySlice(username = old.username, syncOffsetMs = old.syncOffsetMs) }
+  }
+
+  private fun startPartyClockCalibration() {
+    clockCalibrationJob?.cancel()
+    clockCalibrationJob = viewModelScope.launch {
+      while (isActive && _party.value.roomId != null) {
+        delay(35_000L)
+        if (_party.value.roomId != null) {
+          api.calibrateServerClock(2)
+        }
+      }
+    }
   }
 
   fun sendPartyReaction(emoji: String) {
@@ -1076,18 +1170,28 @@ class RhythmXViewModel(application: Application) : AndroidViewModel(application)
   }
 
   fun adjustPartySyncOffset(deltaMs: Int) {
-    _party.update { it.copy(syncOffsetMs = (it.syncOffsetMs + deltaMs).coerceIn(-3000, 3000)) }
+    val currentOffset = _party.value.syncOffsetMs
+    val nextOffset = (currentOffset + deltaMs).coerceIn(-3000, 3000)
+    val appliedDelta = nextOffset - currentOffset
+    _party.update { it.copy(syncOffsetMs = nextOffset) }
+    if (!_party.value.isHost && _party.value.roomId != null && appliedDelta != 0) {
+      controller?.let { mc ->
+        val nextPos = (mc.currentPosition + appliedDelta).coerceAtLeast(0L)
+        mc.seekTo(nextPos)
+        _positionMs.value = nextPos
+      }
+    }
   }
 
   private fun startPartyHeartbeat() {
     partyHeartbeatJob?.cancel()
     partyHeartbeatJob = viewModelScope.launch {
       while (isActive && _party.value.isHost) {
-        delay(4500L)
+        delay(1200L)
         if (_playback.value.isPlaying) {
           pushHostSyncSnapshot()
           val now = System.currentTimeMillis()
-          if (now - lastRestSyncAtMs >= 12_000L) {
+          if (now - lastRestSyncAtMs >= 6_000L) {
             lastRestSyncAtMs = now
             syncHostRoomRestAsync()
           }
@@ -1100,22 +1204,18 @@ class RhythmXViewModel(application: Application) : AndroidViewModel(application)
     partyPollJob?.cancel()
     partyPollJob = viewModelScope.launch {
       while (isActive && !_party.value.isHost && _party.value.roomId == roomId) {
-        delay(if (_party.value.isConnected) 12_000L else 3_800L)
+        delay(if (_party.value.isConnected) 7_500L else 2_500L)
         if (_party.value.isHost || _party.value.roomId != roomId) break
-        val t0 = System.currentTimeMillis()
         runCatching { api.fetchPartyRoom(roomId) }.onSuccess { room ->
-          val halfRttSec = ((System.currentTimeMillis() - t0).coerceIn(0L, 4000L)) / 2000.0
-          val driftSec = if (room.isPlaying && room.updatedAt > 0L) {
-            ((room.serverTime - room.updatedAt).coerceAtLeast(0L)) / 1000.0 + halfRttSec
-          } else {
-            0.0
-          }
+          val anchorMs = room.updatedAt.takeIf { it > 0L } ?: room.serverTime
           handleRemotePartySync(
             PartySyncEvent(
               song = room.song,
-              currentTime = room.currentTime + driftSec,
+              currentTime = room.currentTime,
               isPlaying = room.isPlaying,
-              updatedAt = room.updatedAt,
+              playbackRate = room.playbackRate,
+              syncSeq = room.syncSeq,
+              updatedAt = anchorMs,
               serverTime = room.serverTime,
             ),
             fromServer = true,
@@ -1134,6 +1234,10 @@ class RhythmXViewModel(application: Application) : AndroidViewModel(application)
     val hostKey = p.hostKey ?: return
     if (!p.isHost) return
     val snap = _playback.value
+    val mc = controller
+    val posSec = currentTimeSec ?: ((mc?.currentPosition?.coerceAtLeast(0L) ?: _positionMs.value) / 1000.0)
+    val srvMs = api.estimatedServerNowMs()
+    val seq = ++hostSyncSeq
     viewModelScope.launch {
       lastRestSyncAtMs = System.currentTimeMillis()
       runCatching {
@@ -1141,8 +1245,11 @@ class RhythmXViewModel(application: Application) : AndroidViewModel(application)
           roomId = roomId,
           hostKey = hostKey,
           song = snap.currentSong,
-          currentTime = currentTimeSec ?: (_positionMs.value / 1000.0),
+          currentTime = posSec,
           isPlaying = isPlaying ?: snap.isPlaying,
+          playbackRate = snap.playbackSpeed,
+          syncSeq = seq,
+          updatedAt = srvMs,
         )
       }
     }
@@ -1152,12 +1259,19 @@ class RhythmXViewModel(application: Application) : AndroidViewModel(application)
     val p = _party.value
     if (!p.isHost || p.roomId == null) return
     val snap = _playback.value
+    val mc = controller
+    val posMs = mc?.currentPosition?.coerceAtLeast(0L) ?: _positionMs.value
+    val playing = mc?.isPlaying ?: snap.isPlaying
+    val srvMs = api.estimatedServerNowMs()
+    val seq = ++hostSyncSeq
     val event = PartySyncEvent(
       song = snap.currentSong,
-      currentTime = _positionMs.value / 1000.0,
-      isPlaying = snap.isPlaying,
-      updatedAt = System.currentTimeMillis(),
-      serverTime = System.currentTimeMillis(),
+      currentTime = posMs / 1000.0,
+      isPlaying = playing,
+      playbackRate = snap.playbackSpeed,
+      syncSeq = seq,
+      updatedAt = srvMs,
+      serverTime = srvMs,
     )
     pusherClient.sendClientSync(event)
   }
@@ -1167,26 +1281,101 @@ class RhythmXViewModel(application: Application) : AndroidViewModel(application)
     viewModelScope.launch {
       val incomingSong = event.song
       val activeKey = _playback.value.currentSong?.songKey
-      if (incomingSong != null && incomingSong.songKey != activeKey) {
+      val songKey = incomingSong?.songKey ?: activeKey ?: return@launch
+      val eventServerMs = when {
+        event.updatedAt > 0L -> event.updatedAt
+        event.serverTime > 0L -> event.serverTime
+        else -> api.estimatedServerNowMs()
+      }
+
+      val isTrackChanged = incomingSong != null && incomingSong.songKey != activeKey
+      if (!isTrackChanged && event.syncSeq > 0L && event.syncSeq < lastAppliedSeq) {
+        return@launch
+      }
+      if (!isTrackChanged && fromServer && eventServerMs in 1L..(lastAppliedServerMs - 120L)) {
+        return@launch
+      }
+      if (event.syncSeq > lastAppliedSeq) lastAppliedSeq = event.syncSeq
+      if (eventServerMs > lastAppliedServerMs) lastAppliedServerMs = eventServerMs
+
+      val anchor = PartySyncEngine.PartySyncAnchor(
+        songKey = songKey,
+        basePosMs = (event.currentTime * 1000.0).toLong().coerceAtLeast(0L),
+        anchorServerMs = eventServerMs,
+        isPlaying = event.isPlaying,
+        playbackRate = event.playbackRate.coerceIn(0.5f, 2f),
+        syncSeq = event.syncSeq,
+      )
+      guestAnchor = anchor
+
+      if (isTrackChanged) {
+        pendingGuestSnap = true
         playSong(incomingSong, allKnownSongs(), openExpanded = false)
-        delay(260L)
       }
-      val offsetSec = _party.value.syncOffsetMs / 1000.0
-      val targetMs = ((event.currentTime + offsetSec) * 1000.0).toLong().coerceAtLeast(0L)
-      val mc = controller
-      val currentMs = mc?.currentPosition ?: _positionMs.value
-      val driftMs = abs(currentMs - targetMs)
-      val now = System.currentTimeMillis()
-      val cooldownElapsed = (now - lastRemoteSeekAtMs) > if (fromServer) 2500L else 1800L
-      if (driftMs > 2200L && cooldownElapsed) {
-        lastRemoteSeekAtMs = now
-        mc?.seekTo(targetMs)
-        _positionMs.value = targetMs
-      }
-      if (event.isPlaying && mc?.playWhenReady != true) {
-        mc?.play()
-      } else if (!event.isPlaying && mc?.playWhenReady == true) {
+
+      val mc = controller ?: return@launch
+      if (event.isPlaying && !mc.playWhenReady) {
+        mc.play()
+      } else if (!event.isPlaying && mc.playWhenReady) {
         mc.pause()
+      }
+
+      if (!isTrackChanged && mc.playbackState == Player.STATE_READY) {
+        applyGuestPhaseLock(isSnapWindow = pendingGuestSnap)
+      }
+    }
+  }
+
+  private fun applyGuestPhaseLock(isSnapWindow: Boolean) {
+    val partyState = _party.value
+    if (partyState.isHost || partyState.roomId == null) return
+    val anchor = guestAnchor ?: return
+    val mc = controller ?: return
+    val activeKey = _playback.value.currentSong?.songKey ?: return
+    if (activeKey != anchor.songKey || mc.playbackState != Player.STATE_READY) return
+
+    val targetMs = PartySyncEngine.computeTargetPositionMs(
+      anchor = anchor,
+      estimatedServerNowMs = api.estimatedServerNowMs(),
+      manualOffsetMs = partyState.syncOffsetMs,
+    )
+    val actualMs = mc.currentPosition.coerceAtLeast(0L)
+    val decision = PartySyncEngine.decideDriftCorrection(
+      targetPosMs = targetMs,
+      actualPosMs = actualMs,
+      baseSpeed = anchor.playbackRate,
+      currentlyWarping = isGuestWarpingSpeed,
+      isSnapWindow = isSnapWindow,
+    )
+
+    when (decision) {
+      is PartySyncEngine.SyncDecision.HardSeek -> {
+        val now = System.currentTimeMillis()
+        val cooldown = if (isSnapWindow) 220L else 650L
+        if (now - lastRemoteSeekAtMs > cooldown) {
+          lastRemoteSeekAtMs = now
+          pendingGuestSnap = false
+          isGuestWarpingSpeed = false
+          mc.seekTo(decision.targetPosMs)
+          mc.setPlaybackSpeed(anchor.playbackRate)
+          _positionMs.value = decision.targetPosMs
+        }
+      }
+
+      is PartySyncEngine.SyncDecision.MicroNudge -> {
+        pendingGuestSnap = false
+        isGuestWarpingSpeed = true
+        if (kotlin.math.abs(mc.playbackParameters.speed - decision.speed) > 0.006f) {
+          mc.setPlaybackSpeed(decision.speed)
+        }
+      }
+
+      is PartySyncEngine.SyncDecision.Locked -> {
+        pendingGuestSnap = false
+        if (isGuestWarpingSpeed || kotlin.math.abs(mc.playbackParameters.speed - decision.speed) > 0.006f) {
+          mc.setPlaybackSpeed(decision.speed)
+        }
+        isGuestWarpingSpeed = false
       }
     }
   }
@@ -1366,6 +1555,10 @@ class RhythmXViewModel(application: Application) : AndroidViewModel(application)
           } else if (mc.volume < 0.99f) {
             mc.volume = 1f
           }
+
+          if (!_party.value.isHost && _party.value.roomId != null) {
+            applyGuestPhaseLock(isSnapWindow = pendingGuestSnap)
+          }
         }
         delay(140L)
       }
@@ -1396,6 +1589,7 @@ class RhythmXViewModel(application: Application) : AndroidViewModel(application)
     sleepTimerJob?.cancel()
     partyHeartbeatJob?.cancel()
     partyPollJob?.cancel()
+    clockCalibrationJob?.cancel()
     pusherClient.disconnect()
     connectivityCallback?.let { cb ->
       val cm = getApplication<Application>().getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
