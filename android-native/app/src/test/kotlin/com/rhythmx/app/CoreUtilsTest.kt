@@ -9,6 +9,8 @@ import java.nio.ByteOrder
 import kotlin.math.PI
 import kotlin.math.sin
 import com.rhythmx.app.data.RhythmXApi
+import com.rhythmx.app.model.AppUpdateChecker
+import com.rhythmx.app.model.AppUpdateMetadataDto
 import com.rhythmx.app.model.DynamicPaletteMode
 import com.rhythmx.app.model.EqualPowerCurve
 import com.rhythmx.app.model.HomeCategory
@@ -325,5 +327,23 @@ class CoreUtilsTest {
     val shelfB = HomeMixRotation.buildRotatingShelf(catalog, seed = 202L, salt = "feelgood-relax")
     assertEquals(catalog.size, shelfA.size)
     assertNotEquals(shelfA.take(8).map { it.id }, shelfB.take(8).map { it.id })
+  }
+
+  @Test
+  fun `appUpdateChecker prompts older app versions on startup until updated`() {
+    val release = AppUpdateMetadataDto(
+      latestVersionCode = 3,
+      latestVersionName = "2.1.0",
+      minRequiredVersionCode = 1,
+      apkUrl = "https://rhythm-x.vercel.app/downloads/RhythmX.apk",
+    )
+
+    assertTrue(AppUpdateChecker.shouldPromptOnStartup(currentVersionCode = 2, info = release, sessionDismissed = false))
+    assertFalse(AppUpdateChecker.shouldPromptOnStartup(currentVersionCode = 2, info = release, sessionDismissed = true))
+    assertTrue(AppUpdateChecker.shouldPromptOnStartup(currentVersionCode = 2, info = release, sessionDismissed = true, forceManual = true))
+    assertFalse(AppUpdateChecker.shouldPromptOnStartup(currentVersionCode = 3, info = release, sessionDismissed = false))
+
+    val mandatory = release.copy(minRequiredVersionCode = 3)
+    assertTrue(AppUpdateChecker.shouldPromptOnStartup(currentVersionCode = 2, info = mandatory, sessionDismissed = true))
   }
 }

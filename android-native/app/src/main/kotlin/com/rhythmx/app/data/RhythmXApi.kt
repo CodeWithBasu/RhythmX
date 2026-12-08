@@ -8,6 +8,7 @@ import android.os.Environment
 import android.os.SystemClock
 import android.provider.OpenableColumns
 import com.rhythmx.app.BuildConfig
+import com.rhythmx.app.model.AppUpdateMetadataDto
 import com.rhythmx.app.model.LikeToggleResponse
 import com.rhythmx.app.model.LikesResponse
 import com.rhythmx.app.model.LyricLine
@@ -1332,6 +1333,76 @@ class RhythmXApi(
       else -> "$baseUrl/$trimmed"
     }
     return encodeWhitespaceSafe(absolute)
+  }
+
+  suspend fun fetchLatestAppRelease(): AppUpdateMetadataDto? = withContext(Dispatchers.IO) {
+    val req = Request.Builder()
+      .url("$baseUrl/api/app-update?t=${System.currentTimeMillis() / 30_000L}")
+      .header("Accept", "application/json")
+      .header("Cache-Control", "no-cache")
+      .get()
+      .build()
+    val raw = executeMetadataRaw(req) ?: return@withContext null
+    runCatching { json.decodeFromString(AppUpdateMetadataDto.serializer(), raw) }.getOrNull()
+  }
+
+  suspend fun downloadUpdateApk(
+    ctx: Context,
+    apkUrl: String,
+    versionName: String,
+    onProgress: (progress: Float, downloadedBytes: Long, totalBytes: Long) -> Unit,
+  ): File = withContext(Dispatchers.IO) {
+    val updatesDir = File(ctx.cacheDir, "updates").apply { mkdirs() }
+    val safeTag = versionName.replace(Regex("[^a-zA-Z0-9._-]"), "_").ifBlank { "latest" }
+    val outFile = File(updatesDir, "RhythmX-v$safeTag.apk")
+    val tmpFile = File(updatesDir, "RhythmX-v$safeTag.apk.part")
+    runCatching { tmpFile.delete() }
+
+    val req = Request.Builder()
+      .url(resolveUrl(apkUrl))
+      .header("Accept", "application/vnd.android.package-archive, application/octet-stream, */*")
+      .get()
+      .build()
+
+    httpClient.newCall(req).execute().use { resp ->
+      if (!resp.isSuccessful) {
+        throw IOException("Update download failed (HTTP ${resp.code})")
+      }
+      val body = resp.body ?: throw IOException("Empty APK response")
+      val total = body.contentLength()
+      body.byteStream().use { input ->
+        tmpFile.outputStream().use { output ->
+          val buf = ByteArray(32 * 1024)
+          var copied = 0L
+          var lastReportAt = 0L
+          while (true) {
+            val n = input.read(buf)
+            if (n <= 0) break
+            output.write(buf, 0, n)
+            copied += n
+            val now = SystemClock.elapsedRealtime()
+            if (now - lastReportAt >= 80L || (total > 0 && copied >= total)) {
+              lastReportAt = now
+              val frac = if (total > 0L) (copied.toFloat() / total.toFloat()).coerceIn(0f, 1f) else -1f
+              onProgress(frac, copied, total)
+            }
+          }
+          output.flush()
+        }
+      }
+    }
+
+    if (tmpFile.length() < 1_000_000L) {
+      runCatching { tmpFile.delete() }
+      throw IOException("Downloaded update file looked incomplete")
+    }
+    if (outFile.exists()) outFile.delete()
+    if (!tmpFile.renameTo(outFile)) {
+      tmpFile.copyTo(outFile, overwrite = true)
+      runCatching { tmpFile.delete() }
+    }
+    onProgress(1f, outFile.length(), outFile.length())
+    outFile
   }
 
   private fun encodeWhitespaceSafe(url: String): String =

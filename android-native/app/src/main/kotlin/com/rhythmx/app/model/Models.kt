@@ -828,3 +828,45 @@ object HomeMixRotation {
     return spreadConsecutiveArtists(combined).take(safeTarget)
   }
 }
+
+@Serializable
+data class AppReleaseSection(
+  val title: String = "",
+  val items: List<String> = emptyList(),
+)
+
+@Serializable
+data class AppUpdateMetadataDto(
+  val latestVersionCode: Int = 0,
+  val latestVersionName: String = "",
+  val minRequiredVersionCode: Int = 1,
+  val releasedAt: String = "",
+  val apkSizeLabel: String = "",
+  val apkUrl: String = "",
+  val downloadPageUrl: String = "",
+  val summary: String = "",
+  val sections: List<AppReleaseSection> = emptyList(),
+)
+
+object AppUpdateChecker {
+  fun isUpdateAvailable(currentVersionCode: Int, info: AppUpdateMetadataDto?): Boolean {
+    if (info == null || info.latestVersionCode <= 0) return false
+    return info.latestVersionCode > currentVersionCode
+  }
+
+  fun isMandatoryUpdate(currentVersionCode: Int, info: AppUpdateMetadataDto?): Boolean {
+    if (info == null) return false
+    return info.minRequiredVersionCode > currentVersionCode
+  }
+
+  fun shouldPromptOnStartup(
+    currentVersionCode: Int,
+    info: AppUpdateMetadataDto?,
+    sessionDismissed: Boolean,
+    forceManual: Boolean = false,
+  ): Boolean {
+    if (!isUpdateAvailable(currentVersionCode, info)) return false
+    if (forceManual || isMandatoryUpdate(currentVersionCode, info)) return true
+    return !sessionDismissed
+  }
+}

@@ -47,19 +47,23 @@ import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.BasicAlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -78,17 +82,23 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.DialogProperties
 import com.rhythmx.app.BuildConfig
 import com.rhythmx.app.data.AuthManager
 import com.rhythmx.app.data.AuthUserSnapshot
 import com.rhythmx.app.data.RhythmXApi
 import com.rhythmx.app.data.StreamingQuality
 import com.rhythmx.app.model.AppTab
+import com.rhythmx.app.model.AppUpdateChecker
+import com.rhythmx.app.model.AppUpdateMetadataDto
 import com.rhythmx.app.model.DynamicPaletteMode
 import com.rhythmx.app.model.HomeCategory
 import com.rhythmx.app.model.SongDto
@@ -291,6 +301,23 @@ fun RhythmXModalsHost(
         TextButton(onClick = { vm.updateModals { it.copy(deletingSong = null) } }) {
           Text("Cancel")
         }
+      },
+    )
+  }
+
+  modals.availableAppUpdate?.let { updateInfo ->
+    val ctx = LocalContext.current
+    AppUpdateAvailableDialog(
+      info = updateInfo,
+      downloadProgress = modals.appUpdateDownloadProgress,
+      downloadedBytes = modals.appUpdateDownloadedBytes,
+      totalBytes = modals.appUpdateTotalBytes,
+      isApkDownloaded = !modals.downloadedApkPath.isNullOrBlank(),
+      mandatory = AppUpdateChecker.isMandatoryUpdate(BuildConfig.VERSION_CODE, updateInfo),
+      onDismiss = vm::dismissAppUpdateDialog,
+      onUpdateClick = { vm.startOrInstallAppUpdate(ctx) },
+      onBrowserFallback = {
+        vm.openUpdateInBrowser(ctx, updateInfo.apkUrl.ifBlank { "${vm.api.baseUrl}/downloads/RhythmX.apk" })
       },
     )
   }
@@ -1167,6 +1194,16 @@ private fun SettingsSheetContent(
           }
 
           OutlinedButton(
+            onClick = { vm.checkForAppUpdate(manual = true) },
+            shape = RoundedCornerShape(16.dp),
+            modifier = Modifier.fillMaxWidth(),
+          ) {
+            Icon(Icons.Rounded.Refresh, contentDescription = null)
+            Spacer(Modifier.width(8.dp))
+            Text("Check for App Updates")
+          }
+
+          OutlinedButton(
             onClick = onOpenSupport,
             shape = RoundedCornerShape(16.dp),
             modifier = Modifier.fillMaxWidth(),
@@ -1799,4 +1836,274 @@ private fun EditSongDialog(
       TextButton(onClick = onDismiss) { Text("Cancel") }
     },
   )
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun AppUpdateAvailableDialog(
+  info: AppUpdateMetadataDto,
+  downloadProgress: Float?,
+  downloadedBytes: Long,
+  totalBytes: Long,
+  isApkDownloaded: Boolean,
+  mandatory: Boolean,
+  onDismiss: () -> Unit,
+  onUpdateClick: () -> Unit,
+  onBrowserFallback: () -> Unit,
+) {
+  val accentBlue = Color(0xFF9EC5FF)
+  val badgeBg = Color(0xFF1E4C91)
+  val badgeFg = Color(0xFFD6E4FF)
+  val pillActionBg = Color(0xFFA8C7FA)
+  val pillActionFg = Color(0xFF062E6F)
+
+  BasicAlertDialog(
+    onDismissRequest = { if (!mandatory) onDismiss() },
+    properties = DialogProperties(
+      usePlatformDefaultWidth = false,
+      dismissOnBackPress = !mandatory,
+      dismissOnClickOutside = !mandatory,
+    ),
+  ) {
+    Surface(
+      modifier = Modifier
+        .padding(horizontal = 18.dp)
+        .fillMaxWidth(),
+      shape = RoundedCornerShape(28.dp),
+      color = Color(0xFF202026),
+      tonalElevation = 8.dp,
+    ) {
+      Column(
+        modifier = Modifier
+          .border(1.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(28.dp))
+          .padding(horizontal = 16.dp, vertical = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+      ) {
+        // Header Block: Update Badge + Version Heading
+        Surface(
+          shape = RoundedCornerShape(22.dp),
+          color = Color(0xFF2A2A32),
+        ) {
+          Column(
+            modifier = Modifier
+              .fillMaxWidth()
+              .padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+          ) {
+            Surface(
+              shape = RoundedCornerShape(12.dp),
+              color = badgeBg,
+            ) {
+              Row(
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(7.dp),
+              ) {
+                Icon(
+                  imageVector = Icons.Rounded.Refresh,
+                  contentDescription = null,
+                  tint = badgeFg,
+                  modifier = Modifier.size(15.dp),
+                )
+                Text(
+                  text = "Update available",
+                  color = badgeFg,
+                  fontSize = 12.sp,
+                  fontWeight = FontWeight.SemiBold,
+                )
+              }
+            }
+
+            val verLabel = info.latestVersionName.trim().let {
+              if (it.startsWith("v", ignoreCase = true)) it else "v$it"
+            }
+            Text(
+              text = "Version $verLabel is available",
+              color = Color.White,
+              fontSize = 21.sp,
+              fontWeight = FontWeight.Bold,
+              lineHeight = 26.sp,
+            )
+          }
+        }
+
+        // Scrollable Inner Changelog Block matching Echo Material 3 Update Sheet
+        if (info.summary.isNotBlank() || info.sections.isNotEmpty()) {
+          Surface(
+            modifier = Modifier
+              .fillMaxWidth()
+              .heightIn(min = 120.dp, max = 360.dp),
+            shape = RoundedCornerShape(20.dp),
+            color = Color(0xFF141418),
+          ) {
+            Column(
+              modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(16.dp),
+              verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+              Text(
+                text = "Changelog",
+                color = accentBlue,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.Bold,
+              )
+
+              if (info.summary.isNotBlank()) {
+                Text(
+                  text = info.summary,
+                  color = Color.White.copy(alpha = 0.80f),
+                  fontSize = 13.sp,
+                  lineHeight = 19.sp,
+                )
+              }
+
+              info.sections.forEach { sec ->
+                if (sec.title.isNotBlank()) {
+                  Text(
+                    text = sec.title,
+                    color = accentBlue,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.padding(top = 4.dp),
+                  )
+                }
+                sec.items.forEach { rawBullet ->
+                  Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                  ) {
+                    Text(
+                      text = "•",
+                      color = accentBlue,
+                      fontSize = 14.sp,
+                      fontWeight = FontWeight.Bold,
+                    )
+                    val colonIdx = rawBullet.indexOf(':')
+                    val formatted = buildAnnotatedString {
+                      if (colonIdx in 1..42) {
+                        withStyle(SpanStyle(fontWeight = FontWeight.Bold, color = Color.White)) {
+                          append(rawBullet.substring(0, colonIdx + 1))
+                        }
+                        append(rawBullet.substring(colonIdx + 1))
+                      } else {
+                        append(rawBullet)
+                      }
+                    }
+                    Text(
+                      text = formatted,
+                      color = Color.White.copy(alpha = 0.88f),
+                      fontSize = 13.sp,
+                      lineHeight = 19.sp,
+                      modifier = Modifier.weight(1f),
+                    )
+                  }
+                }
+              }
+            }
+          }
+        }
+
+        // Download Progress / Browser Fallback Bar
+        if (downloadProgress != null) {
+          Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            if (downloadProgress >= 0f) {
+              LinearProgressIndicator(
+                progress = { downloadProgress.coerceIn(0f, 1f) },
+                modifier = Modifier.fillMaxWidth().height(5.dp).clip(CircleShape),
+                color = pillActionBg,
+                trackColor = Color.White.copy(alpha = 0.14f),
+              )
+            } else {
+              LinearProgressIndicator(
+                modifier = Modifier.fillMaxWidth().height(5.dp).clip(CircleShape),
+                color = pillActionBg,
+                trackColor = Color.White.copy(alpha = 0.14f),
+              )
+            }
+            val mbRead = downloadedBytes / (1024f * 1024f)
+            val statusStr = if (totalBytes > 0L) {
+              val mbTot = totalBytes / (1024f * 1024f)
+              val pct = (downloadProgress * 100f).toInt().coerceIn(0, 100)
+              String.format("Downloading update • %.1f / %.1f MB (%d%%)", mbRead, mbTot, pct)
+            } else {
+              String.format("Downloading update • %.1f MB...", mbRead)
+            }
+            Text(
+              text = statusStr,
+              color = accentBlue,
+              fontSize = 11.sp,
+              fontWeight = FontWeight.SemiBold,
+            )
+          }
+        } else {
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
+            Text(
+              text = if (info.apkSizeLabel.isNotBlank()) "Direct APK • ${info.apkSizeLabel}" else "Direct APK update",
+              color = Color.White.copy(alpha = 0.52f),
+              fontSize = 11.sp,
+            )
+            Text(
+              text = "Open in browser",
+              color = accentBlue.copy(alpha = 0.9f),
+              fontSize = 11.sp,
+              fontWeight = FontWeight.SemiBold,
+              modifier = Modifier
+                .clip(CircleShape)
+                .clickable(onClick = onBrowserFallback)
+                .padding(horizontal = 6.dp, vertical = 2.dp),
+            )
+          }
+        }
+
+        // Bottom Action Row: Next time | Update
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.End,
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          if (!mandatory) {
+            TextButton(
+              onClick = onDismiss,
+              shape = RoundedCornerShape(18.dp),
+            ) {
+              Text(
+                text = "Next time",
+                color = pillActionBg,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.SemiBold,
+              )
+            }
+            Spacer(Modifier.width(8.dp))
+          }
+          Button(
+            onClick = onUpdateClick,
+            enabled = downloadProgress == null,
+            shape = RoundedCornerShape(18.dp),
+            colors = ButtonDefaults.buttonColors(
+              containerColor = pillActionBg,
+              contentColor = pillActionFg,
+              disabledContainerColor = pillActionBg.copy(alpha = 0.4f),
+              disabledContentColor = pillActionFg.copy(alpha = 0.7f),
+            ),
+          ) {
+            Text(
+              text = when {
+                downloadProgress != null -> "Downloading..."
+                isApkDownloaded -> "Install"
+                else -> "Update"
+              },
+              fontSize = 14.sp,
+              fontWeight = FontWeight.Bold,
+            )
+          }
+        }
+      }
+    }
+  }
 }

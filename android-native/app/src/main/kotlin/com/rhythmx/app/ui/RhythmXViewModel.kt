@@ -11,6 +11,7 @@ import android.net.NetworkCapabilities
 import android.net.Uri
 import android.os.Bundle
 import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.media3.common.MediaItem
@@ -20,6 +21,7 @@ import androidx.media3.common.Player
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import com.google.common.util.concurrent.ListenableFuture
+import com.rhythmx.app.BuildConfig
 import com.rhythmx.app.audio.PlaybackService
 import com.rhythmx.app.data.AuthManager
 import com.rhythmx.app.data.AuthUserSnapshot
@@ -28,6 +30,8 @@ import com.rhythmx.app.data.PusherSyncClient
 import com.rhythmx.app.data.RhythmXApi
 import com.rhythmx.app.data.StreamingQuality
 import com.rhythmx.app.model.AppTab
+import com.rhythmx.app.model.AppUpdateChecker
+import com.rhythmx.app.model.AppUpdateMetadataDto
 import com.rhythmx.app.model.ChatMessageItem
 import com.rhythmx.app.model.DynamicPaletteMode
 import com.rhythmx.app.model.EqualPowerCurve
@@ -162,6 +166,12 @@ data class AppModalsSlice(
   val showSongDnaSheet: Boolean = false,
   val editingSong: SongDto? = null,
   val deletingSong: SongDto? = null,
+  val availableAppUpdate: AppUpdateMetadataDto? = null,
+  val isCheckingAppUpdate: Boolean = false,
+  val appUpdateDownloadProgress: Float? = null,
+  val appUpdateDownloadedBytes: Long = 0L,
+  val appUpdateTotalBytes: Long = 0L,
+  val downloadedApkPath: String? = null,
 )
 
 class RhythmXViewModel(application: Application) : AndroidViewModel(application) {
@@ -345,6 +355,7 @@ class RhythmXViewModel(application: Application) : AndroidViewModel(application)
     loadHomeWorldMix("odia")
     startProgressTicker()
     startHomeRotationTicker()
+    checkForAppUpdate(manual = false)
   }
 
   private fun observeAuth() {
@@ -1959,6 +1970,105 @@ class RhythmXViewModel(application: Application) : AndroidViewModel(application)
     val active = cm.activeNetwork ?: return false
     val caps = cm.getNetworkCapabilities(active) ?: return false
     return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+  }
+
+  private var appUpdatePromptDismissedInSession = false
+  private var appUpdateDownloadJob: Job? = null
+
+  fun checkForAppUpdate(manual: Boolean = false) {
+    if (_modals.value.isCheckingAppUpdate) return
+    viewModelScope.launch {
+      _modals.update { it.copy(isCheckingAppUpdate = true) }
+      val info = runCatching { api.fetchLatestAppRelease() }.getOrNull()
+      _modals.update { it.copy(isCheckingAppUpdate = false) }
+      if (info == null) {
+        if (manual) showToast("Unable to check updates right now")
+        return@launch
+      }
+      if (AppUpdateChecker.shouldPromptOnStartup(
+          currentVersionCode = BuildConfig.VERSION_CODE,
+          info = info,
+          sessionDismissed = appUpdatePromptDismissedInSession,
+          forceManual = manual,
+        )
+      ) {
+        _modals.update { it.copy(availableAppUpdate = info, showSettingsSheet = false) }
+      } else if (manual) {
+        showToast("You're on the latest RhythmX v${BuildConfig.VERSION_NAME}")
+      }
+    }
+  }
+
+  fun dismissAppUpdateDialog() {
+    appUpdatePromptDismissedInSession = true
+    _modals.update { it.copy(availableAppUpdate = null) }
+  }
+
+  fun openUpdateInBrowser(ctx: Context, url: String) {
+    runCatching {
+      ctx.startActivity(
+        Intent(Intent.ACTION_VIEW, Uri.parse(api.resolveUrl(url))).apply {
+          addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        },
+      )
+    }.onFailure {
+      showToast("Unable to open update link")
+    }
+  }
+
+  fun startOrInstallAppUpdate(ctx: Context) {
+    val info = _modals.value.availableAppUpdate ?: return
+    val existingPath = _modals.value.downloadedApkPath
+    if (!existingPath.isNullOrBlank()) {
+      val cachedFile = java.io.File(existingPath)
+      if (cachedFile.exists() && cachedFile.length() > 1_000_000L) {
+        launchApkInstaller(ctx, cachedFile, info.apkUrl)
+        return
+      }
+    }
+    if (appUpdateDownloadJob?.isActive == true) return
+    val apkUrl = info.apkUrl.ifBlank { "${api.baseUrl}/downloads/RhythmX.apk" }
+    appUpdateDownloadJob = viewModelScope.launch {
+      _modals.update {
+        it.copy(appUpdateDownloadProgress = 0f, appUpdateDownloadedBytes = 0L, appUpdateTotalBytes = 0L)
+      }
+      runCatching {
+        api.downloadUpdateApk(ctx, apkUrl, info.latestVersionName.ifBlank { "latest" }) { frac, read, total ->
+          _modals.update {
+            it.copy(
+              appUpdateDownloadProgress = frac,
+              appUpdateDownloadedBytes = read,
+              appUpdateTotalBytes = total,
+            )
+          }
+        }
+      }.onSuccess { apkFile ->
+        _modals.update {
+          it.copy(
+            appUpdateDownloadProgress = null,
+            downloadedApkPath = apkFile.absolutePath,
+          )
+        }
+        launchApkInstaller(ctx, apkFile, apkUrl)
+      }.onFailure { err ->
+        _modals.update { it.copy(appUpdateDownloadProgress = null) }
+        showToast(err.message ?: "Download failed — opening browser fallback")
+        openUpdateInBrowser(ctx, apkUrl)
+      }
+    }
+  }
+
+  private fun launchApkInstaller(ctx: Context, apkFile: java.io.File, fallbackUrl: String) {
+    runCatching {
+      val apkUri = FileProvider.getUriForFile(ctx, "${ctx.packageName}.fileprovider", apkFile)
+      val intent = Intent(Intent.ACTION_VIEW).apply {
+        setDataAndType(apkUri, "application/vnd.android.package-archive")
+        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+      }
+      ctx.startActivity(intent)
+    }.onFailure {
+      openUpdateInBrowser(ctx, fallbackUrl)
+    }
   }
 
   override fun onCleared() {
