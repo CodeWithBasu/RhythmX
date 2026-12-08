@@ -85,7 +85,16 @@ async function queryLrcLib(
   const data = await fetchJsonWithTimeout(url);
   if (!Array.isArray(data) || data.length === 0) return null;
 
-  const sorted = [...data].sort((a, b) => {
+  const pool =
+    durationSec > 5
+      ? data.filter((item) => {
+          const d = Number(item?.duration);
+          return !Number.isFinite(d) || d <= 0 || Math.abs(d - durationSec) <= 22;
+        })
+      : data;
+  const candidates = pool.length > 0 ? pool : data;
+
+  const sorted = [...candidates].sort((a, b) => {
     const aSync = a?.syncedLyrics ? 1 : 0;
     const bSync = b?.syncedLyrics ? 1 : 0;
     if (aSync !== bSync) return bSync - aSync;
@@ -99,11 +108,16 @@ async function queryLrcLib(
 
   const best = sorted[0];
   if (!best?.syncedLyrics && !best?.plainLyrics) return null;
+  const matchedDur = typeof best.duration === 'number' ? best.duration : null;
+  // Do not treat wildly duration-mismatched synced lyrics as synced when better providers exist
+  const allowSynced =
+    Boolean(best.syncedLyrics) &&
+    (durationSec <= 5 || !matchedDur || Math.abs(matchedDur - durationSec) <= 22);
   return {
     provider: 'lrclib',
-    syncedLyrics: best.syncedLyrics || null,
-    plainLyrics: best.plainLyrics || null,
-    duration: typeof best.duration === 'number' ? best.duration : null,
+    syncedLyrics: allowSynced ? best.syncedLyrics : null,
+    plainLyrics: best.plainLyrics || (!allowSynced ? best.syncedLyrics : null),
+    duration: matchedDur,
   };
 }
 
@@ -225,7 +239,14 @@ export async function GET(request: Request) {
     .map((r) => (r.status === 'fulfilled' ? r.value : null))
     .filter((v): v is LyricsProviderResult => Boolean(v));
 
-  const bestSynced = candidates.find((c) => Boolean(c.syncedLyrics));
+  const syncedCandidates = candidates.filter((c) => Boolean(c.syncedLyrics));
+  const bestSynced =
+    syncedCandidates.sort((a, b) => {
+      if (durationSec <= 5) return 0;
+      const aDiff = a.duration ? Math.abs(a.duration - durationSec) : 3;
+      const bDiff = b.duration ? Math.abs(b.duration - durationSec) : 3;
+      return aDiff - bDiff;
+    })[0] || null;
   if (bestSynced) {
     return withCors(request, NextResponse.json(bestSynced));
   }

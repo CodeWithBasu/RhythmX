@@ -235,17 +235,17 @@ enum class HomeCategory(val id: String, val label: String) {
     val hay = "${song.mood.orEmpty()} ${song.cleanTitle} ${song.resolvedArtist} ${song.language}".lowercase()
     return when (this) {
       ALL -> true
-      WORKOUT -> hay.containsAny("workout", "gym", "pump", "beast", "power", "run", "hype", "badshah", "simmba", "chashma", "bom", "dj")
-      FEEL_GOOD -> hay.containsAny("feel good", "happy", "joy", "upbeat", "vibe", "fun", "chull", "kar gayi", "bom diggy", "nashe", "sunny")
-      ENERGIZED -> hay.containsAny("energiz", "dance", "club", "edm", "remix", "fast", "aankh", "kala", "dj", "pop", "upbeat")
-      RELIEF -> hay.containsAny("relief", "heal", "acoustic", "soul", "peace", "sukoon", "khairiyat", "apna bana", "raatan", "calm")
-      RELAX -> hay.containsAny("relax", "chill", "ambient", "lofi", "flight", "soft", "mellow", "attention", "shallow", "kesariya")
-      ROMANCE -> hay.containsAny("romanc", "love", "pyaar", "ishq", "dil", "sanam", "jaan", "raatan", "tum hi", "kesariya", "hawayein", "apna")
-      PARTY -> hay.containsAny("party", "dj", "club", "remix", "dance", "taambdi", "aankh marey", "bom", "chull", "chashma", "saturday")
-      COMMUTE -> hay.containsAny("commute", "drive", "flight", "road", "travel", "highway", "safar", "night", "cruis", "chill")
-      SAD -> hay.containsAny("sad", "melancholy", "heartbreak", "alone", "broken", "channa", "khairiyat", "bewafa", "dard", "phir bhi", "jaane")
-      FOCUS -> hay.containsAny("focus", "study", "instrumental", "lofi", "deep", "ambient", "synth", "beat", "flow", "english")
-      SLEEP -> hay.containsAny("sleep", "night", "dream", "lullaby", "slow", "calm", "ambient", "acoustic", "midnight", "lofi")
+      WORKOUT -> hay.containsAny("workout", "gym", "pump", "beast", "power", "run", "hype", "badshah", "simmba", "chashma", "bom", "dj", "brown munde", "cheques")
+      FEEL_GOOD -> hay.containsAny("feel good", "happy", "joy", "upbeat", "vibe", "fun", "pal pal", "chull", "kar gayi", "bom diggy", "nashe", "sunny", "heeriye", "levitating", "as it was", "pasoori")
+      ENERGIZED -> hay.containsAny("energiz", "dance", "club", "edm", "remix", "fast", "aankh", "kala", "kana yaari", "dj", "pop", "upbeat", "tauba", "blockbuster")
+      RELIEF -> hay.containsAny("relief", "heal", "acoustic", "soul", "peace", "sukoon", "maand", "khairiyat", "apna bana", "raatan", "calm", "udaarian")
+      RELAX -> hay.containsAny("relax", "chill", "ambient", "lofi", "flight", "soft", "mellow", "attention", "shallow", "kesariya", "dooron", "husn", "o maahi")
+      ROMANCE -> hay.containsAny("romanc", "love", "pyaar", "ishq", "dil", "alfaaz", "wishes", "raanjhan", "sahiba", "chaleya", "sanam", "jaan", "raatan", "tum hi", "kesariya", "hawayein", "apna")
+      PARTY -> hay.containsAny("party", "dj", "club", "remix", "dance", "blockbuster", "taambdi", "aankh marey", "bom", "chull", "chashma", "saturday", "lemonade", "tauba")
+      COMMUTE -> hay.containsAny("commute", "drive", "flight", "road", "travel", "highway", "safar", "night", "cruis", "chill", "departure lane", "excuses", "starboy")
+      SAD -> hay.containsAny("sad", "melancholy", "heartbreak", "alone", "broken", "jhol", "tu hai kahan", "shikayat", "kahani suno", "long time no see", "channa", "khairiyat", "bewafa", "dard", "phir bhi", "jaane", "saiyaara")
+      FOCUS -> hay.containsAny("focus", "study", "instrumental", "lofi", "deep", "ambient", "synth", "beat", "flow", "english", "departure lane")
+      SLEEP -> hay.containsAny("sleep", "night", "dream", "lullaby", "slow", "calm", "ambient", "acoustic", "midnight", "lofi", "maand")
     }
   }
 }
@@ -750,5 +750,81 @@ object TrackRanking {
       if (out.size >= limit) break
     }
     return out
+  }
+}
+
+/**
+ * Pure Kotlin time-rotating home curation helpers:
+ * builds a dynamic 15-20 song Trending Showcase Carousel and shuffles Home shelves
+ * deterministically per time/session seed without consecutive-artist clumping.
+ */
+object HomeMixRotation {
+  fun seededShuffle(songs: List<SongDto>, seed: Long): List<SongDto> {
+    if (songs.size <= 1) return songs.toList()
+    val copy = songs.toMutableList()
+    val rng = kotlin.random.Random(seed)
+    for (i in copy.size - 1 downTo 1) {
+      val j = rng.nextInt(i + 1)
+      val tmp = copy[i]
+      copy[i] = copy[j]
+      copy[j] = tmp
+    }
+    return copy
+  }
+
+  private fun spreadConsecutiveArtists(items: List<SongDto>): List<SongDto> {
+    if (items.size <= 2) return items
+    val remaining = items.toMutableList()
+    val out = ArrayList<SongDto>(items.size)
+    var lastArtist = ""
+    while (remaining.isNotEmpty()) {
+      val pickIdx = remaining.indexOfFirst { item ->
+        val aKey = TrackRanking.primaryArtistKey(item.title, item.resolvedArtist)
+        lastArtist.isEmpty() || aKey.isEmpty() || aKey != lastArtist
+      }.let { if (it >= 0) it else 0 }
+      val picked = remaining.removeAt(pickIdx)
+      out.add(picked)
+      lastArtist = TrackRanking.primaryArtistKey(picked.title, picked.resolvedArtist)
+    }
+    return out
+  }
+
+  fun buildRotatingShelf(
+    songs: List<SongDto>,
+    seed: Long,
+    salt: String = "",
+  ): List<SongDto> {
+    if (songs.size <= 1) return songs.distinctBy { it.songKey }
+    val unique = songs.distinctBy { it.songKey }
+    val mixedSeed = seed xor salt.hashCode().toLong()
+    return spreadConsecutiveArtists(seededShuffle(unique, mixedSeed))
+  }
+
+  fun buildTrendingCarousel(
+    songs: List<SongDto>,
+    seed: Long,
+    targetCount: Int = 18,
+  ): List<SongDto> {
+    val unique = songs.distinctBy { it.songKey }
+    if (unique.isEmpty()) return emptyList()
+    val safeTarget = minOf(unique.size, targetCount.coerceIn(15, 20))
+    // Keep artwork-backed + higher-liked + newer catalog entries in the trending carousel tier
+    val prioritized = unique.sortedWith(
+      compareByDescending<SongDto> { if (!it.imageUrl.isNullOrBlank()) 1 else 0 }
+        .thenByDescending { it.likesCount },
+    )
+    val trendingTierSize = minOf(prioritized.size, maxOf(safeTarget + 18, (prioritized.size * 55) / 100))
+    val trendingTier = prioritized.take(trendingTierSize)
+    val discoveryTail = prioritized.drop(trendingTierSize)
+
+    val mainMixed = seededShuffle(trendingTier, seed xor 0x9E3779B9L)
+    val surprises = seededShuffle(discoveryTail, seed xor 0x517CC1B7L).take(minOf(5, maxOf(0, safeTarget / 4)))
+    val combined = buildList {
+      addAll(mainMixed.take(maxOf(0, safeTarget - surprises.size)))
+      addAll(surprises)
+      addAll(mainMixed.drop(maxOf(0, safeTarget - surprises.size)))
+    }.distinctBy { it.songKey }
+
+    return spreadConsecutiveArtists(combined).take(safeTarget)
   }
 }

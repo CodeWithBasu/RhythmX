@@ -19,7 +19,13 @@ import { WavyScrubber } from "@/components/ui/wavy-scrubber";
 import { EngagementSuiteHub, LiveChatPanel, type ChatMessageItem } from "@/components/ui/engagement-suite";
 import { API_BASE } from "@/lib/api-base";
 import { uploadMediaAsset } from "@/lib/audio-upload";
-import { extractCanonicalBaseTitle, extractPrimaryArtistKey, rankAndDeduplicateTracks } from "@/lib/track-ranking";
+import {
+  buildRotatingShelf,
+  buildTrendingCarouselTracks,
+  extractCanonicalBaseTitle,
+  extractPrimaryArtistKey,
+  rankAndDeduplicateTracks,
+} from "@/lib/track-ranking";
 import {
   artworkCache,
   computeDynamicThemeColors,
@@ -558,7 +564,16 @@ export default function Component() {
   const [homeWorldTracks, setHomeWorldTracks] = useState<any[]>([])
   const [isHomeWorldLoading, setIsHomeWorldLoading] = useState(false)
   const [homeWorldCategory, setHomeWorldCategory] = useState<string>('odia')
+  const [homeMixSeed, setHomeMixSeed] = useState<number>(1)
   const [savingExternalKeys, setSavingExternalKeys] = useState<Record<string, boolean>>({})
+
+  useEffect(() => {
+    setHomeMixSeed(Math.floor(Date.now() / 1000) ^ Math.floor(Math.random() * 0x7fffffff));
+    const timer = window.setInterval(() => {
+      setHomeMixSeed((prev) => prev + 1);
+    }, 150_000);
+    return () => window.clearInterval(timer);
+  }, []);
   const localFileRef = useRef<HTMLInputElement>(null)
   const [theme, setTheme] = useState("neon")
   const themeRef = useRef(theme)
@@ -1332,6 +1347,7 @@ export default function Component() {
   const [lyrics, setLyrics] = useState<LyricLine[]>([])
   const [currentLyricIndex, setCurrentLyricIndex] = useState<number>(-1)
   const [isFetchingLyrics, setIsFetchingLyrics] = useState(false)
+  const [lyricOffsetSec, setLyricOffsetSec] = useState<number>(0)
 
   // Parse standard .lrc file format (supports multiple timestamps per line and sorts chronologically)
   const parseLRC = (lrcString: string): LyricLine[] => {
@@ -1366,6 +1382,7 @@ export default function Component() {
       setIsFetchingLyrics(true);
       setLyrics([]);
       setCurrentLyricIndex(-1);
+      setLyricOffsetSec(0);
 
       const cleanTitle = songTitleRaw.replace('~/', '').trim();
       const artistName =
@@ -2580,19 +2597,52 @@ export default function Component() {
     return [...matched, ...rest];
   }, []);
 
-  const sadSongs = useMemo(
-    () => prioritizeSongs(songs, ['sad', 'dard', 'tujhe', 'bewafa', 'broken', 'alone', 'faded', 'cry', 'dil'], (a, b) => (a.artist || '').localeCompare(b.artist || '')),
-    [songs, prioritizeSongs]
+  const todaysHitsSongs = useMemo(
+    () => buildRotatingShelf(songs, homeMixSeed, 'todays-hits'),
+    [songs, homeMixSeed]
   );
-  const flightSongs = useMemo(
-    () => prioritizeSongs(songs, ['flight', 'dj', 'swag', 'faded', 'marey', 'walker', 'club', 'bass', 'chill', 'drive']),
-    [songs, prioritizeSongs]
-  );
-  const romanticSongs = useMemo(
-    () => prioritizeSongs(songs, ['love', 'romantic', 'pyaar', 'ishq', 'tera', 'mera', 'jaan', 'diggy', 'chashma', 'heart', 'dil']),
-    [songs, prioritizeSongs]
-  );
-  const indiasBestSongs = useMemo(() => [...songs].sort((a, b) => b.title.localeCompare(a.title)), [songs]);
+  const sadSongs = useMemo(() => {
+    const matched = prioritizeSongs(songs, ['sad', 'jhol', 'tu hai kahan', 'shikayat', 'kahani suno', 'long time no see', 'dard', 'tujhe', 'bewafa', 'broken', 'alone', 'faded', 'cry', 'dil']);
+    return buildRotatingShelf(matched.slice(0, Math.min(matched.length, 32)), homeMixSeed, 'sad');
+  }, [songs, prioritizeSongs, homeMixSeed]);
+  const feelGoodRelaxSongs = useMemo(() => {
+    const matched = songs.filter((s) =>
+      /\b(feel good|relax|relief|chill|maand|pal pal|heeriye|bom diggy|kar gayi|kesariya|o maahi|apna bana|pasoori|golden hour|levitating|as it was)\b/i.test(
+        `${s.mood || ''} ${s.title || ''} ${s.artist || ''}`
+      )
+    );
+    const pool = matched.length >= 10 ? matched : songs;
+    return buildRotatingShelf(pool, homeMixSeed, 'feelgood-relax');
+  }, [songs, homeMixSeed]);
+  const flightSongs = useMemo(() => {
+    const matched = prioritizeSongs(songs, ['flight', 'focus', 'commute', 'departure lane', 'dj', 'swag', 'faded', 'marey', 'walker', 'club', 'bass', 'chill', 'drive']);
+    return buildRotatingShelf(matched.slice(0, Math.min(matched.length, 32)), homeMixSeed, 'flight');
+  }, [songs, prioritizeSongs, homeMixSeed]);
+  const romanticSongs = useMemo(() => {
+    const matched = prioritizeSongs(songs, ['love', 'romance', 'romantic', 'alfaaz', 'wishes', 'pyaar', 'ishq', 'raanjhan', 'sahiba', 'husn', 'chaleya', 'tera', 'mera', 'jaan', 'diggy', 'chashma', 'heart', 'dil']);
+    return buildRotatingShelf(matched.slice(0, Math.min(matched.length, 32)), homeMixSeed, 'romantic');
+  }, [songs, prioritizeSongs, homeMixSeed]);
+  const indiasBestSongs = useMemo(() => {
+    const hindiOrDesi = songs.filter((s) =>
+      /(hindi|punjabi|urdu|odia)/i.test(String(s.language || ''))
+    );
+    return buildRotatingShelf(hindiOrDesi.length >= 8 ? hindiOrDesi : songs, homeMixSeed, 'india-best');
+  }, [songs, homeMixSeed]);
+  const internationalHitsSongs = useMemo(() => {
+    const english = songs.filter((s) => /english/i.test(String(s.language || '')));
+    return buildRotatingShelf(english.length >= 6 ? english : songs, homeMixSeed, 'intl-hits');
+  }, [songs, homeMixSeed]);
+  const heroCarouselSongs = useMemo(() => {
+    const source =
+      activeCategory === 'flight'
+        ? flightSongs
+        : activeCategory === 'sad'
+          ? sadSongs
+          : activeCategory === 'romantic'
+            ? romanticSongs
+            : songs;
+    return buildTrendingCarouselTracks(source, homeMixSeed, 18);
+  }, [songs, activeCategory, flightSongs, sadSongs, romanticSongs, homeMixSeed]);
 
   const addRecentSearch = useCallback((term: string) => {
     const trimmed = term.trim();
@@ -2691,7 +2741,7 @@ export default function Component() {
   useEffect(() => {
     const controller = new AbortController();
     setIsHomeWorldLoading(true);
-    fetch(`${API_BASE}/api/discover?category=${encodeURIComponent(homeWorldCategory)}&limit=12`, {
+    fetch(`${API_BASE}/api/discover?category=${encodeURIComponent(homeWorldCategory)}&limit=14&seed=${homeMixSeed}`, {
       signal: controller.signal,
     })
       .then((res) => (res.ok ? res.json() : null))
@@ -2707,7 +2757,7 @@ export default function Component() {
         }
       });
     return () => controller.abort();
-  }, [homeWorldCategory]);
+  }, [homeWorldCategory, homeMixSeed]);
 
   const savedTrackLookup = useMemo(() => {
     const urls = new Set<string>();
@@ -3096,17 +3146,19 @@ export default function Component() {
     }
   }, [isPlaying, duration, currentTime]);
 
-  // Sync lyrics with audio time (resets cleanly if scrubbed before first timestamp)
+  // Sync lyrics with audio time + user fine-tune offset
   useEffect(() => {
     if (lyrics.length === 0) return;
-    const idx = lyrics.findIndex((line, i) => {
-      const nextLine = lyrics[i + 1];
-      return currentTime >= line.time && (!nextLine || currentTime < nextLine.time);
-    });
+    const effectiveTime = Math.max(0, currentTime + lyricOffsetSec + 0.2);
+    let idx = -1;
+    for (let i = 0; i < lyrics.length; i++) {
+      if (effectiveTime >= lyrics[i].time) idx = i;
+      else break;
+    }
     if (idx !== currentLyricIndex) {
       setCurrentLyricIndex(idx);
     }
-  }, [currentTime, lyrics, currentLyricIndex]);
+  }, [currentTime, lyrics, currentLyricIndex, lyricOffsetSec]);
 
   // Autoscroll inside lyrics containers only (prevents jumping entire expanded player)
   useEffect(() => {
@@ -3985,6 +4037,14 @@ export default function Component() {
               <Radio className="w-3.5 h-3.5 text-rose-400" />
               <span>Party</span>
             </button>
+            <button
+              type="button"
+              onClick={() => setHomeMixSeed((prev) => prev + 1)}
+              className="shrink-0 px-4 py-2 rounded-xl text-xs sm:text-sm font-medium transition-all border bg-white/[0.08] hover:bg-white/[0.15] text-white/85 hover:text-white border-white/10 backdrop-blur-xl flex items-center gap-1.5"
+            >
+              <RotateCcw className="w-3.5 h-3.5 text-rose-300" />
+              <span>Fresh Mix</span>
+            </button>
           </div>
 
           {isLoadingSongs && (
@@ -3995,17 +4055,9 @@ export default function Component() {
             </div>
           )}
 
-          {!isLoadingSongs && !error && songs.length > 0 && (
+          {!isLoadingSongs && !error && heroCarouselSongs.length > 0 && (
             <HomeHeroCarousel
-              songs={
-                activeCategory === 'flight'
-                  ? flightSongs
-                  : activeCategory === 'sad'
-                    ? sadSongs
-                    : activeCategory === 'romantic'
-                      ? romanticSongs
-                      : songs
-              }
+              songs={heroCarouselSongs}
               onPlay={handleSelectSong}
               activeSongId={currentSongObj ? (currentSongObj.id || currentSongObj._id || currentSongObj.title) : null}
               isPlaying={isPlaying}
@@ -4101,7 +4153,7 @@ export default function Component() {
               <>
                 <SongCarousel 
                   title="Today's biggest hits" 
-                  songs={songs} 
+                  songs={todaysHitsSongs} 
                   onPlay={handleSelectSong}
                   scrollContainerRef={mainScrollRef}
                   activeSongId={currentSongObj ? (currentSongObj.id || currentSongObj._id || currentSongObj.title) : null}
@@ -4111,6 +4163,15 @@ export default function Component() {
                 <SongCarousel 
                   title="Recently Played" 
                   songs={recentlyPlayedSongs} 
+                  onPlay={handleSelectSong}
+                  scrollContainerRef={mainScrollRef}
+                  activeSongId={currentSongObj ? (currentSongObj.id || currentSongObj._id || currentSongObj.title) : null}
+                  isPlaying={isPlaying}
+                />
+
+                <SongCarousel 
+                  title="Feel Good & Relax" 
+                  songs={feelGoodRelaxSongs} 
                   onPlay={handleSelectSong}
                   scrollContainerRef={mainScrollRef}
                   activeSongId={currentSongObj ? (currentSongObj.id || currentSongObj._id || currentSongObj.title) : null}
@@ -4136,7 +4197,7 @@ export default function Component() {
                 />
 
                 <SongCarousel 
-                  title="Romantic Vibes" 
+                  title="Romance & Relief" 
                   songs={romanticSongs} 
                   onPlay={handleSelectSong}
                   scrollContainerRef={mainScrollRef}
@@ -4147,6 +4208,15 @@ export default function Component() {
                 <SongCarousel 
                   title="India's Best" 
                   songs={indiasBestSongs} 
+                  onPlay={handleSelectSong}
+                  scrollContainerRef={mainScrollRef}
+                  activeSongId={currentSongObj ? (currentSongObj.id || currentSongObj._id || currentSongObj.title) : null}
+                  isPlaying={isPlaying}
+                />
+
+                <SongCarousel 
+                  title="International Hits" 
+                  songs={internationalHitsSongs} 
                   onPlay={handleSelectSong}
                   scrollContainerRef={mainScrollRef}
                   activeSongId={currentSongObj ? (currentSongObj.id || currentSongObj._id || currentSongObj.title) : null}
@@ -6048,25 +6118,44 @@ export default function Component() {
                   {/* Lyrics Mode: Big Left-Aligned Synced Lyrics with Click-to-Seek Navigation */}
                   {playerViewMode === 'lyrics' && (
                     <div className="absolute inset-0 z-20 flex flex-col justify-center px-5 sm:px-10 py-4 max-w-3xl mx-auto w-full">
-                      <div className="flex items-center justify-between mb-3">
-                        <span className="text-[11px] font-semibold uppercase tracking-widest text-white/55">
+                      <div className="flex items-center justify-between gap-2 mb-3">
+                        <span className="text-[11px] font-semibold uppercase tracking-widest text-white/55 truncate">
                           {isFetchingLyrics ? 'Syncing lyrics...' : lyrics.length > 0 ? 'Synced Lyrics • Tap line to seek' : 'Live Lyrics'}
                         </span>
-                        {lyrics.length > 0 && currentLyricIndex >= 0 && (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              const target = lyrics[currentLyricIndex];
-                              if (target && audioRef.current) {
-                                audioRef.current.currentTime = target.time;
-                                setCurrentTime(target.time);
-                              }
-                            }}
-                            className="px-3 py-1 rounded-full bg-white/15 hover:bg-white/25 backdrop-blur-xl border border-white/15 text-[11px] font-semibold text-white inline-flex items-center gap-1.5 transition-all cursor-pointer"
-                          >
-                            <RotateCcw className="w-3 h-3" />
-                            <span>Re-sync</span>
-                          </button>
+                        {lyrics.length > 0 && (
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            <button
+                              type="button"
+                              onClick={() => setLyricOffsetSec((prev) => Math.max(-15, +(prev - 0.5).toFixed(1)))}
+                              className="px-2 py-1 rounded-full bg-white/10 hover:bg-white/20 border border-white/15 text-[11px] font-semibold text-white cursor-pointer"
+                            >
+                              -0.5s
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setLyricOffsetSec(0);
+                                if (currentLyricIndex >= 0 && stageLyricsRef.current) {
+                                  const el = document.getElementById(`stage-lyric-${currentLyricIndex}`);
+                                  const c = stageLyricsRef.current;
+                                  if (el && c) {
+                                    c.scrollTo({ top: Math.max(0, el.offsetTop - c.clientHeight / 2 + el.clientHeight / 2), behavior: 'smooth' });
+                                  }
+                                }
+                              }}
+                              className="px-3 py-1 rounded-full bg-white/15 hover:bg-white/25 backdrop-blur-xl border border-white/15 text-[11px] font-semibold text-white inline-flex items-center gap-1.5 transition-all cursor-pointer whitespace-nowrap"
+                            >
+                              <RotateCcw className="w-3 h-3" />
+                              <span>{lyricOffsetSec !== 0 ? `Re-sync (${lyricOffsetSec > 0 ? '+' : ''}${lyricOffsetSec}s)` : 'Re-sync'}</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setLyricOffsetSec((prev) => Math.min(15, +(prev + 0.5).toFixed(1)))}
+                              className="px-2 py-1 rounded-full bg-white/10 hover:bg-white/20 border border-white/15 text-[11px] font-semibold text-white cursor-pointer"
+                            >
+                              +0.5s
+                            </button>
+                          </div>
                         )}
                       </div>
                       {lyrics.length > 0 ? (
@@ -6084,8 +6173,9 @@ export default function Component() {
                                 type="button"
                                 onClick={() => {
                                   if (audioRef.current && typeof line.time === 'number') {
-                                    audioRef.current.currentTime = line.time;
-                                    setCurrentTime(line.time);
+                                    const targetSec = Math.max(0, line.time - lyricOffsetSec);
+                                    audioRef.current.currentTime = targetSec;
+                                    setCurrentTime(targetSec);
                                     if (audioRef.current.paused) {
                                       audioRef.current.play().then(() => setIsPlaying(true)).catch(() => {});
                                     }

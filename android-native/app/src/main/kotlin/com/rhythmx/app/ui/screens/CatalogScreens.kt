@@ -127,6 +127,7 @@ import androidx.compose.ui.unit.sp
 import com.rhythmx.app.BuildConfig
 import com.rhythmx.app.data.AuthUserSnapshot
 import com.rhythmx.app.model.HomeCategory
+import com.rhythmx.app.model.HomeMixRotation
 import com.rhythmx.app.model.LibraryFilter
 import com.rhythmx.app.model.SongDto
 import com.rhythmx.app.model.categorizeSongs
@@ -436,6 +437,7 @@ fun HomeScreen(
   homeWorldMix: List<SongDto> = emptyList(),
   homeWorldCategory: String = "odia",
   isHomeWorldLoading: Boolean = false,
+  homeMixSeed: Long = 1L,
   savedUrlSet: Set<String> = emptySet(),
   savedTitleSet: Set<String> = emptySet(),
   savingExternalKeys: Set<String> = emptySet(),
@@ -455,6 +457,7 @@ fun HomeScreen(
   resolveUrl: (String?) -> String,
   onSelectCategory: (HomeCategory) -> Unit,
   onSelectWorldCategory: (String) -> Unit = {},
+  onShuffleHomeMix: () -> Unit = {},
   onSaveExternalTrack: (SongDto) -> Unit = {},
   onRetryCatalog: () -> Unit = {},
   onOpenLibraryTab: () -> Unit = {},
@@ -472,28 +475,69 @@ fun HomeScreen(
   onOpenAuth: () -> Unit,
   onOpenFlow: () -> Unit = {},
 ) {
-  val activePool = remember(songs, activeCategory) { categorizeSongs(songs, activeCategory) }
-  val workoutEnergized = remember(songs) {
-    (categorizeSongs(songs, HomeCategory.WORKOUT) + categorizeSongs(songs, HomeCategory.ENERGIZED)).distinctBy { it.songKey }
+  val activePool = remember(songs, activeCategory, homeMixSeed) {
+    HomeMixRotation.buildRotatingShelf(categorizeSongs(songs, activeCategory), homeMixSeed, "pool:${activeCategory.id}")
   }
-  val feelGoodRelax = remember(songs) {
-    (categorizeSongs(songs, HomeCategory.FEEL_GOOD) + categorizeSongs(songs, HomeCategory.RELAX)).distinctBy { it.songKey }
+  val heroCarouselSongs = remember(activePool, homeMixSeed) {
+    HomeMixRotation.buildTrendingCarousel(activePool, homeMixSeed, targetCount = 18)
   }
-  val romanceRelief = remember(songs) {
-    (categorizeSongs(songs, HomeCategory.ROMANCE) + categorizeSongs(songs, HomeCategory.RELIEF)).distinctBy { it.songKey }
+  val todaysHits = remember(songs, homeMixSeed) {
+    HomeMixRotation.buildRotatingShelf(songs, homeMixSeed, "todays-hits")
   }
-  val partyCommute = remember(songs) {
-    (categorizeSongs(songs, HomeCategory.PARTY) + categorizeSongs(songs, HomeCategory.COMMUTE)).distinctBy { it.songKey }
+  val workoutEnergized = remember(songs, homeMixSeed) {
+    HomeMixRotation.buildRotatingShelf(
+      (categorizeSongs(songs, HomeCategory.WORKOUT) + categorizeSongs(songs, HomeCategory.ENERGIZED)).distinctBy { it.songKey },
+      homeMixSeed,
+      "workout-energized",
+    )
   }
-  val focusSleep = remember(songs) {
-    (categorizeSongs(songs, HomeCategory.FOCUS) + categorizeSongs(songs, HomeCategory.SLEEP)).distinctBy { it.songKey }
+  val feelGoodRelax = remember(songs, homeMixSeed) {
+    HomeMixRotation.buildRotatingShelf(
+      (categorizeSongs(songs, HomeCategory.FEEL_GOOD) + categorizeSongs(songs, HomeCategory.RELAX)).distinctBy { it.songKey },
+      homeMixSeed,
+      "feelgood-relax",
+    )
   }
-  val sadSongs = remember(songs) { categorizeSongs(songs, HomeCategory.SAD) }
-  val hindiSongs = remember(songs) {
-    songs.filter { it.language.contains("hindi", true) || it.language.contains("punjabi", true) }
+  val romanceRelief = remember(songs, homeMixSeed) {
+    HomeMixRotation.buildRotatingShelf(
+      (categorizeSongs(songs, HomeCategory.ROMANCE) + categorizeSongs(songs, HomeCategory.RELIEF)).distinctBy { it.songKey },
+      homeMixSeed,
+      "romance-relief",
+    )
   }
-  val englishSongs = remember(songs) {
-    songs.filter { it.language.contains("english", true) }
+  val partyCommute = remember(songs, homeMixSeed) {
+    HomeMixRotation.buildRotatingShelf(
+      (categorizeSongs(songs, HomeCategory.PARTY) + categorizeSongs(songs, HomeCategory.COMMUTE)).distinctBy { it.songKey },
+      homeMixSeed,
+      "party-commute",
+    )
+  }
+  val focusSleep = remember(songs, homeMixSeed) {
+    HomeMixRotation.buildRotatingShelf(
+      (categorizeSongs(songs, HomeCategory.FOCUS) + categorizeSongs(songs, HomeCategory.SLEEP)).distinctBy { it.songKey },
+      homeMixSeed,
+      "focus-sleep",
+    )
+  }
+  val sadSongs = remember(songs, homeMixSeed) {
+    HomeMixRotation.buildRotatingShelf(categorizeSongs(songs, HomeCategory.SAD), homeMixSeed, "sad")
+  }
+  val hindiSongs = remember(songs, homeMixSeed) {
+    HomeMixRotation.buildRotatingShelf(
+      songs.filter {
+        it.language.contains("hindi", true) || it.language.contains("punjabi", true) ||
+          it.language.contains("urdu", true) || it.language.contains("odia", true)
+      }.ifEmpty { songs },
+      homeMixSeed,
+      "india-best",
+    )
+  }
+  val englishSongs = remember(songs, homeMixSeed) {
+    HomeMixRotation.buildRotatingShelf(
+      songs.filter { it.language.contains("english", true) }.ifEmpty { songs },
+      homeMixSeed,
+      "intl-hits",
+    )
   }
 
   RhythmCrimsonBackdrop {
@@ -612,6 +656,25 @@ fun HomeScreen(
             }
           }
 
+          Box(
+            modifier = Modifier
+              .clip(RoundedCornerShape(14.dp))
+              .background(Color.White.copy(alpha = 0.08f))
+              .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(14.dp))
+              .clickable(onClick = onShuffleHomeMix)
+              .padding(horizontal = 13.dp, vertical = 8.dp),
+          ) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+              Icon(Icons.Rounded.Shuffle, contentDescription = null, tint = RhythmRose, modifier = Modifier.size(14.dp))
+              Text(
+                text = "Fresh Mix",
+                color = Color.White,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold,
+              )
+            }
+          }
+
           HomeCategory.entries.forEach { cat ->
             val selected = cat == activeCategory
             val bg = if (selected) {
@@ -642,10 +705,10 @@ fun HomeScreen(
         }
       }
 
-      // Peek-Next Portrait Hero Carousel with active card quick mute toggle
+      // Peek-Next Portrait Hero Carousel (15-20 rotating trending hits + quick mute toggle)
       item(key = "home-hero-pager") {
         HeroMoodCarousel(
-          songs = activePool,
+          songs = heroCarouselSongs,
           currentSongKey = currentSongKey,
           isMuted = isMuted,
           accentColor = themeColors.accent,
@@ -707,11 +770,11 @@ fun HomeScreen(
 
       if (activeCategory == HomeCategory.ALL) {
         val homeShelves = listOf(
-          Triple("sec-biggest-hits", "Today's biggest hits", songs),
+          Triple("sec-biggest-hits", "Today's biggest hits", todaysHits),
           Triple("sec-recent", "Recently Played", recentSongs),
-          Triple("sec-workout-energized", "Workout & Energized", workoutEnergized),
           Triple("sec-feelgood-relax", "Feel Good & Relax", feelGoodRelax),
           Triple("sec-romance-relief", "Romance & Relief", romanceRelief),
+          Triple("sec-workout-energized", "Workout & Energized", workoutEnergized),
           Triple("sec-party-commute", "Party & Commute", partyCommute),
           Triple("sec-focus-sleep", "Focus & Sleep", focusSleep),
           Triple("sec-sad", "Sad Songs", sadSongs),

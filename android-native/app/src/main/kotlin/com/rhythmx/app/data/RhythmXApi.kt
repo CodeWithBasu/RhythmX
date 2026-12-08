@@ -269,6 +269,7 @@ class RhythmXApi(
     query: String = "",
     category: String = "trending",
     limit: Int = 24,
+    seed: Long? = null,
   ): List<SongDto> = withContext(Dispatchers.IO) {
     val cleanQuery = query.trim()
     val safeLimit = limit.coerceIn(1, 30)
@@ -278,6 +279,7 @@ class RhythmXApi(
         append("&q=${encodeParam(cleanQuery)}")
       } else {
         append("&category=${encodeParam(category.ifBlank { "trending" })}")
+        if (seed != null && seed > 0L) append("&seed=$seed")
       }
     }
     val backendTracks = runCatching {
@@ -837,14 +839,16 @@ class RhythmXApi(
    * Queries RhythmX multi-provider lyrics endpoint with direct Echo-Music fallback stack
    * (LRCLIB -> BetterLyrics TTML -> YouLyPlus -> Unison) and caches results in-memory.
    */
-  suspend fun fetchLyrics(song: SongDto): LyricFetchResult = withContext(Dispatchers.IO) {
+  suspend fun fetchLyrics(song: SongDto, forceRefresh: Boolean = false): LyricFetchResult = withContext(Dispatchers.IO) {
     val cleaned = MetadataCleaner.clean(song.cleanTitle, song.resolvedArtist)
     val title = cleaned.cleanTitle.ifBlank { song.cleanTitle }
     val artistHint = cleaned.primaryArtist.ifBlank { cleaned.cleanArtist }
       .takeIf { !it.equals("RhythmX", ignoreCase = true) && !it.equals("Unknown Artist", ignoreCase = true) }
       .orEmpty()
     val cacheKey = "${song.songKey}|$title|$artistHint"
-    lyricsCache[cacheKey]?.let { return@withContext it }
+    if (!forceRefresh) {
+      lyricsCache[cacheKey]?.let { return@withContext it }
+    }
 
     // Primary fast-path: RhythmX backend fan-out already races LRCLIB, BetterLyrics, YouLyPlus & Unison
     fetchBackendLyrics(title, artistHint, song.duration)?.let { result ->
@@ -934,15 +938,19 @@ class RhythmXApi(
       if (candidates.isEmpty()) continue
 
       val best = candidates.sortedBy { c ->
-        val hasSyncedScore = if (!c.syncedLyrics.isNullOrBlank()) 0 else 1000
         val durDiff = if (durationSec > 5.0 && c.duration != null) {
           kotlin.math.abs(durationSec - c.duration).toInt()
         } else {
           0
         }
-        hasSyncedScore + durDiff
+        val durationMismatchPenalty = if (durationSec > 5.0 && durDiff > 22) 5000 else 0
+        val hasSyncedScore = if (!c.syncedLyrics.isNullOrBlank()) 0 else 1000
+        durationMismatchPenalty + hasSyncedScore + durDiff
       }.firstOrNull() ?: continue
 
+      val allowSynced = !best.syncedLyrics.isNullOrBlank() &&
+        (durationSec <= 5.0 || best.duration == null || kotlin.math.abs(durationSec - best.duration) <= 22.0)
+      if (!allowSynced) continue
       buildLyricResult(best.syncedLyrics, best.plainLyrics, "lrclib")?.let { return it }
     }
     return null

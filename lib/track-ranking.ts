@@ -255,3 +255,122 @@ export function rankAndDeduplicateTracks<T extends RankableTrack>(
 
   return deduped;
 }
+
+function hashSeedString(input: string): number {
+  let hash = 2166136261;
+  for (let i = 0; i < input.length; i += 1) {
+    hash ^= input.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  return hash >>> 0;
+}
+
+function mulberry32(seed: number): () => number {
+  let state = seed >>> 0;
+  return () => {
+    state = (state + 0x6d2b79f5) >>> 0;
+    let t = Math.imul(state ^ (state >>> 15), 1 | state);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+export function seededShuffle<T>(items: T[], seed: number): T[] {
+  const copy = [...items];
+  const rand = mulberry32(seed);
+  for (let i = copy.length - 1; i > 0; i -= 1) {
+    const j = Math.floor(rand() * (i + 1));
+    [copy[i], copy[j]] = [copy[j], copy[i]];
+  }
+  return copy;
+}
+
+/**
+ * Lightly spaces out consecutive tracks by the same primary artist while preserving randomized mix feel.
+ */
+function spreadConsecutiveArtists<T extends RankableTrack>(items: T[]): T[] {
+  if (items.length <= 2) return items;
+  const remaining = [...items];
+  const out: T[] = [];
+  let lastArtist = '';
+  while (remaining.length > 0) {
+    const idx = remaining.findIndex((item) => {
+      const key = extractPrimaryArtistKey(item.title || '', item.artist || '');
+      return !lastArtist || !key || key !== lastArtist;
+    });
+    const pickedIdx = idx >= 0 ? idx : 0;
+    const picked = remaining.splice(pickedIdx, 1)[0];
+    out.push(picked);
+    lastArtist = extractPrimaryArtistKey(picked.title || '', picked.artist || '');
+  }
+  return out;
+}
+
+export function buildRotatingShelf<T extends RankableTrack>(
+  tracks: T[],
+  seed: number,
+  salt = ''
+): T[] {
+  if (tracks.length <= 1) return [...tracks];
+  const seen = new Set<string>();
+  const unique: T[] = [];
+  for (const t of tracks) {
+    const key = String(t.id || t._id || t.url || t.title || '').trim().toLowerCase();
+    if (!key || seen.has(key)) continue;
+    seen.add(key);
+    unique.push(t);
+  }
+  const combinedSeed = (Math.floor(seed) ^ hashSeedString(salt)) >>> 0;
+  return spreadConsecutiveArtists(seededShuffle(unique, combinedSeed));
+}
+
+/**
+ * Selects a curated, rotating 15-20 track showcase (`targetCount = 18`) from the newest/trending
+ * catalog tier blended with a few fresh catalog surprises so the hero carousel rotates every cycle.
+ */
+export function buildTrendingCarouselTracks<T extends RankableTrack & { createdAt?: string | number | Date }>(
+  tracks: T[],
+  seed: number,
+  targetCount = 18
+): T[] {
+  if (tracks.length === 0) return [];
+  const safeTarget = Math.min(tracks.length, Math.max(15, Math.min(20, targetCount)));
+  const seen = new Set<string>();
+  const unique: T[] = [];
+  for (const t of tracks) {
+    const key = String(t.id || t._id || t.url || t.title || '').trim().toLowerCase();
+    if (!key || seen.has(key)) continue;
+    seen.add(key);
+    unique.push(t);
+  }
+  // Favor recently added / high-likes tracks + artwork-backed originals in the trending pool
+  const prioritized = [...unique].sort((a, b) => {
+    const bLikes = Number(b.likesCount || 0);
+    const aLikes = Number(a.likesCount || 0);
+    const bTime = b.createdAt ? new Date(b.createdAt).getTime() || 0 : 0;
+    const aTime = a.createdAt ? new Date(a.createdAt).getTime() || 0 : 0;
+    const bArt = b.imageUrl ? 1 : 0;
+    const aArt = a.imageUrl ? 1 : 0;
+    if (bArt !== aArt) return bArt - aArt;
+    if (bTime !== aTime) return bTime - aTime;
+    return bLikes - aLikes;
+  });
+
+  const trendingTierSize = Math.min(prioritized.length, Math.max(safeTarget + 18, Math.ceil(prioritized.length * 0.55)));
+  const trendingTier = prioritized.slice(0, trendingTierSize);
+  const discoveryTail = prioritized.slice(trendingTierSize);
+
+  const mixedMain = seededShuffle(trendingTier, (seed ^ 0x9e3779b9) >>> 0);
+  const surpriseTail = seededShuffle(discoveryTail, (seed ^ 0x517cc1b7) >>> 0).slice(
+    0,
+    Math.min(5, Math.max(0, Math.floor(safeTarget / 4)))
+  );
+
+  const candidatePool = [
+    ...mixedMain.slice(0, Math.max(0, safeTarget - surpriseTail.length)),
+    ...surpriseTail,
+    ...mixedMain.slice(Math.max(0, safeTarget - surpriseTail.length)),
+  ];
+
+  return spreadConsecutiveArtists(candidatePool).slice(0, safeTarget);
+}

@@ -108,7 +108,7 @@ export const HomeHeroCarousel = React.memo(
     isPlaying = false,
     autoIntervalMs = DEFAULT_INTERVAL_MS,
   }: HomeHeroCarouselProps) => {
-    const items = useMemo(() => songs.slice(0, 12), [songs]);
+    const items = useMemo(() => songs.slice(0, 20), [songs]);
     const containerRef = useRef<HTMLDivElement | null>(null);
     const cardElsRef = useRef<Map<number, HTMLDivElement>>(new Map());
     const scrimElsRef = useRef<Map<number, HTMLDivElement>>(new Map());
@@ -529,7 +529,7 @@ export const HomeHeroCarousel = React.memo(
 
         {/* Clean Minimal Dot Indicators */}
         {count > 1 && (
-          <div className="flex items-center justify-center gap-1.5 mt-3">
+          <div className="flex flex-wrap items-center justify-center gap-1.5 mt-3 px-4">
             {items.map((item, idx) => {
               const active = idx === activeMod;
               return (

@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import clientPromise from '@/lib/mongodb';
-import { rankAndDeduplicateTracks } from '@/lib/track-ranking';
+import { buildRotatingShelf, rankAndDeduplicateTracks } from '@/lib/track-ranking';
 import { LRUCache } from 'lru-cache';
 import { decryptDesEcbBase64 } from '@/lib/des-ecb';
 import { handleCorsPreflight, withCors } from '@/lib/api-utils';
@@ -30,12 +30,12 @@ const discoverCache = new LRUCache<string, DiscoverTrack[]>({
 });
 
 const CATEGORY_QUERY_LISTS: Record<string, string[]> = {
-  trending: ['Arijit Singh', 'Pritam'],
-  odia: ['Humane Sagar', 'Rangabati'],
-  hindi90s: ['Kumar Sanu', 'Udit Narayan'],
-  punjabi: ['Diljit Dosanjh', 'AP Dhillon'],
-  english: ['The Weeknd', 'Dua Lipa'],
-  instrumental: ['Lofi Piano', 'Acoustic Instrumental'],
+  trending: ['Arijit Singh', 'Pritam', 'Anuv Jain', 'Shreya Ghoshal', 'Vishal-Shekhar', 'Sachin-Jigar'],
+  odia: ['Humane Sagar', 'Rangabati', 'Mantu Chhuria', 'Diptirekha Padhi', 'Aseema Panda', 'Swayam Padhi'],
+  hindi90s: ['Kumar Sanu', 'Udit Narayan', 'Alka Yagnik', 'Sonu Nigam', 'Abhijeet', 'Kavita Krishnamurthy'],
+  punjabi: ['Diljit Dosanjh', 'AP Dhillon', 'Karan Aujla', 'Shubh', 'Talwiinder', 'Harrdy Sandhu'],
+  english: ['The Weeknd', 'Dua Lipa', 'Bruno Mars', 'Billie Eilish', 'Taylor Swift', 'Sabrina Carpenter'],
+  instrumental: ['Lofi Piano', 'Acoustic Instrumental', 'Chill Beats', 'Ambient Guitar', 'Classical Piano', 'Flute Meditation'],
 };
 
 const SAAVN_KEY = '38346591';
@@ -208,10 +208,24 @@ export async function GET(request: Request) {
     const category = (searchParams.get('category') || '').trim().toLowerCase();
     const limitParam = Number(searchParams.get('limit'));
     const limit = Number.isInteger(limitParam) && limitParam > 0 ? Math.min(limitParam, 30) : 20;
+    const seedParam = Number(searchParams.get('seed'));
+    const timeSlot = Math.floor(Date.now() / 180_000);
+    const rotationSeed = Number.isFinite(seedParam) && seedParam > 0 ? Math.floor(seedParam) : timeSlot;
 
-    const categoryQueries = CATEGORY_QUERY_LISTS[category] || CATEGORY_QUERY_LISTS.trending;
+    const fullCategoryList = CATEGORY_QUERY_LISTS[category] || CATEGORY_QUERY_LISTS.trending;
+    const startIdx = rotationSeed % fullCategoryList.length;
+    const categoryQueries =
+      fullCategoryList.length <= 2
+        ? fullCategoryList
+        : [
+            fullCategoryList[startIdx],
+            fullCategoryList[(startIdx + 2) % fullCategoryList.length],
+            fullCategoryList[(startIdx + 4) % fullCategoryList.length],
+          ];
     const resolvedQuery = rawQuery || categoryQueries.join(' • ');
-    const cacheKey = `${(rawQuery || `cat:${category || 'trending'}`).toLowerCase()}::${limit}:v2`;
+    const cacheKey = rawQuery
+      ? `${rawQuery.toLowerCase()}::${limit}:v3`
+      : `cat:${category || 'trending'}::slot:${rotationSeed % 24}::${limit}:v3`;
 
     const cached = discoverCache.get(cacheKey);
     if (cached) {
@@ -309,11 +323,14 @@ export async function GET(request: Request) {
     }
 
     const mergedPool: DiscoverTrack[] = [...catalogMatches, ...saavnTracks, ...fallbackAudius];
-    const combined: DiscoverTrack[] = rankAndDeduplicateTracks(
+    const ranked: DiscoverTrack[] = rankAndDeduplicateTracks(
       mergedPool,
       rawQuery,
-      limit
+      rawQuery ? limit : Math.min(36, limit + 10)
     );
+    const combined: DiscoverTrack[] = rawQuery
+      ? ranked.slice(0, limit)
+      : buildRotatingShelf(ranked, rotationSeed, `discover:${category}`).slice(0, limit);
 
     if (combined.length > 0) {
       discoverCache.set(cacheKey, combined);

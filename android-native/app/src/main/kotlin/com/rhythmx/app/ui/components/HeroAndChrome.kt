@@ -270,7 +270,7 @@ fun HeroMoodCarousel(
   onToggleMute: (() -> Unit)? = null,
   modifier: Modifier = Modifier,
 ) {
-  val featured = remember(songs) { songs.take(12) }
+  val featured = remember(songs) { songs.take(20) }
   if (featured.isEmpty()) return
 
   val count = featured.size
@@ -527,21 +527,21 @@ fun HeroMoodCarousel(
       Row(
         modifier = Modifier
           .fillMaxWidth()
-          .padding(top = 12.dp),
+          .padding(top = 12.dp, start = 12.dp, end = 12.dp),
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically,
       ) {
         repeat(count) { index ->
           val active = activeDot == index
           val dotW by animateFloatAsState(
-            targetValue = if (active) 20f else 6f,
+            targetValue = if (active) 16f else 5f,
             animationSpec = spring(dampingRatio = 0.82f, stiffness = 320f),
             label = "dotW$index",
           )
           Box(
             modifier = Modifier
-              .padding(horizontal = 3.dp)
-              .height(6.dp)
+              .padding(horizontal = 2.dp)
+              .height(5.dp)
               .width(dotW.dp)
               .clip(CircleShape)
               .background(if (active) RhythmRose else Color.White.copy(alpha = 0.28f)),

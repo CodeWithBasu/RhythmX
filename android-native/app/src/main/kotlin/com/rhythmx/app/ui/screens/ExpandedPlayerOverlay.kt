@@ -20,6 +20,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -30,6 +31,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -118,6 +120,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import kotlin.math.abs
+import kotlin.math.roundToInt
 
 @Composable
 fun ExpandedPlayerOverlay(
@@ -153,6 +156,8 @@ fun ExpandedPlayerOverlay(
   onOpenControls: () -> Unit,
   onOpenParty: () -> Unit,
   onOpenSongDna: () -> Unit = {},
+  onAdjustLyricOffset: (Long) -> Unit = {},
+  onResyncLyrics: (Boolean) -> Unit = {},
 ) {
   AnimatedVisibility(
     visible = visible && playback.currentSong != null,
@@ -377,18 +382,20 @@ fun ExpandedPlayerOverlay(
             .height(312.dp),
           contentAlignment = Alignment.Center,
         ) {
-          // Persistent Spectrum Canvas kept live in all 3 modes matching L5455
+          // Persistent Spectrum Canvas in Song & Visualizer modes; clean backdrop in Lyrics mode
           val specAlpha = when (playback.playerViewMode) {
             PlayerViewMode.VISUALIZER -> 1.0f
             PlayerViewMode.SONG -> 0.22f
-            PlayerViewMode.LYRICS -> 0.10f
+            PlayerViewMode.LYRICS -> 0f
           }
-          SpectrumVisualizerCanvas(
-            isPlaying = playback.isPlaying,
-            theme = catalog.visualizerTheme,
-            alphaMultiplier = specAlpha,
-            modifier = Modifier.align(Alignment.BottomCenter),
-          )
+          if (specAlpha > 0f) {
+            SpectrumVisualizerCanvas(
+              isPlaying = playback.isPlaying,
+              theme = catalog.visualizerTheme,
+              alphaMultiplier = specAlpha,
+              modifier = Modifier.align(Alignment.BottomCenter),
+            )
+          }
 
           if (playback.playerViewMode == PlayerViewMode.SONG) {
             TiltedArtwork3D(
@@ -408,6 +415,8 @@ fun ExpandedPlayerOverlay(
             LyricsStageView(
               state = lyricsInsights,
               onSeekToMs = onSeekToMs,
+              onAdjustOffset = onAdjustLyricOffset,
+              onResync = onResyncLyrics,
               listState = lyricsListState,
             )
           }
@@ -863,19 +872,22 @@ private fun UtilitySquareButton(
 private fun LyricsStageView(
   state: LyricsInsightsSlice,
   onSeekToMs: (Long) -> Unit,
+  onAdjustOffset: (Long) -> Unit = {},
+  onResync: (Boolean) -> Unit = {},
   listState: LazyListState = rememberLazyListState(),
 ) {
-
-  LaunchedEffect(state.activeLyricIndex) {
+  LaunchedEffect(state.activeLyricIndex, state.lyrics.size, state.snapScrollToken) {
     if (state.activeLyricIndex >= 0 && state.activeLyricIndex < state.lyrics.size) {
-      listState.animateScrollToItem((state.activeLyricIndex - 1).coerceAtLeast(0))
+      val viewportH = listState.layoutInfo.viewportSize.height
+      val centerOffset = if (viewportH > 0) -((viewportH * 0.28f).roundToInt()) else 0
+      listState.animateScrollToItem(index = state.activeLyricIndex, scrollOffset = centerOffset)
     }
   }
 
   Column(
     modifier = Modifier
       .fillMaxSize()
-      .padding(horizontal = 10.dp, vertical = 6.dp),
+      .padding(horizontal = 8.dp, vertical = 4.dp),
   ) {
     Row(
       modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp),
@@ -887,31 +899,86 @@ private fun LyricsStageView(
           state.isLoadingLyrics -> "SYNCING LYRICS..."
           state.lyrics.isNotEmpty() -> {
             val prov = state.lyricsProvider?.uppercase()?.let { " • $it" }.orEmpty()
-            "SYNCED LYRICS$prov • TAP LINE TO SEEK"
+            "SYNCED LYRICS$prov"
           }
           else -> "LIVE LYRICS"
         },
-        color = Color.White.copy(alpha = 0.6f),
+        color = Color.White.copy(alpha = 0.65f),
         fontSize = 10.sp,
         fontWeight = FontWeight.Bold,
-        letterSpacing = 1.sp,
+        letterSpacing = 0.8.sp,
+        maxLines = 1,
+        softWrap = false,
+        overflow = TextOverflow.Ellipsis,
+        modifier = Modifier.weight(1f).padding(end = 8.dp),
       )
-      if (state.isSynced && state.activeLyricIndex >= 0) {
+
+      if (state.isSynced && state.lyrics.isNotEmpty()) {
         Row(
-          modifier = Modifier
-            .clip(CircleShape)
-            .background(Color.White.copy(alpha = 0.14f))
-            .border(1.dp, Color.White.copy(alpha = 0.16f), CircleShape)
-            .clickable {
-              val cur = state.lyrics.getOrNull(state.activeLyricIndex)
-              if (cur != null) onSeekToMs((cur.timeSec * 1000.0).toLong())
-            }
-            .padding(horizontal = 10.dp, vertical = 4.dp),
+          modifier = Modifier.wrapContentWidth(unbounded = false),
+          horizontalArrangement = Arrangement.spacedBy(5.dp),
           verticalAlignment = Alignment.CenterVertically,
-          horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-          Icon(Icons.Rounded.Refresh, contentDescription = null, tint = Color.White, modifier = Modifier.size(12.dp))
-          Text("Re-sync", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
+          Box(
+            modifier = Modifier
+              .clip(CircleShape)
+              .background(Color.White.copy(alpha = 0.12f))
+              .border(1.dp, Color.White.copy(alpha = 0.16f), CircleShape)
+              .clickable { onAdjustOffset(-500L) }
+              .padding(horizontal = 8.dp, vertical = 4.dp),
+          ) {
+            Text(
+              text = "-0.5s",
+              color = Color.White,
+              fontSize = 10.sp,
+              fontWeight = FontWeight.SemiBold,
+              maxLines = 1,
+              softWrap = false,
+            )
+          }
+          Row(
+            modifier = Modifier
+              .clip(CircleShape)
+              .background(Color.White.copy(alpha = if (state.lyricOffsetMs != 0L) 0.24f else 0.14f))
+              .border(1.dp, Color.White.copy(alpha = 0.18f), CircleShape)
+              .clickable { onResync(false) }
+              .padding(horizontal = 9.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+          ) {
+            Icon(Icons.Rounded.Refresh, contentDescription = null, tint = Color.White, modifier = Modifier.size(12.dp))
+            val label = if (state.lyricOffsetMs != 0L) {
+              val sign = if (state.lyricOffsetMs > 0) "+" else ""
+              "Re-sync (${sign}${state.lyricOffsetMs / 1000.0}s)"
+            } else {
+              "Re-sync"
+            }
+            Text(
+              text = label,
+              color = Color.White,
+              fontSize = 10.sp,
+              fontWeight = FontWeight.SemiBold,
+              maxLines = 1,
+              softWrap = false,
+            )
+          }
+          Box(
+            modifier = Modifier
+              .clip(CircleShape)
+              .background(Color.White.copy(alpha = 0.12f))
+              .border(1.dp, Color.White.copy(alpha = 0.16f), CircleShape)
+              .clickable { onAdjustOffset(500L) }
+              .padding(horizontal = 8.dp, vertical = 4.dp),
+          ) {
+            Text(
+              text = "+0.5s",
+              color = Color.White,
+              fontSize = 10.sp,
+              fontWeight = FontWeight.SemiBold,
+              maxLines = 1,
+              softWrap = false,
+            )
+          }
         }
       }
     }
@@ -929,7 +996,8 @@ private fun LyricsStageView(
         else -> LazyColumn(
           state = listState,
           modifier = Modifier.fillMaxSize(),
-          verticalArrangement = Arrangement.spacedBy(12.dp),
+          contentPadding = PaddingValues(top = 24.dp, bottom = 92.dp),
+          verticalArrangement = Arrangement.spacedBy(13.dp),
         ) {
           itemsIndexed(state.lyrics) { idx, line ->
             val isCurrent = idx == state.activeLyricIndex
@@ -940,19 +1008,20 @@ private fun LyricsStageView(
                 !state.isSynced -> Color.White.copy(alpha = 0.9f)
                 isCurrent -> Color.White
                 near -> Color.White.copy(alpha = 0.45f)
-                else -> Color.White.copy(alpha = 0.25f)
+                else -> Color.White.copy(alpha = 0.22f)
               },
               fontSize = when {
-                isCurrent -> 26.sp
-                near -> 19.sp
-                else -> 15.sp
+                isCurrent -> 22.sp
+                near -> 17.sp
+                else -> 14.sp
               },
               fontWeight = if (isCurrent) FontWeight.ExtraBold else FontWeight.Bold,
-              lineHeight = 31.sp,
+              lineHeight = if (isCurrent) 29.sp else 23.sp,
               modifier = Modifier
                 .fillMaxWidth()
                 .clickable(enabled = state.isSynced && line.timeSec >= 0.0) {
-                  onSeekToMs((line.timeSec * 1000.0).toLong())
+                  val seekTargetMs = ((line.timeSec * 1000.0).toLong() - state.lyricOffsetMs).coerceAtLeast(0L)
+                  onSeekToMs(seekTargetMs)
                 }
                 .padding(vertical = 2.dp),
             )

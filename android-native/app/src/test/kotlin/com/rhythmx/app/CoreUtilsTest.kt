@@ -12,6 +12,7 @@ import com.rhythmx.app.data.RhythmXApi
 import com.rhythmx.app.model.DynamicPaletteMode
 import com.rhythmx.app.model.EqualPowerCurve
 import com.rhythmx.app.model.HomeCategory
+import com.rhythmx.app.model.HomeMixRotation
 import com.rhythmx.app.model.MetadataCleaner
 import com.rhythmx.app.model.PartySyncEngine
 import com.rhythmx.app.model.SongDto
@@ -300,5 +301,29 @@ class CoreUtilsTest {
     val dedupedRaanjhan = TrackRanking.rankAndDeduplicate(raanjhanPool, "Raanjhan", limit = 10)
     assertEquals(1, dedupedRaanjhan.size)
     assertEquals("r2", dedupedRaanjhan.first().id)
+  }
+
+  @Test
+  fun `homeMixRotation fills 15-20 carousel tracks and rotates shelves across seeds`() {
+    val catalog = (1..36).map { i ->
+      SongDto(
+        id = "s$i",
+        title = "Trending Track $i",
+        artist = "Artist ${(i % 9) + 1}",
+        imageUrl = "https://img/$i.jpg",
+        likesCount = i,
+      )
+    }
+
+    val carouselA = HomeMixRotation.buildTrendingCarousel(catalog, seed = 101L, targetCount = 18)
+    val carouselB = HomeMixRotation.buildTrendingCarousel(catalog, seed = 202L, targetCount = 18)
+    assertEquals(18, carouselA.size)
+    assertEquals(18, carouselA.distinctBy { it.songKey }.size)
+    assertNotEquals(carouselA.map { it.id }, carouselB.map { it.id })
+
+    val shelfA = HomeMixRotation.buildRotatingShelf(catalog, seed = 101L, salt = "feelgood-relax")
+    val shelfB = HomeMixRotation.buildRotatingShelf(catalog, seed = 202L, salt = "feelgood-relax")
+    assertEquals(catalog.size, shelfA.size)
+    assertNotEquals(shelfA.take(8).map { it.id }, shelfB.take(8).map { it.id })
   }
 }

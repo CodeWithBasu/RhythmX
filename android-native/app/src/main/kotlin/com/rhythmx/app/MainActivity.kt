@@ -209,6 +209,7 @@ private fun RhythmXRootApp(vm: RhythmXViewModel) {
               homeWorldMix = catalog.homeWorldMix,
               homeWorldCategory = catalog.homeWorldCategory,
               isHomeWorldLoading = catalog.isHomeWorldLoading,
+              homeMixSeed = catalog.homeMixSeed,
               savedUrlSet = savedUrlSet,
               savedTitleSet = savedTitleSet,
               savingExternalKeys = catalog.savingExternalKeys,
@@ -228,6 +229,7 @@ private fun RhythmXRootApp(vm: RhythmXViewModel) {
               resolveUrl = vm.api::resolveUrl,
               onSelectCategory = vm::selectHomeCategory,
               onSelectWorldCategory = vm::loadHomeWorldMix,
+              onShuffleHomeMix = vm::reshuffleHomeMix,
               onSaveExternalTrack = vm::saveDiscoverTrackToLibrary,
               onRetryCatalog = vm::refreshCatalog,
               onOpenLibraryTab = {
@@ -492,6 +494,8 @@ private fun RhythmXRootApp(vm: RhythmXViewModel) {
           vm.selectTab(AppTab.LISTEN_TOGETHER)
         },
         onOpenSongDna = vm::openSongDnaSheet,
+        onAdjustLyricOffset = vm::adjustLyricOffset,
+        onResyncLyrics = vm::resyncLyrics,
       )
 
       // Modals & Studio Control Bottom Sheets

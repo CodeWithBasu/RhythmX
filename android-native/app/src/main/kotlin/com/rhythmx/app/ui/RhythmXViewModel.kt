@@ -106,6 +106,7 @@ data class CatalogSlice(
   val homeWorldMix: List<SongDto> = emptyList(),
   val homeWorldCategory: String = "odia",
   val isHomeWorldLoading: Boolean = false,
+  val homeMixSeed: Long = (System.currentTimeMillis() / 1000L) xor System.nanoTime(),
   val savingExternalKeys: Set<String> = emptySet(),
   val flowMixTracks: List<SongDto> = emptyList(),
 )
@@ -116,6 +117,8 @@ data class LyricsInsightsSlice(
   val isLoadingLyrics: Boolean = false,
   val lyricsProvider: String? = null,
   val activeLyricIndex: Int = -1,
+  val lyricOffsetMs: Long = 0L,
+  val snapScrollToken: Long = 0L,
   val insights: TrackInsights? = null,
   val isLoadingInsights: Boolean = false,
 )
@@ -341,6 +344,7 @@ class RhythmXViewModel(application: Application) : AndroidViewModel(application)
     refreshCatalog()
     loadHomeWorldMix("odia")
     startProgressTicker()
+    startHomeRotationTicker()
   }
 
   private fun observeAuth() {
@@ -554,7 +558,7 @@ class RhythmXViewModel(application: Application) : AndroidViewModel(application)
     }
   }
 
-  private fun loadLyricsForSong(song: SongDto) {
+  private fun loadLyricsForSong(song: SongDto, forceRefresh: Boolean = false) {
     viewModelScope.launch {
       _lyricsInsights.update {
         it.copy(
@@ -563,9 +567,10 @@ class RhythmXViewModel(application: Application) : AndroidViewModel(application)
           isLoadingLyrics = true,
           lyricsProvider = null,
           activeLyricIndex = -1,
+          lyricOffsetMs = 0L,
         )
       }
-      val result = runCatching { api.fetchLyrics(song) }.getOrNull()
+      val result = runCatching { api.fetchLyrics(song, forceRefresh = forceRefresh) }.getOrNull()
       if (_playback.value.currentSong?.songKey == song.songKey) {
         _lyricsInsights.update {
           it.copy(
@@ -573,14 +578,48 @@ class RhythmXViewModel(application: Application) : AndroidViewModel(application)
             isSynced = result?.isSynced ?: false,
             isLoadingLyrics = false,
             lyricsProvider = result?.provider,
+            lyricOffsetMs = 0L,
+            snapScrollToken = it.snapScrollToken + 1L,
             activeLyricIndex = computeActiveLyricIndex(
               result?.lines ?: emptyList(),
               result?.isSynced ?: false,
-              _positionMs.value,
+              controller?.currentPosition ?: _positionMs.value,
+              0L,
             ),
           )
         }
       }
+    }
+  }
+
+  fun adjustLyricOffset(deltaMs: Long) {
+    val curPos = controller?.currentPosition ?: _positionMs.value
+    _lyricsInsights.update { state ->
+      val nextOffset = (state.lyricOffsetMs + deltaMs).coerceIn(-15_000L, 15_000L)
+      val nextIdx = computeActiveLyricIndex(state.lyrics, state.isSynced, curPos, nextOffset)
+      state.copy(
+        lyricOffsetMs = nextOffset,
+        activeLyricIndex = nextIdx,
+        snapScrollToken = state.snapScrollToken + 1L,
+      )
+    }
+  }
+
+  fun resyncLyrics(forceRefresh: Boolean = false) {
+    val currentSong = _playback.value.currentSong ?: return
+    val lyr = _lyricsInsights.value
+    if (forceRefresh || lyr.lyrics.isEmpty()) {
+      loadLyricsForSong(currentSong, forceRefresh = true)
+      return
+    }
+    val curPos = controller?.currentPosition ?: _positionMs.value
+    _positionMs.value = curPos.coerceAtLeast(0L)
+    _lyricsInsights.update { state ->
+      state.copy(
+        lyricOffsetMs = 0L,
+        activeLyricIndex = computeActiveLyricIndex(state.lyrics, state.isSynced, curPos, 0L),
+        snapScrollToken = state.snapScrollToken + 1L,
+      )
     }
   }
 
@@ -604,6 +643,13 @@ class RhythmXViewModel(application: Application) : AndroidViewModel(application)
     val clamped = positionMs.coerceAtLeast(0L)
     mc.seekTo(clamped)
     _positionMs.value = clamped
+    val lyr = _lyricsInsights.value
+    if (lyr.lyrics.isNotEmpty() && lyr.isSynced) {
+      val nextIdx = computeActiveLyricIndex(lyr.lyrics, true, clamped, lyr.lyricOffsetMs)
+      _lyricsInsights.update {
+        it.copy(activeLyricIndex = nextIdx, snapScrollToken = it.snapScrollToken + 1L)
+      }
+    }
     if (_party.value.isHost) {
       pushHostSyncSnapshot()
       syncHostRoomRestAsync(currentTimeSec = clamped / 1000.0)
@@ -855,23 +901,46 @@ class RhythmXViewModel(application: Application) : AndroidViewModel(application)
   }
 
   private var homeWorldJob: Job? = null
+  private var homeRotationJob: Job? = null
+
+  private fun startHomeRotationTicker() {
+    homeRotationJob?.cancel()
+    homeRotationJob = viewModelScope.launch {
+      while (isActive) {
+        delay(150_000L)
+        if (_catalog.value.activeTab == AppTab.HOME && _catalog.value.songs.isNotEmpty()) {
+          val nextSeed = _catalog.value.homeMixSeed + 1L
+          _catalog.update { it.copy(homeMixSeed = nextSeed) }
+        }
+      }
+    }
+  }
+
+  fun reshuffleHomeMix() {
+    val nextSeed = _catalog.value.homeMixSeed + System.nanoTime().and(0xFFFFL) + 1L
+    _catalog.update { it.copy(homeMixSeed = nextSeed) }
+    loadHomeWorldMix(_catalog.value.homeWorldCategory)
+    showToast("Fresh mix loaded across Home & Carousel")
+  }
 
   fun loadHomeWorldMix(category: String = _catalog.value.homeWorldCategory) {
     val safeCat = category.ifBlank { "odia" }
+    val seed = (_catalog.value.homeMixSeed and 0x7FFFFFFFL).coerceAtLeast(1L)
     homeWorldJob?.cancel()
     _catalog.update { it.copy(homeWorldCategory = safeCat, isHomeWorldLoading = true) }
     homeWorldJob = viewModelScope.launch {
       val rawTracks = runCatching {
-        api.searchUnlimitedCatalog(query = "", category = safeCat, limit = 14)
+        api.searchUnlimitedCatalog(query = "", category = safeCat, limit = 14, seed = seed)
       }.getOrDefault(emptyList())
       val tracks = com.rhythmx.app.model.TrackRanking.rankAndDeduplicate(
         songs = rawTracks,
         rawQuery = "",
         limit = 14,
       )
+      val rotated = com.rhythmx.app.model.HomeMixRotation.buildRotatingShelf(tracks, seed, "world:$safeCat")
       _catalog.update { state ->
         state.copy(
-          homeWorldMix = if (tracks.isNotEmpty()) tracks else state.homeWorldMix,
+          homeWorldMix = if (rotated.isNotEmpty()) rotated else state.homeWorldMix,
           isHomeWorldLoading = false,
         )
       }
@@ -1838,7 +1907,7 @@ class RhythmXViewModel(application: Application) : AndroidViewModel(application)
 
           val lyrState = _lyricsInsights.value
           if (lyrState.lyrics.isNotEmpty() && lyrState.isSynced) {
-            val nextIdx = computeActiveLyricIndex(lyrState.lyrics, true, pos)
+            val nextIdx = computeActiveLyricIndex(lyrState.lyrics, true, pos, lyrState.lyricOffsetMs)
             if (nextIdx != lyrState.activeLyricIndex) {
               _lyricsInsights.update { it.copy(activeLyricIndex = nextIdx) }
             }
@@ -1868,9 +1937,14 @@ class RhythmXViewModel(application: Application) : AndroidViewModel(application)
     }
   }
 
-  private fun computeActiveLyricIndex(lines: List<LyricLine>, isSynced: Boolean, posMs: Long): Int {
+  private fun computeActiveLyricIndex(
+    lines: List<LyricLine>,
+    isSynced: Boolean,
+    posMs: Long,
+    offsetMs: Long = 0L,
+  ): Int {
     if (!isSynced || lines.isEmpty()) return -1
-    val posSec = (posMs + 250L) / 1000.0
+    val posSec = ((posMs + offsetMs).coerceAtLeast(0L) + 250L) / 1000.0
     var active = -1
     for (i in lines.indices) {
       if (lines[i].timeSec <= posSec) active = i else break
@@ -1889,6 +1963,7 @@ class RhythmXViewModel(application: Application) : AndroidViewModel(application)
 
   override fun onCleared() {
     progressTickerJob?.cancel()
+    homeRotationJob?.cancel()
     sleepTimerJob?.cancel()
     partyHeartbeatJob?.cancel()
     partyPollJob?.cancel()
