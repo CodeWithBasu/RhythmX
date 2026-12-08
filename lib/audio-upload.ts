@@ -1,3 +1,4 @@
+import { API_BASE } from '@/lib/api-base';
 import { cleanTrackMetadata } from '@/lib/metadata-cleaner';
 import { fetchCachedArtwork } from '@/lib/artwork-cache';
 
@@ -161,6 +162,108 @@ export function uploadToCloudinaryWithProgress(
     xhr.onerror = () => reject(new Error('Network error while uploading to media storage.'));
     xhr.send(formData);
   });
+}
+
+function dataUriToBlobAndName(dataUri: string): { blob: Blob; fileName: string; contentType: string } {
+  const match = dataUri.match(/^data:([^;]+);base64,(.+)$/);
+  const contentType = match?.[1] || 'image/jpeg';
+  const b64 = match?.[2] || '';
+  const binStr = atob(b64);
+  const bytes = new Uint8Array(binStr.length);
+  for (let i = 0; i < binStr.length; i++) {
+    bytes[i] = binStr.charCodeAt(i);
+  }
+  const ext = contentType.split('/')[1]?.replace(/[^a-z0-9]/gi, '') || 'jpg';
+  return {
+    blob: new Blob([bytes], { type: contentType }),
+    fileName: `cover.${ext}`,
+    contentType,
+  };
+}
+
+function uploadViaPresignedPut(
+  uploadUrl: string,
+  payload: Blob,
+  contentType: string,
+  onProgress?: (pct: number) => void
+): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open('PUT', uploadUrl);
+    xhr.setRequestHeader('Content-Type', contentType);
+    xhr.upload.onprogress = (event) => {
+      if (event.lengthComputable && onProgress) {
+        onProgress(Math.round((event.loaded / event.total) * 100));
+      }
+    };
+    xhr.onload = () => {
+      if (xhr.status >= 200 && xhr.status < 300) {
+        resolve();
+      } else {
+        reject(new Error(`Object storage upload failed (${xhr.status}).`));
+      }
+    };
+    xhr.onerror = () => reject(new Error('Network error while uploading to Cloudflare R2.'));
+    xhr.send(payload);
+  });
+}
+
+/**
+ * Uploads audio or cover art through Cloudflare R2 presigned PUT when configured,
+ * falling back transparently to Cloudinary unsigned upload otherwise.
+ */
+export async function uploadMediaAsset(params: {
+  fileOrDataUri: File | string;
+  resourceType: 'video' | 'image';
+  getAuthHeaders?: () => Promise<Record<string, string>>;
+  useCredentials?: boolean;
+  onProgress?: (pct: number) => void;
+}): Promise<string> {
+  const { fileOrDataUri, resourceType, getAuthHeaders, useCredentials = false, onProgress } = params;
+
+  const isDataUri = typeof fileOrDataUri === 'string';
+  const prepared = isDataUri
+    ? dataUriToBlobAndName(fileOrDataUri)
+    : {
+        blob: fileOrDataUri,
+        fileName: fileOrDataUri.name || (resourceType === 'image' ? 'cover.jpg' : 'track.mp3'),
+        contentType:
+          fileOrDataUri.type || (resourceType === 'image' ? 'image/jpeg' : 'audio/mpeg'),
+      };
+
+  try {
+    const authHeaders = getAuthHeaders ? await getAuthHeaders() : {};
+    const presignRes = await fetch(`${API_BASE}/api/upload/presign`, {
+      method: 'POST',
+      credentials: useCredentials ? 'include' : undefined,
+      headers: {
+        'Content-Type': 'application/json',
+        ...authHeaders,
+      },
+      body: JSON.stringify({
+        fileName: prepared.fileName,
+        contentType: prepared.contentType,
+        resourceType: resourceType === 'image' ? 'image' : 'audio',
+      }),
+    });
+
+    if (presignRes.ok) {
+      const presign = await presignRes.json();
+      if (presign?.provider === 'r2' && presign?.uploadUrl && presign?.publicUrl) {
+        await uploadViaPresignedPut(
+          presign.uploadUrl,
+          prepared.blob,
+          presign.contentType || prepared.contentType,
+          onProgress
+        );
+        return String(presign.publicUrl);
+      }
+    }
+  } catch {
+    // Fall back safely to Cloudinary if presign lookup isn't active.
+  }
+
+  return uploadToCloudinaryWithProgress(fileOrDataUri, resourceType, onProgress);
 }
 
 export async function runConcurrentQueue<T, R>(

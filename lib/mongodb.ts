@@ -42,6 +42,9 @@ export async function ensureIndexes(db: Db): Promise<void> {
   try {
     await Promise.all([
       db.collection('songs').createIndex({ createdAt: 1 }),
+      db.collection('songs').createIndex({ createdAt: -1 }),
+      db.collection('songs').createIndex({ title: 1 }),
+      db.collection('songs').createIndex({ artist: 1 }),
       db.collection('songs').createIndex({ uploadedBy: 1 }),
       db.collection('songs').createIndex({ language: 1, mood: 1 }),
       db.collection('songs').createIndex({ likedBy: 1 }),

@@ -76,6 +76,7 @@ data class SongDto(
   val likesCount: Int = 0,
   val uploadedBy: String? = null,
   val isLocal: Boolean = false,
+  val isExternal: Boolean = false,
 ) {
   val resolvedId: String get() = id.ifBlank { _id.orEmpty() }
   val songKey: String get() = resolvedId.ifBlank { title }

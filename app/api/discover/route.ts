@@ -1,0 +1,268 @@
+import { NextResponse } from 'next/server';
+import { LRUCache } from 'lru-cache';
+import { decryptDesEcbBase64 } from '@/lib/des-ecb';
+import { handleCorsPreflight, withCors } from '@/lib/api-utils';
+
+export const dynamic = 'force-dynamic';
+
+export interface DiscoverTrack {
+  id: string;
+  title: string;
+  artist: string;
+  language: string;
+  mood: string | null;
+  url: string;
+  imageUrl: string | null;
+  duration: number;
+  likesCount: number;
+  source: 'saavn' | 'audius';
+  isExternal: true;
+  album?: string;
+  year?: string;
+}
+
+const discoverCache = new LRUCache<string, DiscoverTrack[]>({
+  max: 300,
+  ttl: 1000 * 60 * 10,
+});
+
+const CATEGORY_QUERIES: Record<string, string> = {
+  trending: 'Arijit Singh Pritam Anirudh Top Hits',
+  odia: 'Odia Sambalpuri Romantic Hits Humane Sagar',
+  hindi90s: '90s Bollywood Kumar Sanu Udit Narayan Alka Yagnik',
+  punjabi: 'Diljit Dosanjh AP Dhillon Karan Aujla Punjabi',
+  english: 'The Weeknd Dua Lipa Billlie Eilish Pop Hits',
+  instrumental: 'Lofi Piano Instrumental Acoustic Relaxing',
+};
+
+const SAAVN_KEY = '38346591';
+const SAAVN_HEADERS = {
+  'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
+  Accept: 'application/json',
+};
+
+function decodeHtmlEntities(input: unknown): string {
+  const s = typeof input === 'string' ? input : '';
+  return s
+    .replace(/&quot;/g, '"')
+    .replace(/&amp;/g, '&')
+    .replace(/&#039;|&apos;/g, "'")
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .trim();
+}
+
+function capitalizeWord(value: unknown, fallback = 'Unknown'): string {
+  const s = decodeHtmlEntities(value);
+  if (!s) return fallback;
+  return s.charAt(0).toUpperCase() + s.slice(1).toLowerCase();
+}
+
+function inferDiscoverMood(title: string, artist: string): string | null {
+  const hay = `${title} ${artist}`.toLowerCase();
+  if (/gym|workout|beast|power|pump/.test(hay)) return 'Workout';
+  if (/party|dj|club|dance|remix|swag/.test(hay)) return 'Party';
+  if (/love|ishq|dil|mohabbat|pyar|romance|romantic/.test(hay)) return 'Romance';
+  if (/sad|dard|bewafa|broken|alone|judaa/.test(hay)) return 'Sad';
+  if (/lofi|chill|relax|sleep|acoustic|instrumental|piano/.test(hay)) return 'Relax';
+  return null;
+}
+
+function resolveSaavnAudioUrl(encryptedMediaUrl: unknown, has320: unknown): string | null {
+  if (typeof encryptedMediaUrl !== 'string' || !encryptedMediaUrl.trim()) return null;
+  try {
+    const rawUrl = decryptDesEcbBase64(SAAVN_KEY, encryptedMediaUrl.trim()).replace(
+      /^http:\/\//i,
+      'https://'
+    );
+    if (!rawUrl.startsWith('https://')) return null;
+    if (String(has320) === 'true' || has320 === true) {
+      return rawUrl.replace('_96.mp4', '_320.mp4');
+    }
+    return rawUrl.replace('_96.mp4', '_160.mp4');
+  } catch {
+    return null;
+  }
+}
+
+async function querySaavnTracks(query: string, limit: number): Promise<DiscoverTrack[]> {
+  const searchUrl = `https://www.jiosaavn.com/api.php?__call=search.getResults&_format=json&_marker=0&cc=in&includeMetaTags=1&n=${limit}&p=1&q=${encodeURIComponent(
+    query
+  )}`;
+  const searchRes = await fetch(searchUrl, {
+    headers: SAAVN_HEADERS,
+    signal: AbortSignal.timeout(4500),
+  });
+  if (!searchRes.ok) return [];
+  const searchData = await searchRes.json().catch(() => null);
+  const rawResults = Array.isArray(searchData?.results) ? searchData.results : [];
+  if (rawResults.length === 0) return [];
+
+  const ids = rawResults
+    .slice(0, limit)
+    .map((item: any) => String(item?.id || '').trim())
+    .filter(Boolean);
+  if (ids.length === 0) return [];
+
+  const detailUrl = `https://www.jiosaavn.com/api.php?__call=song.getDetails&cc=in&_marker=0%3F_marker%3D0&_format=json&pids=${encodeURIComponent(
+    ids.join(',')
+  )}`;
+  const detailRes = await fetch(detailUrl, {
+    headers: SAAVN_HEADERS,
+    signal: AbortSignal.timeout(4500),
+  });
+  if (!detailRes.ok) return [];
+  const detailMap = await detailRes.json().catch(() => null);
+  if (!detailMap || typeof detailMap !== 'object') return [];
+
+  const tracks: DiscoverTrack[] = [];
+  for (const id of ids) {
+    const item = detailMap[id];
+    if (!item || typeof item !== 'object') continue;
+    const streamUrl = resolveSaavnAudioUrl(item.encrypted_media_url, item['320kbps']);
+    if (!streamUrl) continue;
+
+    const title = decodeHtmlEntities(item.song || item.title);
+    if (!title) continue;
+
+    const artist =
+      decodeHtmlEntities(item.primary_artists || item.singers || item.music) || 'Unknown Artist';
+    const rawImg = typeof item.image === 'string' ? item.image.trim() : '';
+    const imageUrl = rawImg
+      ? rawImg.replace('150x150', '500x500').replace(/^http:\/\//i, 'https://')
+      : null;
+
+    tracks.push({
+      id: `saavn-${id}`,
+      title,
+      artist,
+      language: capitalizeWord(item.language, 'Unknown'),
+      mood: inferDiscoverMood(title, artist),
+      url: streamUrl,
+      imageUrl,
+      duration: Math.max(0, Number(item.duration) || 0),
+      likesCount: 0,
+      source: 'saavn',
+      isExternal: true,
+      album: decodeHtmlEntities(item.album) || undefined,
+      year: typeof item.year === 'string' ? item.year : undefined,
+    });
+  }
+  return tracks;
+}
+
+async function queryAudiusTracks(query: string, limit: number): Promise<DiscoverTrack[]> {
+  const url = `https://discoveryprovider.audius.co/v1/tracks/search?query=${encodeURIComponent(
+    query
+  )}&app_name=RhythmX`;
+  const res = await fetch(url, {
+    headers: { Accept: 'application/json' },
+    signal: AbortSignal.timeout(4000),
+  });
+  if (!res.ok) return [];
+  const payload = await res.json().catch(() => null);
+  const items = Array.isArray(payload?.data) ? payload.data : [];
+
+  return items
+    .slice(0, limit)
+    .map((item: any): DiscoverTrack | null => {
+      const id = String(item?.id || '').trim();
+      const title = typeof item?.title === 'string' ? item.title.trim() : '';
+      if (!id || !title || item?.is_streamable === false) return null;
+      const artist = String(item?.user?.name || item?.user?.handle || 'Audius Artist').trim();
+      const art =
+        item?.artwork?.['480x480'] ||
+        item?.artwork?.['1000x1000'] ||
+        item?.artwork?.['150x150'] ||
+        null;
+      return {
+        id: `audius-${id}`,
+        title,
+        artist,
+        language: 'English',
+        mood: inferDiscoverMood(title, artist) || (item?.mood ? capitalizeWord(item.mood) : null),
+        url: `https://discoveryprovider.audius.co/v1/tracks/${encodeURIComponent(
+          id
+        )}/stream?app_name=RhythmX`,
+        imageUrl: typeof art === 'string' ? art.replace(/^http:\/\//i, 'https://') : null,
+        duration: Math.max(0, Number(item?.duration) || 0),
+        likesCount: 0,
+        source: 'audius',
+        isExternal: true,
+      };
+    })
+    .filter((t: DiscoverTrack | null): t is DiscoverTrack => t !== null);
+}
+
+export async function OPTIONS(request: Request) {
+  return handleCorsPreflight(request);
+}
+
+export async function GET(request: Request) {
+  try {
+    const { searchParams } = new URL(request.url);
+    const rawQuery = (searchParams.get('q') || '').trim().slice(0, 120);
+    const category = (searchParams.get('category') || '').trim().toLowerCase();
+    const limitParam = Number(searchParams.get('limit'));
+    const limit = Number.isInteger(limitParam) && limitParam > 0 ? Math.min(limitParam, 30) : 20;
+
+    const resolvedQuery = rawQuery || CATEGORY_QUERIES[category] || CATEGORY_QUERIES.trending;
+    const cacheKey = `${resolvedQuery.toLowerCase()}::${limit}`;
+
+    const cached = discoverCache.get(cacheKey);
+    if (cached) {
+      const res = NextResponse.json({ tracks: cached, query: resolvedQuery, cached: true });
+      return withCors(request, res);
+    }
+
+    const saavnLimit = Math.min(24, limit);
+    const includeAudius =
+      !resolvedQuery ||
+      /english|lofi|chill|edm|remix|pop|rock|rap|hip|indie|instrumental|piano|acoustic|sleep|focus/i.test(
+        resolvedQuery
+      );
+
+    const [saavnRes, audiusRes] = await Promise.allSettled([
+      querySaavnTracks(resolvedQuery, saavnLimit),
+      includeAudius ? queryAudiusTracks(resolvedQuery, 8) : Promise.resolve([] as DiscoverTrack[]),
+    ]);
+
+    const saavnTracks = saavnRes.status === 'fulfilled' ? saavnRes.value : [];
+    const audiusTracks = audiusRes.status === 'fulfilled' ? audiusRes.value : [];
+
+    // Fallback to Audius even on non-English queries if Saavn returned fewer than 4 hits
+    let fallbackAudius = audiusTracks;
+    if (saavnTracks.length < 4 && !includeAudius) {
+      fallbackAudius = await queryAudiusTracks(resolvedQuery, 8).catch(() => []);
+    }
+
+    const seenKeys = new Set<string>();
+    const combined: DiscoverTrack[] = [];
+    for (const track of [...saavnTracks, ...fallbackAudius]) {
+      const key = `${track.title.toLowerCase()}::${track.artist.toLowerCase()}`;
+      if (seenKeys.has(key)) continue;
+      seenKeys.add(key);
+      combined.push(track);
+      if (combined.length >= limit) break;
+    }
+
+    if (combined.length > 0) {
+      discoverCache.set(cacheKey, combined);
+    }
+
+    return withCors(
+      request,
+      NextResponse.json({
+        tracks: combined,
+        query: resolvedQuery,
+        cached: false,
+      })
+    );
+  } catch (error) {
+    console.error('[API] GET /api/discover Error:', error);
+    return withCors(
+      request,
+      NextResponse.json({ tracks: [], error: 'Failed to search live catalog.' }, { status: 500 })
+    );
+  }
+}

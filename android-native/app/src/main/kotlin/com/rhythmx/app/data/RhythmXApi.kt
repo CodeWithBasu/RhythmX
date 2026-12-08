@@ -165,6 +165,26 @@ private data class CloudinaryUploadResponse(
   val secure_url: String? = null,
 )
 
+@Serializable
+private data class PresignUploadRequestBody(
+  val fileName: String,
+  val contentType: String,
+  val resourceType: String,
+)
+
+@Serializable
+private data class PresignUploadResponse(
+  val provider: String = "cloudinary",
+  val uploadUrl: String? = null,
+  val publicUrl: String? = null,
+  val contentType: String? = null,
+)
+
+@Serializable
+private data class DiscoverApiResponse(
+  val tracks: List<SongDto> = emptyList(),
+)
+
 /**
  * Pure Kotlin HTTP & metadata layer backing RhythmX REST APIs, Pusher auth, LRCLIB synced lyrics,
  * iTunes/Wikipedia enrichment, streamed Cloudinary uploads, and local audio extraction.
@@ -242,19 +262,138 @@ class RhythmXApi(
   suspend fun fetchSongs(): List<SongDto> = fetchSongsIncremental {}
 
   /**
+   * Searches millions of English, Hindi (New + 90s), Odia, Punjabi & Instrumental songs on demand
+   * via RhythmX `/api/discover`, falling back to direct client-side Saavn DES resolution if needed.
+   */
+  suspend fun searchUnlimitedCatalog(
+    query: String = "",
+    category: String = "trending",
+    limit: Int = 24,
+  ): List<SongDto> = withContext(Dispatchers.IO) {
+    val cleanQuery = query.trim()
+    val safeLimit = limit.coerceIn(1, 30)
+    val url = buildString {
+      append("$baseUrl/api/discover?limit=$safeLimit")
+      if (cleanQuery.isNotBlank()) {
+        append("&q=${encodeParam(cleanQuery)}")
+      } else {
+        append("&category=${encodeParam(category.ifBlank { "trending" })}")
+      }
+    }
+    val backendTracks = runCatching {
+      val req = Request.Builder()
+        .url(url)
+        .header("Accept", "application/json")
+        .get()
+        .build()
+      executeJson(req) { raw ->
+        json.decodeFromString(DiscoverApiResponse.serializer(), raw).tracks
+      }
+    }.getOrNull()
+
+    if (!backendTracks.isNullOrEmpty()) {
+      return@withContext backendTracks
+    }
+
+    val effectiveQuery = cleanQuery.ifBlank {
+      when (category.lowercase(Locale.US)) {
+        "odia" -> "Odia Sambalpuri Romantic Hits Humane Sagar"
+        "hindi90s" -> "90s Bollywood Kumar Sanu Udit Narayan"
+        "punjabi" -> "Diljit Dosanjh AP Dhillon Punjabi"
+        "english" -> "The Weeknd Dua Lipa Pop Hits"
+        "instrumental" -> "Lofi Piano Instrumental Relaxing"
+        else -> "Arijit Singh Pritam Anirudh Hits"
+      }
+    }
+    fetchSaavnDirectFallback(effectiveQuery, safeLimit)
+  }
+
+  private fun fetchSaavnDirectFallback(query: String, limit: Int): List<SongDto> = runCatching {
+    val ua = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"
+    val searchReq = Request.Builder()
+      .url("https://www.jiosaavn.com/api.php?__call=search.getResults&_format=json&_marker=0&cc=in&includeMetaTags=1&n=$limit&p=1&q=${encodeParam(query)}")
+      .header("User-Agent", ua)
+      .get()
+      .build()
+    val searchRaw = executeMetadataRaw(searchReq) ?: return emptyList()
+    val ids = json.parseToJsonElement(searchRaw).jsonObject["results"]?.jsonArray
+      ?.mapNotNull { it.jsonObject["id"]?.jsonPrimitive?.content?.trim()?.takeIf { id -> id.isNotBlank() } }
+      ?.take(limit)
+      .orEmpty()
+    if (ids.isEmpty()) return emptyList()
+
+    val detReq = Request.Builder()
+      .url("https://www.jiosaavn.com/api.php?__call=song.getDetails&cc=in&_marker=0%3F_marker%3D0&_format=json&pids=${encodeParam(ids.joinToString(","))}")
+      .header("User-Agent", ua)
+      .get()
+      .build()
+    val detRaw = executeMetadataRaw(detReq) ?: return emptyList()
+    val detObj = json.parseToJsonElement(detRaw).jsonObject
+
+    ids.mapNotNull { id ->
+      val item = detObj[id]?.jsonObject ?: return@mapNotNull null
+      val encUrl = item["encrypted_media_url"]?.jsonPrimitive?.content ?: return@mapNotNull null
+      val is320 = item["320kbps"]?.jsonPrimitive?.content?.equals("true", ignoreCase = true) == true
+      val decrypted = decryptDesBase64("38346591", encUrl)
+        ?.replace("http://", "https://")
+        ?.replace("_96.mp4", if (is320) "_320.mp4" else "_160.mp4")
+        ?: return@mapNotNull null
+      val title = decodeBasicHtml(item["song"]?.jsonPrimitive?.content ?: item["title"]?.jsonPrimitive?.content.orEmpty())
+      if (title.isBlank()) return@mapNotNull null
+      val artist = decodeBasicHtml(
+        item["primary_artists"]?.jsonPrimitive?.content
+          ?: item["singers"]?.jsonPrimitive?.content
+          ?: "Unknown Artist",
+      )
+      val img = item["image"]?.jsonPrimitive?.content
+        ?.replace("150x150", "500x500")
+        ?.replace("http://", "https://")
+      val lang = item["language"]?.jsonPrimitive?.content?.trim()
+        ?.replaceFirstChar { if (it.isLowerCase()) it.titlecase(Locale.US) else it.toString() }
+        ?: "Unknown"
+      val dur = item["duration"]?.jsonPrimitive?.content?.toDoubleOrNull() ?: 0.0
+      SongDto(
+        id = "saavn-$id",
+        title = title,
+        artist = artist.ifBlank { "Unknown Artist" },
+        language = lang,
+        url = decrypted,
+        imageUrl = img,
+        duration = dur,
+        isExternal = true,
+      )
+    }
+  }.getOrDefault(emptyList())
+
+  private fun decryptDesBase64(keyUtf8: String, cipherBase64: String): String? = runCatching {
+    val cipher = javax.crypto.Cipher.getInstance("DES/ECB/PKCS5Padding")
+    val keySpec = javax.crypto.spec.SecretKeySpec(keyUtf8.toByteArray(Charsets.UTF_8).copyOf(8), "DES")
+    cipher.init(javax.crypto.Cipher.DECRYPT_MODE, keySpec)
+    val decoded = android.util.Base64.decode(cipherBase64, android.util.Base64.DEFAULT)
+    String(cipher.doFinal(decoded), Charsets.UTF_8)
+  }.getOrNull()
+
+  private fun decodeBasicHtml(raw: String): String =
+    raw.replace("&quot;", "\"")
+      .replace("&amp;", "&")
+      .replace("&#039;", "'")
+      .replace("&apos;", "'")
+      .trim()
+
+  /**
    * Loads catalog pages cleanly (`limit=15`), streaming the first batch immediately to the UI
    * and sub-chunking any oversized batch (e.g. inline data-URI documents) so all songs appear fast.
    */
   suspend fun fetchSongsIncremental(
     onBatch: suspend (List<SongDto>) -> Unit,
   ): List<SongDto> = withContext(Dispatchers.IO) {
-    val pageSize = 15
+    val pageSize = 30
     var skip = 0
-    val accumulated = ArrayList<SongDto>(96)
+    val accumulated = ArrayList<SongDto>(128)
     val seen = HashSet<String>()
     var consecutiveFailures = 0
 
-    while (skip < 500) {
+    while (skip < 25000) {
       val pageResult = runCatching { fetchSongsPage(skip = skip, limit = pageSize) }
       val items = pageResult.getOrNull()
       if (items != null) {
@@ -573,6 +712,86 @@ class RhythmXApi(
       executeEmpty(req)
     }
 
+  private fun buildStreamingRequestBody(
+    ctx: Context,
+    uri: Uri,
+    mime: String,
+    totalBytes: Long,
+    onProgress: (Float) -> Unit,
+  ): RequestBody = object : RequestBody() {
+    override fun contentType() = mime.toMediaTypeOrNull()
+    override fun contentLength(): Long = totalBytes
+    override fun writeTo(sink: BufferedSink) {
+      val input = ctx.contentResolver.openInputStream(uri)
+        ?: throw IOException("Unable to open selected file")
+      input.use { stream ->
+        val buffer = ByteArray(16 * 1024)
+        var uploaded = 0L
+        var lastReportMs = 0L
+        while (true) {
+          val read = stream.read(buffer)
+          if (read == -1) break
+          sink.write(buffer, 0, read)
+          uploaded += read
+          val now = System.currentTimeMillis()
+          if (totalBytes > 0 && (now - lastReportMs >= 65L || uploaded >= totalBytes)) {
+            lastReportMs = now
+            onProgress((uploaded.toFloat() / totalBytes.toFloat()).coerceIn(0f, 1f))
+          }
+        }
+      }
+    }
+  }
+
+  /**
+   * Requests a presigned Cloudflare R2 PUT upload target when configured on the backend,
+   * seamlessly falling back to streamed Cloudinary multipart upload otherwise.
+   */
+  suspend fun uploadMediaAsset(
+    token: String,
+    uri: Uri,
+    resourceType: String,
+    fallbackName: String,
+    onProgress: (Float) -> Unit,
+  ): String = withContext(Dispatchers.IO) {
+    val ctx = context ?: error("Context required for media upload.")
+    val mime = ctx.contentResolver.getType(uri)
+      ?: if (resourceType == "image") "image/jpeg" else "audio/mpeg"
+    val fileName = queryDisplayName(ctx, uri) ?: fallbackName
+    val totalBytes = queryFileSize(ctx, uri)
+
+    val presign = runCatching {
+      val payload = json.encodeToString(
+        PresignUploadRequestBody.serializer(),
+        PresignUploadRequestBody(
+          fileName = fileName,
+          contentType = mime,
+          resourceType = if (resourceType == "image") "image" else "audio",
+        ),
+      )
+      val req = Request.Builder()
+        .url("$baseUrl/api/upload/presign")
+        .header("Authorization", "Bearer $token")
+        .post(payload.toRequestBody(JSON_MEDIA))
+        .build()
+      executeJson(req) { body -> json.decodeFromString(PresignUploadResponse.serializer(), body) }
+    }.getOrNull()
+
+    if (presign?.provider == "r2" && !presign.uploadUrl.isNullOrBlank() && !presign.publicUrl.isNullOrBlank()) {
+      val resolvedMime = presign.contentType?.takeIf { it.isNotBlank() } ?: mime
+      val putBody = buildStreamingRequestBody(ctx, uri, resolvedMime, totalBytes, onProgress)
+      val putReq = Request.Builder()
+        .url(presign.uploadUrl)
+        .header("Content-Type", resolvedMime)
+        .put(putBody)
+        .build()
+      executeEmpty(putReq)
+      return@withContext presign.publicUrl
+    }
+
+    uploadToCloudinary(uri, resourceType, fallbackName, onProgress)
+  }
+
   /**
    * Streams an image ("image") or audio ("video") Uri to Cloudinary with smooth byte-level progress
    * callbacks so huge WAV/MP3 files never allocate big buffers on the Java heap.
@@ -595,30 +814,7 @@ class RhythmXApi(
     val fileName = queryDisplayName(ctx, uri) ?: fallbackName
     val totalBytes = queryFileSize(ctx, uri)
 
-    val streamBody = object : RequestBody() {
-      override fun contentType() = mime.toMediaTypeOrNull()
-      override fun contentLength(): Long = totalBytes
-      override fun writeTo(sink: BufferedSink) {
-        val input = ctx.contentResolver.openInputStream(uri)
-          ?: throw IOException("Unable to open selected file")
-        input.use { stream ->
-          val buffer = ByteArray(16 * 1024)
-          var uploaded = 0L
-          var lastReportMs = 0L
-          while (true) {
-            val read = stream.read(buffer)
-            if (read == -1) break
-            sink.write(buffer, 0, read)
-            uploaded += read
-            val now = System.currentTimeMillis()
-            if (totalBytes > 0 && (now - lastReportMs >= 65L || uploaded >= totalBytes)) {
-              lastReportMs = now
-              onProgress((uploaded.toFloat() / totalBytes.toFloat()).coerceIn(0f, 1f))
-            }
-          }
-        }
-      }
-    }
+    val streamBody = buildStreamingRequestBody(ctx, uri, mime, totalBytes, onProgress)
 
     val multipart = MultipartBody.Builder()
       .setType(MultipartBody.FORM)

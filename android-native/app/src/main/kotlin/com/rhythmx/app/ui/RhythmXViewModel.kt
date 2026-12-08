@@ -98,6 +98,9 @@ data class CatalogSlice(
   val streamingQuality: StreamingQuality = StreamingQuality.HIGH,
   val crossfadeSeconds: Int = 0,
   val autoShowLyrics: Boolean = false,
+  val discoverResults: List<SongDto> = emptyList(),
+  val discoverCategory: String = "trending",
+  val isDiscoverLoading: Boolean = false,
 )
 
 data class LyricsInsightsSlice(
@@ -771,6 +774,36 @@ class RhythmXViewModel(application: Application) : AndroidViewModel(application)
     _catalog.update { it.copy(recentSearches = emptyList()) }
   }
 
+  private var discoverJob: Job? = null
+
+  fun searchUnlimitedCatalog(
+    query: String,
+    category: String = _catalog.value.discoverCategory,
+  ) {
+    val cleanQuery = query.trim()
+    val safeCat = category.ifBlank { "trending" }
+    discoverJob?.cancel()
+    _catalog.update { it.copy(discoverCategory = safeCat, isDiscoverLoading = true) }
+    discoverJob = viewModelScope.launch {
+      if (cleanQuery.length == 1) {
+        _catalog.update { it.copy(isDiscoverLoading = false) }
+        return@launch
+      }
+      if (cleanQuery.length >= 2) {
+        delay(320)
+      }
+      val tracks = runCatching {
+        api.searchUnlimitedCatalog(query = cleanQuery, category = safeCat, limit = 24)
+      }.getOrDefault(emptyList())
+      _catalog.update { state ->
+        state.copy(
+          discoverResults = tracks,
+          isDiscoverLoading = false,
+        )
+      }
+    }
+  }
+
   fun importLocalAudioUris(uris: List<Uri>) {
     if (uris.isEmpty()) return
     viewModelScope.launch {
@@ -881,7 +914,8 @@ class RhythmXViewModel(application: Application) : AndroidViewModel(application)
       }
       _upload.value = StudioUploadSlice(isUploading = true, progress = 0.04f, stage = "Uploading audio...")
       runCatching {
-        val audioUrl = api.uploadToCloudinary(
+        val audioUrl = api.uploadMediaAsset(
+          token = token,
           uri = audioUri,
           resourceType = "video",
           fallbackName = "track.mp3",
@@ -895,7 +929,8 @@ class RhythmXViewModel(application: Application) : AndroidViewModel(application)
         )
         val imageUrl = if (coverUri != null) {
           _upload.value = StudioUploadSlice(isUploading = true, progress = 0.74f, stage = "Uploading artwork...")
-          api.uploadToCloudinary(
+          api.uploadMediaAsset(
+            token = token,
             uri = coverUri,
             resourceType = "image",
             fallbackName = "cover.jpg",
@@ -958,7 +993,8 @@ class RhythmXViewModel(application: Application) : AndroidViewModel(application)
         drafts.forEachIndexed { idx, draft ->
           val baseFraction = idx.toFloat() / total.toFloat()
           val sliceSpan = 0.90f / total.toFloat()
-          val audioUrl = api.uploadToCloudinary(
+          val audioUrl = api.uploadMediaAsset(
+            token = token,
             uri = draft.audioUri,
             resourceType = "video",
             fallbackName = "track_${idx + 1}.mp3",
@@ -971,7 +1007,8 @@ class RhythmXViewModel(application: Application) : AndroidViewModel(application)
             },
           )
           val imageUrl = draft.coverUri?.let { cUri ->
-            api.uploadToCloudinary(
+            api.uploadMediaAsset(
+              token = token,
               uri = cUri,
               resourceType = "image",
               fallbackName = "cover_${idx + 1}.jpg",

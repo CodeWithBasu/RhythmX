@@ -256,6 +256,9 @@ private fun RhythmXRootApp(vm: RhythmXViewModel) {
 
           AppTab.SEARCH -> SearchScreen(
             allSongs = vm.allKnownSongs(),
+            discoverResults = catalog.discoverResults,
+            discoverCategory = catalog.discoverCategory,
+            isDiscoverLoading = catalog.isDiscoverLoading,
             recentSearches = catalog.recentSearches,
             likedIds = catalog.likedIds,
             likeCounts = catalog.likeCounts,
@@ -265,6 +268,7 @@ private fun RhythmXRootApp(vm: RhythmXViewModel) {
             resolveUrl = vm.api::resolveUrl,
             onPlaySong = { song, list -> vm.playSong(song, list, openExpanded = true) },
             onToggleLike = vm::toggleLike,
+            onQueryUnlimited = vm::searchUnlimitedCatalog,
             onRecordSearch = vm::recordRecentSearch,
             onRemoveSearch = vm::removeRecentSearch,
             onClearSearches = vm::clearRecentSearches,

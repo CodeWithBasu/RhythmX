@@ -812,6 +812,9 @@ private fun HomeTopCircleButton(
 @Composable
 fun SearchScreen(
   allSongs: List<SongDto>,
+  discoverResults: List<SongDto> = emptyList(),
+  discoverCategory: String = "trending",
+  isDiscoverLoading: Boolean = false,
   recentSearches: List<String>,
   likedIds: Set<String>,
   likeCounts: Map<String, Int>,
@@ -821,11 +824,27 @@ fun SearchScreen(
   resolveUrl: (String?) -> String,
   onPlaySong: (SongDto, List<SongDto>) -> Unit,
   onToggleLike: (SongDto) -> Unit,
+  onQueryUnlimited: (String, String) -> Unit = { _, _ -> },
   onRecordSearch: (String) -> Unit,
   onRemoveSearch: (String) -> Unit,
   onClearSearches: () -> Unit,
 ) {
   var query by remember { mutableStateOf("") }
+
+  LaunchedEffect(query, discoverCategory) {
+    onQueryUnlimited(query, discoverCategory)
+  }
+
+  val discoverCategories = remember {
+    listOf(
+      "trending" to "Trending",
+      "odia" to "Odia",
+      "hindi90s" to "90s Hindi",
+      "punjabi" to "Punjabi",
+      "english" to "English",
+      "instrumental" to "Instrumental",
+    )
+  }
 
   val suggestionChips = remember(allSongs) {
     val buckets = linkedMapOf<String, Int>()
@@ -860,6 +879,13 @@ fun SearchScreen(
           (s.mood?.lowercase()?.contains(q) == true)
       }
     }
+  }
+
+  val localDedupeKeys = remember(filtered) {
+    filtered.map { "${it.cleanTitle.lowercase()}::${it.resolvedArtist.lowercase()}" }.toSet()
+  }
+  val externalMatches = remember(discoverResults, localDedupeKeys) {
+    discoverResults.filter { "${it.cleanTitle.lowercase()}::${it.resolvedArtist.lowercase()}" !in localDedupeKeys }
   }
 
   RhythmCrimsonBackdrop {
@@ -1020,11 +1046,69 @@ fun SearchScreen(
         }
       }
 
+      if (query.isBlank()) {
+        item(key = "world-mix-header") {
+          Column(modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+              Icon(Icons.Rounded.Radio, contentDescription = null, tint = Color(0xFFFDA4AF), modifier = Modifier.size(16.dp))
+              Text("Unlimited Worldwide Catalog", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+            }
+            Spacer(Modifier.height(8.dp))
+            Row(
+              modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+              horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+              discoverCategories.forEach { (catId, label) ->
+                val selected = discoverCategory == catId
+                Box(
+                  modifier = Modifier
+                    .clip(CircleShape)
+                    .background(if (selected) RhythmRed else Color.White.copy(alpha = 0.08f))
+                    .border(1.dp, if (selected) RhythmRose else Color.White.copy(alpha = 0.14f), CircleShape)
+                    .clickable { onQueryUnlimited("", catId) }
+                    .padding(horizontal = 14.dp, vertical = 7.dp),
+                ) {
+                  Text(label, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                }
+              }
+            }
+          }
+        }
+
+        if (isDiscoverLoading && discoverResults.isEmpty()) {
+          item(key = "world-loading") {
+            Text(
+              "Loading worldwide tracks...",
+              color = Color.White.copy(alpha = 0.6f),
+              fontSize = 12.sp,
+              modifier = Modifier.padding(horizontal = 18.dp, vertical = 8.dp),
+            )
+          }
+        }
+
+        itemsIndexed(discoverResults, key = { idx, it -> "wd-$idx-${it.songKey}" }) { _, song ->
+          TrackPillRowCard(
+            song = song,
+            isActive = currentSongKey == song.songKey,
+            isPlaying = isPlaying,
+            isLiked = false,
+            likeCount = 0,
+            canManage = false,
+            showLikePill = false,
+            accentColor = themeColors.accent,
+            artUrl = resolveUrl(song.imageUrl).takeIf { it.isNotBlank() },
+            onPlay = { onPlaySong(song, discoverResults) },
+            onToggleLike = {},
+          )
+        }
+      }
+
       item(key = "search-list-title") {
+        val totalMatches = if (query.isBlank()) filtered.size else filtered.size + externalMatches.size
         Text(
-          text = if (query.isBlank()) "Suggested for you" else "Results (${filtered.size})",
+          text = if (query.isBlank()) "Suggested from Library" else "Library Matches (${filtered.size}) • Worldwide ($totalMatches)",
           color = Color.White,
-          fontSize = 17.sp,
+          fontSize = 16.sp,
           fontWeight = FontWeight.Bold,
           modifier = Modifier.padding(start = 18.dp, end = 18.dp, top = 14.dp, bottom = 6.dp),
         )
@@ -1039,7 +1123,7 @@ fun SearchScreen(
           isLiked = key in likedIds,
           likeCount = likeCounts[key] ?: song.likesCount,
           canManage = false,
-          showLikePill = true,
+          showLikePill = !song.isExternal,
           accentColor = themeColors.accent,
           artUrl = resolveUrl(song.imageUrl).takeIf { it.isNotBlank() },
           onPlay = {
@@ -1048,6 +1132,45 @@ fun SearchScreen(
           },
           onToggleLike = { onToggleLike(song) },
         )
+      }
+
+      if (query.isNotBlank() && (externalMatches.isNotEmpty() || isDiscoverLoading)) {
+        item(key = "world-search-header") {
+          Row(
+            modifier = Modifier.fillMaxWidth().padding(start = 18.dp, end = 18.dp, top = 16.dp, bottom = 6.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
+            Text(
+              "Unlimited Worldwide Results (${externalMatches.size})",
+              color = Color(0xFFFDA4AF),
+              fontSize = 14.sp,
+              fontWeight = FontWeight.Bold,
+            )
+            if (isDiscoverLoading) {
+              Text("Searching...", color = Color.White.copy(alpha = 0.58f), fontSize = 11.sp)
+            }
+          }
+        }
+
+        itemsIndexed(externalMatches, key = { idx, it -> "ws-$idx-${it.songKey}" }) { _, song ->
+          TrackPillRowCard(
+            song = song,
+            isActive = currentSongKey == song.songKey,
+            isPlaying = isPlaying,
+            isLiked = false,
+            likeCount = 0,
+            canManage = false,
+            showLikePill = false,
+            accentColor = themeColors.accent,
+            artUrl = resolveUrl(song.imageUrl).takeIf { it.isNotBlank() },
+            onPlay = {
+              onRecordSearch(query)
+              onPlaySong(song, externalMatches)
+            },
+            onToggleLike = {},
+          )
+        }
       }
     }
   }

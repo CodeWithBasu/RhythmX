@@ -30,28 +30,62 @@ export async function OPTIONS(request: Request) {
   return handleCorsPreflight(request);
 }
 
+function escapeRegex(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
 export async function GET(request: Request) {
   try {
     const { searchParams } = new URL(request.url);
     const limitParam = Number(searchParams.get('limit'));
     const skipParam = Number(searchParams.get('skip'));
+    const q = (searchParams.get('q') || '').trim().slice(0, 120);
+    const language = (searchParams.get('language') || '').trim().slice(0, 40);
+    const mood = (searchParams.get('mood') || '').trim().slice(0, 40);
+    const sortNewest = searchParams.get('sort') === 'newest';
+    const includeMeta = searchParams.get('meta') === '1';
 
     const client = await clientPromise;
     const db = client.db('RhythmX');
     void ensureIndexes(db);
 
-    let cursor = db.collection('songs').find({}).sort({ createdAt: 1 });
-    if (Number.isInteger(skipParam) && skipParam > 0) {
-      cursor = cursor.skip(skipParam);
+    const filter: Record<string, any> = {};
+    if (q) {
+      const rx = { $regex: escapeRegex(q), $options: 'i' };
+      filter.$or = [{ title: rx }, { artist: rx }, { language: rx }, { mood: rx }];
     }
-    if (Number.isInteger(limitParam) && limitParam > 0) {
-      cursor = cursor.limit(Math.min(limitParam, 500));
+    if (language && language.toLowerCase() !== 'all') {
+      filter.language = { $regex: `^${escapeRegex(language)}$`, $options: 'i' };
+    }
+    if (mood && mood.toLowerCase() !== 'all' && mood.toLowerCase() !== 'all hits') {
+      filter.mood = { $regex: `^${escapeRegex(mood)}$`, $options: 'i' };
     }
 
-    const songs = await cursor.toArray();
+    const skip = Number.isInteger(skipParam) && skipParam > 0 ? skipParam : 0;
+    const limit =
+      Number.isInteger(limitParam) && limitParam > 0 ? Math.min(limitParam, 1000) : 0;
+
+    const songsCol = db.collection('songs');
+    let cursor = songsCol.find(filter).sort({ createdAt: sortNewest ? -1 : 1 });
+    if (skip > 0) cursor = cursor.skip(skip);
+    if (limit > 0) cursor = cursor.limit(limit);
+
+    const [songs, total] = await Promise.all([
+      cursor.toArray(),
+      includeMeta || limit > 0 ? songsCol.countDocuments(filter) : Promise.resolve(-1),
+    ]);
     const formattedSongs = songs.map(sanitizeSongForClient);
+    const resolvedTotal = total >= 0 ? total : formattedSongs.length;
+    const hasMore = limit > 0 ? skip + formattedSongs.length < resolvedTotal : false;
 
-    return withCors(request, NextResponse.json(formattedSongs));
+    const payload = includeMeta
+      ? { songs: formattedSongs, total: resolvedTotal, skip, limit: limit || formattedSongs.length, hasMore }
+      : formattedSongs;
+
+    const res = NextResponse.json(payload);
+    res.headers.set('X-Total-Count', String(resolvedTotal));
+    res.headers.set('X-Has-More', String(hasMore));
+    return withCors(request, res);
   } catch (error) {
     console.error('[API] GET /api/songs Error:', error);
     return withCors(request, NextResponse.json({ error: 'Failed to load songs.' }, { status: 500 }));

@@ -20,7 +20,7 @@ import {
   inspectAudioFileForBatch,
   isSupportedAudioFile,
   runConcurrentQueue,
-  uploadToCloudinaryWithProgress,
+  uploadMediaAsset,
 } from '@/lib/audio-upload';
 
 const LANGUAGES = ['Hindi', 'English', 'Punjabi', 'Spanish', 'Korean', 'Instrumental'];
@@ -150,19 +150,31 @@ export function BatchUploadPanel({
         try {
           let finalImageUrl = item.imageUrl;
           if (finalImageUrl && finalImageUrl.startsWith('data:image')) {
-            finalImageUrl = await uploadToCloudinaryWithProgress(finalImageUrl, 'image', (pct) => {
-              setQueue((prev) =>
-                prev.map((q) => (q.id === item.id ? { ...q, progress: Math.min(18, Math.round(pct * 0.18)) } : q))
-              );
+            finalImageUrl = await uploadMediaAsset({
+              fileOrDataUri: finalImageUrl,
+              resourceType: 'image',
+              getAuthHeaders,
+              useCredentials,
+              onProgress: (pct) => {
+                setQueue((prev) =>
+                  prev.map((q) => (q.id === item.id ? { ...q, progress: Math.min(18, Math.round(pct * 0.18)) } : q))
+                );
+              },
             });
           }
 
-          const audioUrl = await uploadToCloudinaryWithProgress(item.file, 'video', (pct) => {
-            setQueue((prev) =>
-              prev.map((q) =>
-                q.id === item.id ? { ...q, progress: 18 + Math.round(pct * 0.78) } : q
-              )
-            );
+          const audioUrl = await uploadMediaAsset({
+            fileOrDataUri: item.file,
+            resourceType: 'video',
+            getAuthHeaders,
+            useCredentials,
+            onProgress: (pct) => {
+              setQueue((prev) =>
+                prev.map((q) =>
+                  q.id === item.id ? { ...q, progress: 18 + Math.round(pct * 0.78) } : q
+                )
+              );
+            },
           });
 
           uploadedTracks.push({

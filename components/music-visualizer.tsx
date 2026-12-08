@@ -18,6 +18,7 @@ import { TiltedArtwork3D } from "@/components/ui/tilted-artwork-3d";
 import { WavyScrubber } from "@/components/ui/wavy-scrubber";
 import { EngagementSuiteHub, LiveChatPanel, type ChatMessageItem } from "@/components/ui/engagement-suite";
 import { API_BASE } from "@/lib/api-base";
+import { uploadMediaAsset } from "@/lib/audio-upload";
 import {
   artworkCache,
   computeDynamicThemeColors,
@@ -541,6 +542,9 @@ export default function Component() {
   const createAudioInputRef = useRef<HTMLInputElement | null>(null)
   const createCoverInputRef = useRef<HTMLInputElement | null>(null)
   const [searchQuery, setSearchQuery] = useState("")
+  const [discoverTracks, setDiscoverTracks] = useState<any[]>([])
+  const [isDiscovering, setIsDiscovering] = useState(false)
+  const [discoverCategory, setDiscoverCategory] = useState<string>('trending')
   const localFileRef = useRef<HTMLInputElement>(null)
   const [theme, setTheme] = useState("neon")
   const themeRef = useRef(theme)
@@ -2458,72 +2462,35 @@ export default function Component() {
       const trackDuration =
         createDetectedDuration > 0 ? createDetectedDuration : await probeAudioDuration(selectedFile);
 
-      const cloudName = process.env.NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME || 'dlmpk5juu';
-      const uploadPreset = process.env.NEXT_PUBLIC_CLOUDINARY_UPLOAD_PRESET || 'rhythmx_unsigned';
+      const token = await user.getIdToken(true);
+      const getAuthHeaders = async () => ({ Authorization: `Bearer ${token}` });
 
       let uploadedImageUrl: string | null = null;
       if (newSongMeta.imageUrl && newSongMeta.imageUrl.startsWith('data:image')) {
         setUploadStage('Uploading cover artwork...');
         setUploadProgress(12);
-        const imgFormData = new FormData();
-        imgFormData.append('file', newSongMeta.imageUrl);
-        imgFormData.append('upload_preset', uploadPreset);
-        const imgRes = await fetch(`https://api.cloudinary.com/v1_1/${cloudName}/image/upload`, {
-          method: 'POST',
-          body: imgFormData,
+        uploadedImageUrl = await uploadMediaAsset({
+          fileOrDataUri: newSongMeta.imageUrl,
+          resourceType: 'image',
+          getAuthHeaders,
         });
-        if (!imgRes.ok) {
-          const errPayload = await imgRes.json().catch(() => null);
-          throw new Error(errPayload?.error?.message || 'Failed to upload cover artwork.');
-        }
-        const imgData = await imgRes.json();
-        uploadedImageUrl = imgData.secure_url;
       }
 
       setUploadStage('Uploading master audio...');
       setUploadProgress(16);
 
-      const formData = new FormData();
-      formData.append('file', selectedFile);
-      formData.append('upload_preset', uploadPreset);
-
-      const uploadedUrl = await new Promise<string>((resolve, reject) => {
-        const xhr = new XMLHttpRequest();
-        xhr.open('POST', `https://api.cloudinary.com/v1_1/${cloudName}/video/upload`);
-
-        xhr.upload.onprogress = (event) => {
-          if (event.lengthComputable) {
-            const progress = 16 + Math.round((event.loaded / event.total) * 76);
-            setUploadProgress(progress);
-          }
-        };
-
-        xhr.onload = () => {
-          if (xhr.status >= 200 && xhr.status < 300) {
-            try {
-              const res = JSON.parse(xhr.responseText);
-              resolve(res.secure_url);
-            } catch {
-              reject(new Error('Invalid response from media storage.'));
-            }
-          } else {
-            let reason = 'Audio upload failed.';
-            try {
-              const errJson = JSON.parse(xhr.responseText);
-              if (errJson?.error?.message) reason = errJson.error.message;
-            } catch {}
-            reject(new Error(reason));
-          }
-        };
-
-        xhr.onerror = () => reject(new Error('Network error during audio upload.'));
-        xhr.send(formData);
+      const uploadedUrl = await uploadMediaAsset({
+        fileOrDataUri: selectedFile,
+        resourceType: 'video',
+        getAuthHeaders,
+        onProgress: (pct) => {
+          setUploadProgress(16 + Math.round(pct * 0.76));
+        },
       });
 
       setUploadStage('Publishing to RhythmX...');
       setUploadProgress(96);
 
-      const token = await user.getIdToken(true);
       const dbRes = await fetch(`${API_BASE}/api/songs`, {
         method: 'POST',
         headers: {
@@ -2657,6 +2624,41 @@ export default function Component() {
     () => (searchQuery.trim() ? songs.filter((s) => matchesSearchTerm(s, searchQuery)) : []),
     [songs, searchQuery, matchesSearchTerm]
   );
+
+  useEffect(() => {
+    if (activeTab !== 'search') return;
+    const trimmed = searchQuery.trim();
+    if (trimmed.length === 1) return;
+
+    const controller = new AbortController();
+    const timer = window.setTimeout(async () => {
+      setIsDiscovering(true);
+      try {
+        const endpoint = trimmed
+          ? `${API_BASE}/api/discover?q=${encodeURIComponent(trimmed)}&limit=24`
+          : `${API_BASE}/api/discover?category=${encodeURIComponent(discoverCategory)}&limit=20`;
+        const res = await fetch(endpoint, { signal: controller.signal });
+        if (!res.ok) return;
+        const data = await res.json();
+        if (Array.isArray(data?.tracks)) {
+          setDiscoverTracks(data.tracks);
+        }
+      } catch (err: any) {
+        if (err?.name !== 'AbortError') {
+          console.warn('[Discover] Search fallback error:', err);
+        }
+      } finally {
+        if (!controller.signal.aborted) {
+          setIsDiscovering(false);
+        }
+      }
+    }, trimmed ? 320 : 0);
+
+    return () => {
+      controller.abort();
+      clearTimeout(timer);
+    };
+  }, [activeTab, searchQuery, discoverCategory]);
 
   const resolvedArtistName = useMemo(
     () => resolveSongArtist(currentSongObj, trackInsights?.artistName),
@@ -2792,6 +2794,9 @@ export default function Component() {
     if (currentSongObj?.isLocal && localTracks.length > 0) {
       return localTracks;
     }
+    if (currentSongObj?.isExternal && discoverTracks.length > 0) {
+      return discoverTracks;
+    }
     if (activeTab === 'home') {
       if (activeCategory === 'sad' && sadSongs.length > 0) return sadSongs;
       if (activeCategory === 'flight' && flightSongs.length > 0) return flightSongs;
@@ -2802,7 +2807,7 @@ export default function Component() {
       if (liked.length > 0) return liked;
     }
     return songs.length > 0 ? songs : localTracks;
-  }, [currentSongObj, localTracks, activeTab, activeCategory, sadSongs, flightSongs, romanticSongs, libraryFilter, songs, likedSongs]);
+  }, [currentSongObj, localTracks, discoverTracks, activeTab, activeCategory, sadSongs, flightSongs, romanticSongs, libraryFilter, songs, likedSongs]);
 
   const togglePlayback = useCallback(async () => {
     if (!audioRef.current) return;
@@ -4214,10 +4219,62 @@ export default function Component() {
                       </section>
                     )}
 
+                    {/* Unlimited Worldwide Mixes (Odia, 90s Hindi, Punjabi, English, Instrumental) */}
+                    <section className="space-y-3">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <h3 className="text-lg font-bold text-white flex items-center gap-2">
+                          <Globe2 className="w-4 h-4 text-rose-300" />
+                          Unlimited Worldwide Catalog
+                        </h3>
+                        <span className="text-[11px] text-white/50">Instant 320kbps AAC streaming</span>
+                      </div>
+
+                      <div className="flex flex-wrap gap-2">
+                        {[
+                          { id: 'trending', label: 'Trending Hits' },
+                          { id: 'odia', label: 'Odia' },
+                          { id: 'hindi90s', label: '90s Hindi' },
+                          { id: 'punjabi', label: 'Punjabi' },
+                          { id: 'english', label: 'English' },
+                          { id: 'instrumental', label: 'Instrumental' },
+                        ].map((cat) => {
+                          const isSelected = discoverCategory === cat.id;
+                          return (
+                            <button
+                              key={cat.id}
+                              type="button"
+                              onClick={() => setDiscoverCategory(cat.id)}
+                              className={`px-3.5 py-1.5 rounded-full text-xs font-semibold border transition-all ${
+                                isSelected
+                                  ? 'bg-gradient-to-r from-red-600 to-rose-500 border-rose-400/50 text-white shadow'
+                                  : 'bg-white/[0.06] hover:bg-white/[0.13] border-white/12 text-white/75'
+                              }`}
+                            >
+                              {cat.label}
+                            </button>
+                          );
+                        })}
+                      </div>
+
+                      {isDiscovering && discoverTracks.length === 0 ? (
+                        <div className="flex flex-col gap-3">
+                          {Array.from({ length: 4 }).map((_, i) => (
+                            <div key={i} className="h-16 rounded-[24px] bg-white/[0.06] animate-pulse border border-white/10" />
+                          ))}
+                        </div>
+                      ) : discoverTracks.length > 0 ? (
+                        <div className="flex flex-col gap-3">
+                          {discoverTracks.map((song, idx) =>
+                            renderTrackRow(song, idx, 'discover-mix', { showLike: false })
+                          )}
+                        </div>
+                      ) : null}
+                    </section>
+
                     {/* Suggested Tracks List */}
                     <section className="space-y-3">
                       <div className="flex items-center justify-between">
-                        <h3 className="text-lg font-bold text-white">Suggested for you</h3>
+                        <h3 className="text-lg font-bold text-white">Suggested from Your Library</h3>
                         <span className="text-xs text-white/50">{suggestedSongs.length} picks</span>
                       </div>
                       {isLoadingSongs ? (
@@ -4251,56 +4308,101 @@ export default function Component() {
                       )}
                     </section>
                   </div>
-                ) : (
-                  <div className="space-y-4">
-                    <div className="flex items-center justify-between">
-                      <h3 className="text-white font-bold text-lg">
-                        Results for &ldquo;{searchQuery.trim()}&rdquo;
-                      </h3>
-                      <div className="flex items-center gap-2">
-                        <span className="text-xs text-white/55">
-                          {filteredSearchSongs.length} {filteredSearchSongs.length === 1 ? 'match' : 'matches'}
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => setSearchQuery('')}
-                          className="text-xs px-3 py-1 rounded-full bg-white/[0.08] hover:bg-white/[0.16] border border-white/15 text-white transition-colors"
-                        >
-                          Reset
-                        </button>
+                ) : (() => {
+                  const localKeys = new Set(
+                    filteredSearchSongs.map((s) => `${String(s.title || '').toLowerCase()}::${resolveSongArtist(s).toLowerCase()}`)
+                  );
+                  const worldMatches = discoverTracks.filter(
+                    (s) => !localKeys.has(`${String(s.title || '').toLowerCase()}::${String(s.artist || '').toLowerCase()}`)
+                  );
+                  return (
+                    <div className="space-y-6">
+                      <div className="flex items-center justify-between">
+                        <h3 className="text-white font-bold text-lg">
+                          Results for &ldquo;{searchQuery.trim()}&rdquo;
+                        </h3>
+                        <div className="flex items-center gap-2">
+                          <span className="text-xs text-white/55">
+                            {filteredSearchSongs.length + worldMatches.length} matches
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => setSearchQuery('')}
+                            className="text-xs px-3 py-1 rounded-full bg-white/[0.08] hover:bg-white/[0.16] border border-white/15 text-white transition-colors"
+                          >
+                            Reset
+                          </button>
+                        </div>
+                      </div>
+
+                      {filteredSearchSongs.length > 0 && (
+                        <div className="space-y-2.5">
+                          <p className="text-xs font-bold uppercase tracking-wider text-white/60">
+                            In Your Cloud Library ({filteredSearchSongs.length})
+                          </p>
+                          <div className="flex flex-col gap-3">
+                            {filteredSearchSongs.map((song, idx) =>
+                              renderTrackRow(song, idx, 'search', {
+                                showLike: true,
+                                onSelect: (picked) => {
+                                  addRecentSearch(searchQuery);
+                                  handleSelectSong(picked);
+                                },
+                              })
+                            )}
+                          </div>
+                        </div>
+                      )}
+
+                      <div className="space-y-2.5">
+                        <div className="flex items-center justify-between">
+                          <p className="text-xs font-bold uppercase tracking-wider text-rose-300 flex items-center gap-1.5">
+                            <Globe2 className="w-3.5 h-3.5" />
+                            Unlimited Worldwide Results ({worldMatches.length})
+                          </p>
+                          {isDiscovering && (
+                            <span className="text-[11px] text-white/55 animate-pulse">Searching global catalog...</span>
+                          )}
+                        </div>
+
+                        {worldMatches.length > 0 ? (
+                          <div className="flex flex-col gap-3">
+                            {worldMatches.map((song, idx) =>
+                              renderTrackRow(song, idx, 'world-search', {
+                                showLike: false,
+                                onSelect: (picked) => {
+                                  addRecentSearch(searchQuery);
+                                  handleSelectSong(picked);
+                                },
+                              })
+                            )}
+                          </div>
+                        ) : isDiscovering ? (
+                          <div className="flex flex-col gap-3">
+                            {Array.from({ length: 4 }).map((_, i) => (
+                              <div key={i} className="h-16 rounded-[24px] bg-white/[0.06] animate-pulse border border-white/10" />
+                            ))}
+                          </div>
+                        ) : filteredSearchSongs.length === 0 ? (
+                          <div className="text-center text-white/60 py-14 px-6 border border-white/10 rounded-[24px] bg-white/[0.05] backdrop-blur-xl space-y-4">
+                            <Search className="w-10 h-10 mx-auto opacity-45" />
+                            <div>
+                              <p className="font-semibold text-white">No tracks matched &ldquo;{searchQuery}&rdquo;</p>
+                              <p className="text-xs text-white/55 mt-1">Try searching another song title, artist, or language above.</p>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => setSearchQuery('')}
+                              className="px-5 py-2 rounded-full bg-gradient-to-r from-red-600 to-rose-500 text-white text-xs font-bold shadow-lg hover:brightness-110 transition-all"
+                            >
+                              Clear Search
+                            </button>
+                          </div>
+                        ) : null}
                       </div>
                     </div>
-
-                    {filteredSearchSongs.length > 0 ? (
-                      <div className="flex flex-col gap-3">
-                        {filteredSearchSongs.map((song, idx) =>
-                          renderTrackRow(song, idx, 'search', {
-                            showLike: true,
-                            onSelect: (picked) => {
-                              addRecentSearch(searchQuery);
-                              handleSelectSong(picked);
-                            },
-                          })
-                        )}
-                      </div>
-                    ) : (
-                      <div className="text-center text-white/60 py-14 px-6 border border-white/10 rounded-[24px] bg-white/[0.05] backdrop-blur-xl space-y-4">
-                        <Search className="w-10 h-10 mx-auto opacity-45" />
-                        <div>
-                          <p className="font-semibold text-white">No tracks matched &ldquo;{searchQuery}&rdquo;</p>
-                          <p className="text-xs text-white/55 mt-1">Try searching another artist, language, or tap a suggestion chip above.</p>
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() => setSearchQuery('')}
-                          className="px-5 py-2 rounded-full bg-gradient-to-r from-red-600 to-rose-500 text-white text-xs font-bold shadow-lg hover:brightness-110 transition-all"
-                        >
-                          Clear Search
-                        </button>
-                      </div>
-                    )}
-                  </div>
-                )}
+                  );
+                })()}
               </div>
             )}
 
