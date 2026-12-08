@@ -54,7 +54,7 @@ data class LyricFetchResult(
 )
 
 @Serializable
-private data class SongCreateBody(
+data class SongCreateBody(
   val title: String,
   val artist: String,
   val mood: String,
@@ -62,6 +62,11 @@ private data class SongCreateBody(
   val imageUrl: String? = null,
   val language: String,
   val duration: Double,
+)
+
+@Serializable
+private data class SongsBatchCreateBody(
+  val tracks: List<SongCreateBody>,
 )
 
 @Serializable
@@ -359,6 +364,27 @@ class RhythmXApi(
     executeJson(req) { body ->
       val obj = json.parseToJsonElement(body).jsonObject
       obj["song"]?.let { json.decodeFromJsonElement(SongDto.serializer(), it) }
+    }
+  }
+
+  suspend fun createSongsBatch(
+    token: String,
+    tracks: List<SongCreateBody>,
+  ): List<SongDto> = withContext(Dispatchers.IO) {
+    if (tracks.isEmpty()) return@withContext emptyList()
+    val payload = json.encodeToString(
+      SongsBatchCreateBody.serializer(),
+      SongsBatchCreateBody(tracks = tracks),
+    )
+    val req = Request.Builder()
+      .url("$baseUrl/api/songs")
+      .header("Authorization", "Bearer $token")
+      .post(payload.toRequestBody(JSON_MEDIA))
+      .build()
+    executeJson(req) { body ->
+      val obj = json.parseToJsonElement(body).jsonObject
+      val arr = obj["songs"]?.jsonArray ?: return@executeJson emptyList()
+      json.decodeFromJsonElement(ListSerializer(SongDto.serializer()), arr)
     }
   }
 

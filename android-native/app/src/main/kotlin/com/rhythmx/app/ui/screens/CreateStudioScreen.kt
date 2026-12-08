@@ -2,6 +2,7 @@ package com.rhythmx.app.ui.screens
 
 import android.media.MediaMetadataRetriever
 import android.net.Uri
+import android.provider.OpenableColumns
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -23,12 +24,15 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CloudUpload
+import androidx.compose.material.icons.rounded.LibraryAdd
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -46,15 +50,19 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.rhythmx.app.data.AuthUserSnapshot
+import com.rhythmx.app.model.MetadataCleaner
+import com.rhythmx.app.ui.BatchAudioDraft
 import com.rhythmx.app.ui.StudioUploadSlice
 import com.rhythmx.app.ui.theme.DynamicThemeColors
 import com.rhythmx.app.ui.theme.RhythmCrimsonBackdrop
 import com.rhythmx.app.ui.theme.RhythmRed
 import com.rhythmx.app.ui.theme.RhythmRose
+import java.io.File
 
 @Composable
 fun CreateStudioScreen(
@@ -72,6 +80,10 @@ fun CreateStudioScreen(
     durationSec: Double,
     onDone: () -> Unit,
   ) -> Unit,
+  onPublishBatch: (
+    drafts: List<BatchAudioDraft>,
+    onDone: () -> Unit,
+  ) -> Unit = { _, _ -> },
 ) {
   val context = LocalContext.current
   var audioUri by remember { mutableStateOf<Uri?>(null) }
@@ -81,6 +93,53 @@ fun CreateStudioScreen(
   var language by remember { mutableStateOf("Hindi") }
   var mood by remember { mutableStateOf("All Hits") }
   var durationSec by remember { mutableDoubleStateOf(0.0) }
+  var batchDrafts by remember { mutableStateOf<List<BatchAudioDraft>>(emptyList()) }
+
+  fun inspectDraftFromUri(uri: Uri, idx: Int): BatchAudioDraft {
+    val fallbackName = context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
+      ?.use { c ->
+        val col = c.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+        if (col >= 0 && c.moveToFirst()) c.getString(col) else null
+      }?.substringBeforeLast('.')?.ifBlank { "Track ${idx + 1}" } ?: "Track ${idx + 1}"
+
+    var rawTitle = fallbackName
+    var rawArtist = ""
+    var durSec = 0.0
+    var extractedCover: Uri? = null
+
+    val mmr = MediaMetadataRetriever()
+    runCatching {
+      mmr.setDataSource(context, uri)
+      mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_TITLE)?.takeIf { it.isNotBlank() }?.let { rawTitle = it }
+      mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ARTIST)?.takeIf { it.isNotBlank() }?.let { rawArtist = it }
+      durSec = (mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L) / 1000.0
+      mmr.embeddedPicture?.takeIf { it.isNotEmpty() }?.let { picBytes ->
+        val artDir = File(context.cacheDir, "studio_covers").apply { mkdirs() }
+        val artFile = File(artDir, "cover_${uri.toString().hashCode().toUInt()}.jpg")
+        artFile.writeBytes(picBytes)
+        extractedCover = Uri.fromFile(artFile)
+      }
+    }
+    runCatching { mmr.release() }
+
+    val cleaned = MetadataCleaner.clean(rawTitle, rawArtist)
+    return BatchAudioDraft(
+      title = cleaned.cleanTitle.ifBlank { fallbackName },
+      artist = cleaned.primaryArtist.ifBlank { cleaned.cleanArtist.ifBlank { "Unknown Artist" } },
+      language = language,
+      mood = mood,
+      audioUri = uri,
+      coverUri = extractedCover,
+      durationSec = durSec,
+    )
+  }
+
+  val batchPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+    if (uris.isNotEmpty()) {
+      val parsed = uris.mapIndexed { idx, uri -> inspectDraftFromUri(uri, idx) }
+      batchDrafts = (batchDrafts + parsed).distinctBy { it.audioUri }
+    }
+  }
 
   val audioPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
     if (uri != null) {
@@ -294,6 +353,95 @@ fun CreateStudioScreen(
           fontWeight = FontWeight.Black,
           fontSize = 15.sp,
         )
+      }
+
+      Spacer(Modifier.height(6.dp))
+
+      // Batch Multi-Song Block Upload Section
+      Column(
+        modifier = Modifier
+          .fillMaxWidth()
+          .clip(RoundedCornerShape(24.dp))
+          .background(Color.White.copy(alpha = 0.06f))
+          .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(24.dp))
+          .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+      ) {
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.SpaceBetween,
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          Column(modifier = Modifier.weight(1f)) {
+            Text("Upload Block (Multiple Songs)", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.ExtraBold)
+            Text(
+              "Pick many songs at once — reads ID3 titles, artists & covers automatically.",
+              color = Color.White.copy(alpha = 0.62f),
+              fontSize = 11.sp,
+            )
+          }
+          Box(
+            modifier = Modifier
+              .clip(CircleShape)
+              .background(Color.White)
+              .clickable(enabled = !uploadState.isUploading) { batchPicker.launch(arrayOf("audio/*")) }
+              .padding(horizontal = 14.dp, vertical = 8.dp),
+          ) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+              Icon(Icons.Rounded.LibraryAdd, contentDescription = null, tint = Color(0xFF120408), modifier = Modifier.size(15.dp))
+              Text("Select Block", color = Color(0xFF120408), fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            }
+          }
+        }
+
+        if (batchDrafts.isNotEmpty()) {
+          batchDrafts.forEachIndexed { idx, draft ->
+            Row(
+              modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(14.dp))
+                .background(Color.Black.copy(alpha = 0.32f))
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+              Text("${idx + 1}.", color = RhythmRose, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+              Column(modifier = Modifier.weight(1f)) {
+                Text(draft.title, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(
+                  "${draft.artist} • $language",
+                  color = Color.White.copy(alpha = 0.6f),
+                  fontSize = 11.sp,
+                  maxLines = 1,
+                  overflow = TextOverflow.Ellipsis,
+                )
+              }
+              if (!uploadState.isUploading) {
+                IconButton(
+                  onClick = { batchDrafts = batchDrafts.filterIndexed { i, _ -> i != idx } },
+                  modifier = Modifier.size(28.dp),
+                ) {
+                  Icon(Icons.Rounded.Close, contentDescription = "Remove", tint = Color.White.copy(alpha = 0.65f), modifier = Modifier.size(16.dp))
+                }
+              }
+            }
+          }
+
+          Button(
+            onClick = {
+              val synced = batchDrafts.map { it.copy(language = language, mood = mood) }
+              onPublishBatch(synced) {
+                batchDrafts = emptyList()
+              }
+            },
+            enabled = !uploadState.isUploading && batchDrafts.isNotEmpty(),
+            shape = CircleShape,
+            colors = ButtonDefaults.buttonColors(containerColor = themeColors.accent, contentColor = Color(0xFF120408)),
+            modifier = Modifier.fillMaxWidth(),
+          ) {
+            Text("Upload All (${batchDrafts.size} Songs)", fontWeight = FontWeight.Black)
+          }
+        }
       }
     }
   }

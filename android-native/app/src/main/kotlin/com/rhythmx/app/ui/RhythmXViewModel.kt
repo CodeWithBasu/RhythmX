@@ -128,6 +128,16 @@ data class StudioUploadSlice(
   val stage: String = "",
 )
 
+data class BatchAudioDraft(
+  val title: String,
+  val artist: String,
+  val language: String,
+  val mood: String,
+  val audioUri: Uri,
+  val coverUri: Uri? = null,
+  val durationSec: Double = 0.0,
+)
+
 data class AppModalsSlice(
   val showPartySheet: Boolean = false,
   val showAuthSheet: Boolean = false,
@@ -923,6 +933,77 @@ class RhythmXViewModel(application: Application) : AndroidViewModel(application)
       }.onFailure { err ->
         _upload.value = StudioUploadSlice()
         showToast(err.message ?: "Upload failed")
+      }
+    }
+  }
+
+  fun publishBatchToCloud(
+    drafts: List<BatchAudioDraft>,
+    onSuccess: () -> Unit,
+  ) {
+    if (drafts.isEmpty()) return
+    viewModelScope.launch {
+      val token = authManager.getIdToken(forceRefresh = true)
+      if (token.isNullOrBlank()) {
+        _modals.update { it.copy(showAuthSheet = true) }
+        showToast("Please sign in first to upload tracks")
+        return@launch
+      }
+
+      val total = drafts.size
+      _upload.value = StudioUploadSlice(isUploading = true, progress = 0.02f, stage = "Preparing $total tracks...")
+      val uploadedBodies = mutableListOf<com.rhythmx.app.data.SongCreateBody>()
+
+      runCatching {
+        drafts.forEachIndexed { idx, draft ->
+          val baseFraction = idx.toFloat() / total.toFloat()
+          val sliceSpan = 0.90f / total.toFloat()
+          val audioUrl = api.uploadToCloudinary(
+            uri = draft.audioUri,
+            resourceType = "video",
+            fallbackName = "track_${idx + 1}.mp3",
+            onProgress = { p ->
+              _upload.value = StudioUploadSlice(
+                isUploading = true,
+                progress = (baseFraction * 0.90f + p * sliceSpan * 0.85f).coerceIn(0.02f, 0.92f),
+                stage = "Uploading ${idx + 1}/$total: ${draft.title} (${(p * 100).toInt()}%)",
+              )
+            },
+          )
+          val imageUrl = draft.coverUri?.let { cUri ->
+            api.uploadToCloudinary(
+              uri = cUri,
+              resourceType = "image",
+              fallbackName = "cover_${idx + 1}.jpg",
+              onProgress = {},
+            )
+          }
+          uploadedBodies += com.rhythmx.app.data.SongCreateBody(
+            title = draft.title.trim(),
+            artist = draft.artist.trim().ifBlank { "Unknown Artist" },
+            mood = draft.mood.trim().ifBlank { "All Hits" },
+            url = audioUrl,
+            imageUrl = imageUrl,
+            language = draft.language.trim().ifBlank { "Hindi" },
+            duration = draft.durationSec,
+          )
+        }
+
+        _upload.value = StudioUploadSlice(isUploading = true, progress = 0.95f, stage = "Saving $total tracks to RhythmX...")
+        val created = api.createSongsBatch(token = token, tracks = uploadedBodies)
+        if (created.isNotEmpty()) {
+          _catalog.update { it.copy(songs = (created + it.songs).distinctBy { s -> s.songKey }) }
+        } else {
+          refreshCatalog()
+        }
+        created.size
+      }.onSuccess { count ->
+        _upload.value = StudioUploadSlice()
+        showToast("Uploaded $count tracks to RhythmX!")
+        onSuccess()
+      }.onFailure { err ->
+        _upload.value = StudioUploadSlice()
+        showToast(err.message ?: "Batch upload failed")
       }
     }
   }

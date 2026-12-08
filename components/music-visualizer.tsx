@@ -11,6 +11,7 @@ import PulseHeart from "@/components/ui/pulse-heart";
 import FloatingMenu, { type FloatingMenuItem } from "@/components/ui/floating-menu";
 import { HomeHeroCarousel } from "@/components/ui/home-hero-carousel";
 import { LivingMeshBackground } from "@/components/ui/living-mesh-background";
+import { BatchUploadPanel } from "@/components/ui/batch-upload-panel";
 import { PlayingIndicator } from "@/components/ui/playing-indicator";
 import { PullToRefreshBadge, ScallopedRosetteSvg } from "@/components/ui/pull-to-refresh";
 import { TiltedArtwork3D } from "@/components/ui/tilted-artwork-3d";
@@ -5213,7 +5214,22 @@ export default function Component() {
                         </form>
                       </div>
 
-                      {/* Published Cloud Uploads Section */}
+                      {/* Published Cloud Uploads + Block Uploader */}
+                      {user && (
+                        <BatchUploadPanel
+                          getAuthHeaders={async () => {
+                            const token = await user.getIdToken(true);
+                            return { Authorization: `Bearer ${token}` };
+                          }}
+                          defaultLanguage={newSongMeta.language}
+                          onSongsPublished={(added) => {
+                            if (added.length > 0) {
+                              setSongs((prev) => [...prev, ...added]);
+                            }
+                          }}
+                        />
+                      )}
+
                       <section className="space-y-3 pt-2">
                         <div className="flex items-center justify-between">
                           <h3 className="text-base sm:text-lg font-bold text-white flex items-center gap-2">

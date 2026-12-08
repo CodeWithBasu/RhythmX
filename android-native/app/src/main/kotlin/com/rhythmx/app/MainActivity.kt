@@ -311,6 +311,7 @@ private fun RhythmXRootApp(vm: RhythmXViewModel) {
             themeColors = themeColors,
             onOpenAuth = { vm.updateModals { it.copy(showAuthSheet = true) } },
             onPublish = vm::publishSongToCloud,
+            onPublishBatch = vm::publishBatchToCloud,
           )
 
           AppTab.LIKED -> LikedScreen(

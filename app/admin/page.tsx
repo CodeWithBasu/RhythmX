@@ -4,6 +4,7 @@ import { useState, useEffect, useRef, useMemo } from "react"
 import { Trash2, Link as LinkIcon, Clock, Home, RefreshCw, Database, AlertTriangle, X, Search, Pencil, Play, Pause, LogOut } from "lucide-react"
 import Link from "next/link"
 import { API_BASE } from "@/lib/api-base"
+import { BatchUploadPanel } from "@/components/ui/batch-upload-panel"
 import { toast } from "sonner"
 
 interface Song {
@@ -320,6 +321,18 @@ export default function AdminPage() {
             {error}
           </div>
         )}
+
+        <div className="mb-8">
+          <BatchUploadPanel
+            useCredentials
+            getAuthHeaders={async () => ({})}
+            onSongsPublished={(added) => {
+              if (added.length > 0) {
+                setSongs((prev) => [...added, ...prev]);
+              }
+            }}
+          />
+        </div>
 
         <div className="bg-white/[0.06] backdrop-blur-2xl border border-white/15 rounded-3xl flex flex-col shadow-[0_20px_60px_rgba(0,0,0,0.45)] overflow-hidden">
           <div className="p-5 border-b border-white/10 flex flex-col sm:flex-row justify-between items-stretch sm:items-center gap-3 bg-white/[0.03]">

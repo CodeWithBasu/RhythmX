@@ -58,44 +58,181 @@ export async function GET(request: Request) {
   }
 }
 
+interface NormalizedSongDoc {
+  title: string;
+  artist: string;
+  mood: string | null;
+  url: string;
+  imageUrl: string | null;
+  language: string;
+  duration: number;
+  createdAt: Date;
+  uploadedBy: string;
+  uploadedByEmail: string | null;
+  likedBy: string[];
+}
+
+function buildNormalizedSongDoc(
+  raw: Record<string, any>,
+  uploadedBy: string,
+  uploadedByEmail: string | null,
+  createdAtOffsetMs = 0
+): NormalizedSongDoc | null {
+  const title = typeof raw?.title === 'string' ? raw.title.trim().slice(0, 160) : '';
+  const artist =
+    typeof raw?.artist === 'string' && raw.artist.trim()
+      ? raw.artist.trim().slice(0, 120)
+      : 'Unknown Artist';
+  const rawMood = typeof raw?.mood === 'string' ? raw.mood.trim().slice(0, 40) : '';
+  const mood = rawMood && rawMood.toLowerCase() !== 'auto' && rawMood.toLowerCase() !== 'all hits' ? rawMood : null;
+  const url = typeof raw?.url === 'string' ? raw.url.trim().slice(0, 2048) : '';
+  const rawImageUrl =
+    typeof raw?.imageUrl === 'string' ? raw.imageUrl.trim().slice(0, 2048) : '';
+  const imageUrl = rawImageUrl && ALLOWED_MEDIA_URL_PATTERN.test(rawImageUrl) ? rawImageUrl : null;
+  const language =
+    typeof raw?.language === 'string' && raw.language.trim()
+      ? raw.language.trim().slice(0, 40)
+      : 'Unknown';
+  const duration = Math.max(0, Math.min(86400, Number(raw?.duration) || 0));
+
+  if (!title || !url || !ALLOWED_MEDIA_URL_PATTERN.test(url)) {
+    return null;
+  }
+
+  return {
+    title,
+    artist,
+    mood,
+    url,
+    imageUrl,
+    language,
+    duration,
+    createdAt: new Date(Date.now() + createdAtOffsetMs),
+    uploadedBy,
+    uploadedByEmail,
+    likedBy: [] as string[],
+  };
+}
+
 export async function POST(request: Request) {
   try {
-    const token = extractBearerToken(request);
-    if (!token) {
-      return withCors(
-        request,
-        NextResponse.json({ error: 'Unauthorized. Please log in.' }, { status: 401 })
-      );
-    }
-    let decodedToken;
-    try {
-      decodedToken = await verifyFirebaseToken(token);
-    } catch {
-      return withCors(
-        request,
-        NextResponse.json({ error: 'Authentication failed or expired.' }, { status: 401 })
-      );
+    const isAdmin = isValidAdminRequest(request);
+    let uploadedBy = 'admin';
+    let uploadedByEmail: string | null = 'admin@rhythmx.com';
+
+    if (!isAdmin) {
+      const token = extractBearerToken(request);
+      if (!token) {
+        return withCors(
+          request,
+          NextResponse.json({ error: 'Unauthorized. Please log in.' }, { status: 401 })
+        );
+      }
+      try {
+        const decodedToken = await verifyFirebaseToken(token);
+        uploadedBy = decodedToken.uid;
+        uploadedByEmail = decodedToken.email || null;
+      } catch {
+        return withCors(
+          request,
+          NextResponse.json({ error: 'Authentication failed or expired.' }, { status: 401 })
+        );
+      }
     }
 
     const body = await request.json();
-    const title = typeof body?.title === 'string' ? body.title.trim().slice(0, 160) : '';
-    const artist =
-      typeof body?.artist === 'string' && body.artist.trim()
-        ? body.artist.trim().slice(0, 120)
-        : 'Unknown Artist';
-    const rawMood = typeof body?.mood === 'string' ? body.mood.trim().slice(0, 40) : '';
-    const mood = rawMood && rawMood.toLowerCase() !== 'auto' ? rawMood : null;
-    const url = typeof body?.url === 'string' ? body.url.trim().slice(0, 2048) : '';
-    const rawImageUrl =
-      typeof body?.imageUrl === 'string' ? body.imageUrl.trim().slice(0, 2048) : '';
-    const imageUrl = rawImageUrl && ALLOWED_MEDIA_URL_PATTERN.test(rawImageUrl) ? rawImageUrl : null;
-    const language =
-      typeof body?.language === 'string' && body.language.trim()
-        ? body.language.trim().slice(0, 40)
-        : 'Unknown';
-    const duration = Math.max(0, Math.min(86400, Number(body?.duration) || 0));
+    const rawBatch = Array.isArray(body?.tracks)
+      ? body.tracks
+      : Array.isArray(body?.songs)
+      ? body.songs
+      : null;
 
-    if (!title || !url || !ALLOWED_MEDIA_URL_PATTERN.test(url)) {
+    const client = await clientPromise;
+    const db = client.db('RhythmX');
+    const songsCol = db.collection('songs');
+    void ensureIndexes(db);
+
+    if (rawBatch) {
+      if (rawBatch.length === 0 || rawBatch.length > 150) {
+        return withCors(
+          request,
+          NextResponse.json(
+            { error: 'Batch upload accepts between 1 and 150 tracks at a time.' },
+            { status: 400 }
+          )
+        );
+      }
+
+      const candidates: NormalizedSongDoc[] = (rawBatch as any[])
+        .map((item: any, idx: number) => buildNormalizedSongDoc(item, uploadedBy, uploadedByEmail, idx))
+        .filter((doc: NormalizedSongDoc | null): doc is NormalizedSongDoc => doc !== null);
+
+      if (candidates.length === 0) {
+        return withCors(
+          request,
+          NextResponse.json(
+            { error: 'No valid tracks with title and media URL were found in batch.' },
+            { status: 400 }
+          )
+        );
+      }
+
+      // Skip duplicates already in MongoDB (by URL or exact lowercase title)
+      const existingDocs = await songsCol
+        .find(
+          {
+            $or: [
+              { url: { $in: candidates.map((c) => c.url) } },
+              { title: { $in: candidates.map((c) => c.title) } },
+            ],
+          },
+          { projection: { title: 1, url: 1 } }
+        )
+        .toArray();
+      const existingUrls = new Set(existingDocs.map((d) => String(d.url || '').trim().toLowerCase()));
+      const existingTitles = new Set(existingDocs.map((d) => String(d.title || '').trim().toLowerCase()));
+
+      const seenInBatch = new Set<string>();
+      const uniqueNewDocs = candidates.filter((doc) => {
+        const uKey = doc.url.toLowerCase();
+        const tKey = doc.title.toLowerCase();
+        if (existingUrls.has(uKey) || existingTitles.has(tKey) || seenInBatch.has(tKey)) {
+          return false;
+        }
+        seenInBatch.add(tKey);
+        return true;
+      });
+
+      if (uniqueNewDocs.length === 0) {
+        return withCors(
+          request,
+          NextResponse.json({
+            success: true,
+            insertedCount: 0,
+            skippedCount: candidates.length,
+            songs: [],
+          })
+        );
+      }
+
+      const insertRes = await songsCol.insertMany(uniqueNewDocs);
+      const savedSongs = uniqueNewDocs.map((doc, idx) =>
+        sanitizeSongForClient({ ...doc, _id: insertRes.insertedIds[idx] })
+      );
+
+      return withCors(
+        request,
+        NextResponse.json({
+          success: true,
+          insertedCount: savedSongs.length,
+          skippedCount: candidates.length - savedSongs.length,
+          songs: savedSongs,
+        })
+      );
+    }
+
+    const singleDoc = buildNormalizedSongDoc(body, uploadedBy, uploadedByEmail);
+    if (!singleDoc) {
       return withCors(
         request,
         NextResponse.json(
@@ -105,32 +242,14 @@ export async function POST(request: Request) {
       );
     }
 
-    const client = await clientPromise;
-    const db = client.db('RhythmX');
-    void ensureIndexes(db);
-
-    const newSong = {
-      title,
-      artist,
-      mood,
-      url,
-      imageUrl,
-      language,
-      duration,
-      createdAt: new Date(),
-      uploadedBy: decodedToken.uid,
-      uploadedByEmail: decodedToken.email || null,
-      likedBy: [] as string[],
-    };
-
-    const result = await db.collection('songs').insertOne(newSong);
+    const result = await songsCol.insertOne(singleDoc);
 
     return withCors(
       request,
       NextResponse.json({
         success: true,
         id: result.insertedId.toString(),
-        song: sanitizeSongForClient({ ...newSong, _id: result.insertedId }),
+        song: sanitizeSongForClient({ ...singleDoc, _id: result.insertedId }),
       })
     );
   } catch (error) {
