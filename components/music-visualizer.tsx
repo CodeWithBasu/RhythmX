@@ -10,6 +10,8 @@ import { ProfileDropdown } from "@/components/ui/profile-dropdown";
 import PulseHeart from "@/components/ui/pulse-heart";
 import FloatingMenu, { type FloatingMenuItem } from "@/components/ui/floating-menu";
 import { HomeHeroCarousel } from "@/components/ui/home-hero-carousel";
+import { LivingMeshBackground } from "@/components/ui/living-mesh-background";
+import { PlayingIndicator } from "@/components/ui/playing-indicator";
 import { PullToRefreshBadge, ScallopedRosetteSvg } from "@/components/ui/pull-to-refresh";
 import { TiltedArtwork3D } from "@/components/ui/tilted-artwork-3d";
 import { WavyScrubber } from "@/components/ui/wavy-scrubber";
@@ -20,8 +22,10 @@ import {
   computeDynamicThemeColors,
   DYNAMIC_PALETTE_OPTIONS,
   extractArtworkColor,
+  extractArtworkPalette,
   fetchCachedArtwork,
   peekArtworkColor,
+  peekArtworkPalette,
   resolveSongArtistName as resolveSongArtist,
   type DynamicPaletteMode,
 } from "@/lib/artwork-cache";
@@ -199,12 +203,8 @@ const SongCarousel = React.memo(({
               <div className="flex-1 min-w-0">
                 <div className="flex items-center gap-2 min-w-0">
                   <h4 className={`font-bold text-sm truncate ${isCurrent ? "text-[#ff6b85]" : "text-white"}`}>{song.title}</h4>
-                  {isCurrent && isPlaying && (
-                    <span className="inline-flex items-end gap-[2px] h-3 shrink-0" aria-label="Playing">
-                      <span className="w-[2px] h-2 bg-red-400 rounded-full animate-pulse" />
-                      <span className="w-[2px] h-3 bg-rose-400 rounded-full animate-pulse" />
-                      <span className="w-[2px] h-1.5 bg-red-500 rounded-full animate-pulse" />
-                    </span>
+                  {isCurrent && (
+                    <PlayingIndicator isPlaying={Boolean(isPlaying)} color="#fb7185" bars={3} />
                   )}
                 </div>
                 <p className="text-white/60 text-[10px] truncate mt-0.5">{getSongSubtitle(song)}</p>
@@ -533,10 +533,11 @@ export default function Component() {
   const [playbackRate, setPlaybackRate] = useState<number>(1)
   const [albumArtUrl, setAlbumArtUrl] = useState<string | null>(null)
   const [ambientRgb, setAmbientRgb] = useState<[number, number, number]>([184, 52, 92])
+  const [ambientPalette, setAmbientPalette] = useState<[number, number, number][]>(() => peekArtworkPalette(null, 'RhythmX'))
   const [dynamicPalette, setDynamicPalette] = useState<DynamicPaletteMode>('expressive')
   const dynamicThemeColors = useMemo(
-    () => computeDynamicThemeColors(ambientRgb, dynamicPalette),
-    [ambientRgb, dynamicPalette]
+    () => computeDynamicThemeColors(ambientRgb, dynamicPalette, ambientPalette),
+    [ambientRgb, dynamicPalette, ambientPalette]
   )
   const [playerViewMode, setPlayerViewMode] = useState<'song' | 'visualizer' | 'lyrics'>('visualizer')
   const [sleepMinutes, setSleepMinutes] = useState<number | null>(null)
@@ -547,7 +548,7 @@ export default function Component() {
   useEffect(() => {
     try {
       const savedPalette = localStorage.getItem('rhythmx_dynamic_palette') as DynamicPaletteMode | null;
-      if (savedPalette && ['monochrome', 'tonal', 'vibrant', 'expressive', 'aurora'].includes(savedPalette)) {
+      if (savedPalette && ['monochrome', 'tonal', 'vibrant', 'expressive', 'aurora', 'glow'].includes(savedPalette)) {
         setDynamicPalette(savedPalette);
       }
     } catch {}
@@ -1143,7 +1144,7 @@ export default function Component() {
     return parsedLyrics;
   };
 
-  // Fetch synced lyrics from LRCLIB with abort protection against rapid track switches
+  // Fetch synced lyrics via multi-provider backend stack (LRCLIB -> BetterLyrics -> YouLyPlus -> Unison)
   const fetchSyncedLyrics = async (songTitleRaw: string, signal?: AbortSignal, trackObj?: any) => {
     try {
       setIsFetchingLyrics(true);
@@ -1151,40 +1152,68 @@ export default function Component() {
       setCurrentLyricIndex(-1);
 
       const cleanTitle = songTitleRaw.replace('~/', '').trim();
-      const artistHint = trackObj?.artist && trackObj.artist !== 'Unknown Artist' && trackObj.artist !== 'Local Audio File'
-        ? ` ${trackObj.artist}`
-        : '';
-      const query = `${cleanTitle}${artistHint}`.trim();
+      const artistName =
+        trackObj?.artist && trackObj.artist !== 'Unknown Artist' && trackObj.artist !== 'Local Audio File'
+          ? String(trackObj.artist).trim()
+          : '';
+      const durSec = trackObj?.duration > 0 ? Math.round(Number(trackObj.duration)) : 0;
 
-      const res = await fetch(`https://lrclib.net/api/search?q=${encodeURIComponent(query)}`, { signal });
-      if (!res.ok || signal?.aborted) {
-        return;
+      const params = new URLSearchParams({ title: cleanTitle });
+      if (artistName) params.set('artist', artistName);
+      if (durSec > 0) params.set('duration', String(durSec));
+
+      let syncedLyricsText: string | null = null;
+      let plainLyricsText: string | null = null;
+      let fallbackDuration = durSec || 180;
+
+      try {
+        const apiRes = await fetch(`${API_BASE}/api/lyrics?${params.toString()}`, { signal });
+        if (apiRes.ok && !signal?.aborted) {
+          const payload = await apiRes.json();
+          syncedLyricsText = payload?.syncedLyrics || null;
+          plainLyricsText = payload?.plainLyrics || null;
+          if (typeof payload?.duration === 'number' && payload.duration > 0) {
+            fallbackDuration = payload.duration;
+          }
+        }
+      } catch (innerErr: any) {
+        if (innerErr?.name === 'AbortError') return;
       }
 
-      const data = await res.json();
+      if (!syncedLyricsText && !plainLyricsText && !signal?.aborted) {
+        const query = `${cleanTitle}${artistName ? ` ${artistName}` : ''}`.trim();
+        const res = await fetch(`https://lrclib.net/api/search?q=${encodeURIComponent(query)}`, { signal });
+        if (res.ok && !signal?.aborted) {
+          const data = await res.json();
+          if (Array.isArray(data) && data.length > 0) {
+            const bestSynced = data.find((d: any) => d.syncedLyrics);
+            const bestPlain = data.find((d: any) => d.plainLyrics);
+            syncedLyricsText = bestSynced?.syncedLyrics || null;
+            plainLyricsText = bestPlain?.plainLyrics || null;
+            if (!trackObj?.duration && bestPlain?.duration) {
+              fallbackDuration = bestPlain.duration;
+            }
+          }
+        }
+      }
+
       if (signal?.aborted) return;
 
-      if (Array.isArray(data) && data.length > 0) {
-        const bestSynced = data.find((d: any) => d.syncedLyrics);
-        const bestPlain = data.find((d: any) => d.plainLyrics);
-
-        if (bestSynced) {
-          const parsed = parseLRC(bestSynced.syncedLyrics);
-          setLyrics(parsed);
-          if (autoShowLyricsRef.current && parsed.length > 0) setPlayerViewMode('lyrics');
-        } else if (bestPlain) {
-          const rawLines = bestPlain.plainLyrics
-            .split('\n')
-            .map((l: string) => l.trim())
-            .filter((l: string) => l.length > 0);
-          const songDuration = trackObj?.duration > 0 ? trackObj.duration : (bestPlain.duration || 180);
-          const parsed: LyricLine[] = rawLines.map((text: string, index: number) => ({
-            time: (index / Math.max(rawLines.length, 1)) * songDuration,
-            text,
-          }));
-          setLyrics(parsed);
-          if (autoShowLyricsRef.current && parsed.length > 0) setPlayerViewMode('lyrics');
-        }
+      if (syncedLyricsText) {
+        const parsed = parseLRC(syncedLyricsText);
+        setLyrics(parsed);
+        if (autoShowLyricsRef.current && parsed.length > 0) setPlayerViewMode('lyrics');
+      } else if (plainLyricsText) {
+        const rawLines = plainLyricsText
+          .split('\n')
+          .map((l: string) => l.trim())
+          .filter((l: string) => l.length > 0);
+        const parsed: LyricLine[] = rawLines.map((text: string, index: number) => ({
+          time: (index / Math.max(rawLines.length, 1)) * fallbackDuration,
+          text,
+        }));
+        setLyrics(parsed);
+        if (autoShowLyricsRef.current && parsed.length > 0) setPlayerViewMode('lyrics');
       }
     } catch (error: any) {
       if (error?.name !== 'AbortError') {
@@ -1304,6 +1333,9 @@ export default function Component() {
     const artSrc = albumArtUrl || currentSongObj?.imageUrl || null;
     extractArtworkColor(artSrc, currentTrack).then((rgb) => {
       if (active) setAmbientRgb(rgb);
+    });
+    extractArtworkPalette(artSrc, currentTrack).then((palette) => {
+      if (active && palette.length > 0) setAmbientPalette(palette);
     });
     return () => {
       active = false;
@@ -1931,8 +1963,13 @@ export default function Component() {
           const ctxTime = audioContextRef.current.currentTime;
           gainNodeRef.current.gain.cancelScheduledValues(ctxTime);
           if (fadeSec > 0 && targetVol > 0) {
-            gainNodeRef.current.gain.setValueAtTime(0.05, ctxTime);
-            gainNodeRef.current.gain.linearRampToValueAtTime(targetVol, ctxTime + fadeSec);
+            const curveSteps = 32;
+            const curve = new Float32Array(curveSteps);
+            for (let i = 0; i < curveSteps; i++) {
+              const t = i / (curveSteps - 1);
+              curve[i] = Math.max(0.05, Math.sin(t * (Math.PI / 2)) * targetVol);
+            }
+            gainNodeRef.current.gain.setValueCurveAtTime(curve, ctxTime, fadeSec);
           } else {
             gainNodeRef.current.gain.setValueAtTime(targetVol, ctxTime);
           }
@@ -1963,7 +2000,8 @@ export default function Component() {
                     }
                     return;
                   }
-                  audioRef.current.volume = Math.min(1, 0.08 + (0.92 * step) / steps);
+                  const ratio = step / steps;
+                  audioRef.current.volume = Math.min(1, Math.max(0.08, Math.sin(ratio * (Math.PI / 2))));
                 }, stepMs);
               }
             })
@@ -3018,12 +3056,8 @@ export default function Component() {
             <h4 className={`font-bold text-sm truncate transition-colors ${isCurrent ? 'text-[#ff6b85]' : 'text-white group-hover:text-rose-200'}`}>
               {song.title}
             </h4>
-            {isCurrent && isPlaying && (
-              <span className="inline-flex items-end gap-[2px] h-3 shrink-0" aria-label="Playing">
-                <span className="w-[2px] h-2 bg-red-400 rounded-full animate-pulse" />
-                <span className="w-[2px] h-3 bg-rose-400 rounded-full animate-pulse" />
-                <span className="w-[2px] h-1.5 bg-red-500 rounded-full animate-pulse" />
-              </span>
+            {isCurrent && (
+              <PlayingIndicator isPlaying={isPlaying} color="#fb7185" bars={3} />
             )}
           </div>
           <p className="text-white/60 text-[10px] truncate mt-0.5">{getSongSubtitle(song)}</p>
@@ -5381,9 +5415,12 @@ export default function Component() {
             style={{
               willChange: "transform, opacity",
               backgroundColor: "#090306",
-              backgroundImage: dynamicThemeColors.bgGradient,
+              backgroundImage: dynamicPalette === 'glow' ? undefined : dynamicThemeColors.bgGradient,
             }}
           >
+            {dynamicPalette === 'glow' && (
+              <LivingMeshBackground orbColors={dynamicThemeColors.orbColors} />
+            )}
             <div className="h-full w-full overflow-y-auto overflow-x-hidden hide-scrollbar relative z-10">
               <div className="flex flex-col min-h-screen w-full relative">
                 {/* Top Header: Minimize + Echo-Style Mode Switcher Pill */}
@@ -5477,6 +5514,9 @@ export default function Component() {
                         alt={currentTrack}
                         shadowRgba={dynamicThemeColors.shadowRgba}
                         is8DMode={is8DMode}
+                        onNext={() => skipForwardRef.current()}
+                        onPrev={() => skipBackwardRef.current()}
+                        onTogglePlay={() => togglePlaybackRef.current()}
                       />
                     </div>
                   )}
@@ -5892,7 +5932,7 @@ export default function Component() {
 
                             <div className="space-y-1.5">
                               <span className="text-[10px] font-semibold uppercase tracking-wider text-white/50">Dynamic Palette</span>
-                              <div className="grid grid-cols-5 gap-1 bg-white/[0.05] border border-white/10 p-1 rounded-xl">
+                              <div className="grid grid-cols-6 gap-1 bg-white/[0.05] border border-white/10 p-1 rounded-xl">
                                 {DYNAMIC_PALETTE_OPTIONS.map((opt) => (
                                   <button
                                     key={opt.id}

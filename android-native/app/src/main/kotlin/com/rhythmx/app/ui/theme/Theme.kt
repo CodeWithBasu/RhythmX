@@ -2,6 +2,7 @@ package com.rhythmx.app.ui.theme
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.fillMaxSize
@@ -11,10 +12,14 @@ import androidx.compose.material3.Shapes
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
@@ -22,6 +27,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.rhythmx.app.R
+import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.HazeStyle
+import dev.chrisbanes.haze.HazeTint
+import dev.chrisbanes.haze.hazeEffect
+
+val LocalHazeState = compositionLocalOf<HazeState?> { null }
 
 val PixerFontFamily = FontFamily(Font(R.font.pixer_regular))
 
@@ -125,6 +136,61 @@ fun RhythmCrimsonBackdrop(
     }
     content()
   }
+}
+
+/**
+ * Optical Liquid Glass container powered by Haze `hazeEffect` backdrop blur + specular top/bottom
+ * rim highlights, gracefully falling back to translucent frosted glass when no HazeState exists.
+ */
+@Composable
+fun Modifier.rhythmGlassSurface(
+  shape: Shape,
+  tintColor: Color = Color(0x58160208),
+  borderAlpha: Float = 0.36f,
+): Modifier {
+  val hazeState = LocalHazeState.current
+  val rimBorder = Modifier.border(
+    width = 1.dp,
+    brush = Brush.verticalGradient(
+      colors = listOf(
+        Color.White.copy(alpha = borderAlpha),
+        Color.White.copy(alpha = 0.08f),
+        Color.White.copy(alpha = borderAlpha * 0.65f),
+      ),
+    ),
+    shape = shape,
+  )
+  val glassSheen = Modifier.background(
+    Brush.verticalGradient(
+      colors = listOf(Color.White.copy(alpha = 0.14f), Color.Transparent, Color.White.copy(alpha = 0.05f)),
+    ),
+  )
+  if (hazeState == null) {
+    return this
+      .clip(shape)
+      .background(
+        Brush.verticalGradient(
+          colors = listOf(Color.White.copy(alpha = 0.16f), Color(0x99160208)),
+        ),
+      )
+      .then(rimBorder)
+  }
+
+  val style = remember(tintColor) {
+    HazeStyle(
+      backgroundColor = Color(0xFF160208),
+      tints = listOf(HazeTint(color = tintColor)),
+      blurRadius = 20.dp,
+    )
+  }
+  return this
+    .clip(shape)
+    .hazeEffect(
+      state = hazeState,
+      style = style,
+    )
+    .then(glassSheen)
+    .then(rimBorder)
 }
 
 @Composable

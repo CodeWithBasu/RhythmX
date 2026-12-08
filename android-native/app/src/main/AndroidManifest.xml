@@ -35,7 +35,26 @@
                 <data
                     android:scheme="https"
                     android:host="rhythm-x.vercel.app"
+                    android:path="/" />
+                <data
+                    android:scheme="https"
+                    android:host="rhythm-x.vercel.app"
                     android:pathPrefix="/player" />
+                <data
+                    android:scheme="https"
+                    android:host="rhythm-x.vercel.app"
+                    android:pathPrefix="/party" />
+                <data
+                    android:scheme="https"
+                    android:host="rhythm-x.vercel.app"
+                    android:pathPrefix="/listen" />
+            </intent-filter>
+
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="rhythmx" />
             </intent-filter>
         </activity>
 

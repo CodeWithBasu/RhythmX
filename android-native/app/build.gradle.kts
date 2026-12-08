@@ -108,6 +108,7 @@ dependencies {
   implementation(libs.androidx.media3.common)
   implementation(libs.androidx.palette.ktx)
   implementation(libs.coil.compose)
+  implementation(libs.haze)
 
   implementation(libs.okhttp)
   implementation(libs.kotlinx.serialization.json)

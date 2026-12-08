@@ -4,6 +4,8 @@ import android.app.Activity
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
@@ -12,7 +14,8 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -28,6 +31,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
@@ -41,6 +45,7 @@ import androidx.compose.material.icons.automirrored.rounded.VolumeOff
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Bedtime
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
@@ -64,8 +69,10 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -77,14 +84,18 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.media3.common.Player
+import com.rhythmx.app.model.DynamicPaletteMode
 import com.rhythmx.app.model.FloatingReaction
 import com.rhythmx.app.model.PlayerViewMode
 import com.rhythmx.app.model.SongDto
@@ -98,15 +109,22 @@ import com.rhythmx.app.ui.components.SpectrumVisualizerCanvas
 import com.rhythmx.app.ui.components.TiltedArtwork3D
 import com.rhythmx.app.ui.components.WavyScrubber
 import com.rhythmx.app.ui.theme.DynamicThemeColors
+import com.rhythmx.app.ui.theme.GlowMeshBackground
 import com.rhythmx.app.ui.theme.RhythmDarkInk
 import com.rhythmx.app.ui.theme.RhythmRed
 import com.rhythmx.app.ui.theme.RhythmRose
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
+import kotlin.math.abs
 
 @Composable
 fun ExpandedPlayerOverlay(
   visible: Boolean,
   playback: PlaybackSlice,
+  positionMsFlow: StateFlow<Long> = MutableStateFlow(0L),
+  durationMsFlow: StateFlow<Long> = MutableStateFlow(0L),
   catalog: CatalogSlice,
   lyricsInsights: LyricsInsightsSlice,
   reactions: List<FloatingReaction>,
@@ -134,6 +152,7 @@ fun ExpandedPlayerOverlay(
   onOpenSleep: () -> Unit,
   onOpenControls: () -> Unit,
   onOpenParty: () -> Unit,
+  onOpenSongDna: () -> Unit = {},
 ) {
   AnimatedVisibility(
     visible = visible && playback.currentSong != null,
@@ -147,29 +166,117 @@ fun ExpandedPlayerOverlay(
     val context = LocalContext.current
     val activity = context as? Activity
     val scrollState = rememberScrollState()
+    val lyricsListState = rememberLazyListState()
     val scope = rememberCoroutineScope()
-    var headerDragY by remember { mutableFloatStateOf(0f) }
+    val density = LocalDensity.current
+    val dismissThresholdPx = with(density) { 92.dp.toPx() }
+    var rawDragY by remember { mutableFloatStateOf(0f) }
+    var settleJob by remember { mutableStateOf<Job?>(null) }
+
+    LaunchedEffect(visible) {
+      if (visible) {
+        settleJob?.cancel()
+        rawDragY = 0f
+      }
+    }
+
+    fun settleOrDismiss(velocityY: Float) {
+      val cur = rawDragY
+      if (cur <= 0f) return
+      if (cur >= dismissThresholdPx || (velocityY > 480f && cur > 24f)) {
+        settleJob?.cancel()
+        rawDragY = 0f
+        onMinimize()
+      } else {
+        settleJob?.cancel()
+        settleJob = scope.launch {
+          Animatable(cur).animateTo(
+            targetValue = 0f,
+            animationSpec = spring(dampingRatio = 0.84f, stiffness = 380f),
+          ) {
+            rawDragY = value
+          }
+        }
+      }
+    }
 
     Box(
       modifier = Modifier
         .fillMaxSize()
-        .graphicsLayer { translationY = headerDragY.coerceAtLeast(0f) }
+        .pointerInput(scrollState, lyricsListState, playback.playerViewMode, dismissThresholdPx) {
+          awaitEachGesture {
+            val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+            val canPullAtStart = scrollState.value == 0 &&
+              (playback.playerViewMode != PlayerViewMode.LYRICS ||
+                (lyricsListState.firstVisibleItemIndex == 0 && lyricsListState.firstVisibleItemScrollOffset == 0))
+            if (!canPullAtStart && rawDragY <= 0f) return@awaitEachGesture
+
+            val startX = down.position.x
+            val startY = down.position.y
+            var isSheetPull = false
+            var lastY = startY
+            val tracker = VelocityTracker()
+            tracker.addPosition(down.uptimeMillis, down.position)
+
+            while (true) {
+              val event = awaitPointerEvent(PointerEventPass.Initial)
+              val change = event.changes.firstOrNull { it.id == down.id } ?: break
+              if (!change.pressed) {
+                if (isSheetPull) settleOrDismiss(tracker.calculateVelocity().y)
+                break
+              }
+              val dx = change.position.x - startX
+              val dyTotal = change.position.y - startY
+              val stepY = change.position.y - lastY
+              lastY = change.position.y
+              tracker.addPosition(change.uptimeMillis, change.position)
+
+              if (!isSheetPull) {
+                if (dyTotal > 18f && dyTotal > abs(dx) * 1.15f) {
+                  isSheetPull = true
+                  settleJob?.cancel()
+                  rawDragY = (dyTotal - 18f).coerceAtLeast(0f)
+                  change.consume()
+                } else if (abs(dx) > 24f || dyTotal < -20f) {
+                  break
+                }
+              } else {
+                change.consume()
+                rawDragY = (rawDragY + stepY).coerceAtLeast(0f)
+              }
+            }
+          }
+        }
+        .graphicsLayer {
+          val drag = rawDragY
+          val pullFrac = (drag / (dismissThresholdPx * 2.4f)).coerceIn(0f, 1f)
+          translationY = drag
+          val sc = 1f - (pullFrac * 0.06f)
+          scaleX = sc
+          scaleY = sc
+          shape = RoundedCornerShape((pullFrac * 30f).dp)
+          clip = drag > 0f
+        }
         .background(Color(0xFF090306)),
     ) {
-      // Exact album-derived background + radial stage glow matching `lib/artwork-cache.ts`
-      Canvas(modifier = Modifier.fillMaxSize()) {
-        drawRect(
-          brush = Brush.verticalGradient(
-            colors = listOf(themeColors.heroTop, themeColors.heroMid, themeColors.heroBottom),
-          ),
-        )
-        drawRect(
-          brush = Brush.radialGradient(
-            colors = listOf(themeColors.shadowColor.copy(alpha = 0.36f), Color.Transparent),
-            center = Offset(size.width * 0.42f, size.height * 0.34f),
-            radius = size.width * 0.85f,
-          ),
-        )
+      // Exact album-derived background (`GlowMeshBackground` or 3-stop gradient stage glow)
+      if (catalog.paletteMode == DynamicPaletteMode.GLOW) {
+        GlowMeshBackground(orbColors = themeColors.orbColors)
+      } else {
+        Canvas(modifier = Modifier.fillMaxSize()) {
+          drawRect(
+            brush = Brush.verticalGradient(
+              colors = listOf(themeColors.heroTop, themeColors.heroMid, themeColors.heroBottom),
+            ),
+          )
+          drawRect(
+            brush = Brush.radialGradient(
+              colors = listOf(themeColors.shadowColor.copy(alpha = 0.36f), Color.Transparent),
+              center = Offset(size.width * 0.42f, size.height * 0.34f),
+              radius = size.width * 0.85f,
+            ),
+          )
+        }
       }
 
       Column(
@@ -181,19 +288,7 @@ fun ExpandedPlayerOverlay(
       ) {
         // Top Header: Minimize Circle | Frosted [Song | Visualizer | Lyrics] | Party Circle
         Column(
-          modifier = Modifier
-            .fillMaxWidth()
-            .pointerInput(Unit) {
-              detectVerticalDragGestures(
-                onDragEnd = {
-                  if (headerDragY > 110f) onMinimize()
-                  headerDragY = 0f
-                },
-                onDragCancel = { headerDragY = 0f },
-              ) { _, dragAmount ->
-                headerDragY = (headerDragY + dragAmount).coerceIn(0f, 360f)
-              }
-            },
+          modifier = Modifier.fillMaxWidth(),
           horizontalAlignment = Alignment.CenterHorizontally,
         ) {
           Box(
@@ -303,12 +398,17 @@ fun ExpandedPlayerOverlay(
               is8DEnabled = playback.is8DEnabled,
               accentColor = themeColors.accent,
               shadowColor = themeColors.shadowColor,
+              onSkipNext = onSkipNext,
+              onSkipPrevious = onSkipPrevious,
+              onTogglePlayPause = onTogglePlayPause,
+              onDoubleTapLike = { if (!isLiked) onToggleLike(song) },
               modifier = Modifier.size(286.dp),
             )
           } else if (playback.playerViewMode == PlayerViewMode.LYRICS) {
             LyricsStageView(
               state = lyricsInsights,
               onSeekToMs = onSeekToMs,
+              listState = lyricsListState,
             )
           }
 
@@ -383,6 +483,10 @@ fun ExpandedPlayerOverlay(
 
             // Exact White Action Pills: White Circle Download + Joined Split [Share | Heart Like] (L5600)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+              val dlProgress = catalog.downloadingSongKeys[song.songKey.removePrefix("dl-")]
+              val isDownloaded = catalog.downloadedSongs.any {
+                it.songKey == "dl-${song.songKey.removePrefix("dl-")}" || it.songKey == song.songKey
+              }
               Box(
                 modifier = Modifier
                   .size(40.dp)
@@ -391,7 +495,27 @@ fun ExpandedPlayerOverlay(
                   .clickable { onDownloadSong(song) },
                 contentAlignment = Alignment.Center,
               ) {
-                Icon(Icons.Rounded.Download, contentDescription = "Download", tint = RhythmDarkInk, modifier = Modifier.size(18.dp))
+                when {
+                  dlProgress != null -> CircularProgressIndicator(
+                    progress = { dlProgress.coerceIn(0.05f, 1f) },
+                    modifier = Modifier.size(20.dp),
+                    strokeWidth = 2.2.dp,
+                    color = RhythmRed,
+                    trackColor = RhythmDarkInk.copy(alpha = 0.16f),
+                  )
+                  isDownloaded -> Icon(
+                    Icons.Rounded.Check,
+                    contentDescription = "Downloaded",
+                    tint = Color(0xFF15803D),
+                    modifier = Modifier.size(19.dp),
+                  )
+                  else -> Icon(
+                    Icons.Rounded.Download,
+                    contentDescription = "Download",
+                    tint = RhythmDarkInk,
+                    modifier = Modifier.size(18.dp),
+                  )
+                }
               }
 
               Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
@@ -428,9 +552,9 @@ fun ExpandedPlayerOverlay(
           }
 
           // Row 2: Crisp White Wavy Scrubber + Side-by-Side Timestamps
-          WavyScrubber(
-            positionMs = playback.positionMs,
-            durationMs = playback.durationMs,
+          WavyScrubberSlot(
+            positionMsFlow = positionMsFlow,
+            durationMsFlow = durationMsFlow,
             isPlaying = playback.isPlaying,
             accentColor = Color.White.copy(alpha = 0.94f),
             onSeekToMs = onSeekToMs,
@@ -594,17 +718,35 @@ fun ExpandedPlayerOverlay(
             }
           }
 
-          // "Song & Artist ↓" indicator pill matching `final_step_169.png`
-          Box(
-            modifier = Modifier
-              .align(Alignment.CenterHorizontally)
-              .clip(CircleShape)
-              .background(Color.White.copy(alpha = 0.1f))
-              .border(1.dp, Color.White.copy(alpha = 0.15f), CircleShape)
-              .clickable { scope.launch { scrollState.animateScrollTo(scrollState.maxValue) } }
-              .padding(horizontal = 16.dp, vertical = 7.dp),
+          // Quick actions row: Song & Artist scroll pill + Song DNA slide-up sheet
+          Row(
+            modifier = Modifier.align(Alignment.CenterHorizontally),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
           ) {
-            Text("Song & Artist ↓", color = Color.White.copy(alpha = 0.88f), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+            Box(
+              modifier = Modifier
+                .clip(CircleShape)
+                .background(Color.White.copy(alpha = 0.1f))
+                .border(1.dp, Color.White.copy(alpha = 0.15f), CircleShape)
+                .clickable { scope.launch { scrollState.animateScrollTo(scrollState.maxValue) } }
+                .padding(horizontal = 14.dp, vertical = 7.dp),
+            ) {
+              Text("Song & Artist ↓", color = Color.White.copy(alpha = 0.88f), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+            }
+            Box(
+              modifier = Modifier
+                .clip(CircleShape)
+                .background(themeColors.accent.copy(alpha = 0.22f))
+                .border(1.dp, themeColors.accent.copy(alpha = 0.45f), CircleShape)
+                .clickable(onClick = onOpenSongDna)
+                .padding(horizontal = 14.dp, vertical = 7.dp),
+            ) {
+              Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = themeColors.accent, modifier = Modifier.size(13.dp))
+                Text("Song DNA", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+              }
+            }
           }
 
           Spacer(Modifier.height(8.dp))
@@ -616,6 +758,7 @@ fun ExpandedPlayerOverlay(
             lyricsInsights = lyricsInsights,
             accentColor = themeColors.accent,
             onToggleFollow = { onToggleFollowArtist(song.resolvedArtist) },
+            onOpenSongDna = onOpenSongDna,
           )
 
           // Up Next Queue
@@ -720,8 +863,8 @@ private fun UtilitySquareButton(
 private fun LyricsStageView(
   state: LyricsInsightsSlice,
   onSeekToMs: (Long) -> Unit,
+  listState: LazyListState = rememberLazyListState(),
 ) {
-  val listState = rememberLazyListState()
 
   LaunchedEffect(state.activeLyricIndex) {
     if (state.activeLyricIndex >= 0 && state.activeLyricIndex < state.lyrics.size) {
@@ -742,7 +885,10 @@ private fun LyricsStageView(
       Text(
         text = when {
           state.isLoadingLyrics -> "SYNCING LYRICS..."
-          state.lyrics.isNotEmpty() -> "SYNCED LYRICS • TAP LINE TO SEEK"
+          state.lyrics.isNotEmpty() -> {
+            val prov = state.lyricsProvider?.uppercase()?.let { " • $it" }.orEmpty()
+            "SYNCED LYRICS$prov • TAP LINE TO SEEK"
+          }
           else -> "LIVE LYRICS"
         },
         color = Color.White.copy(alpha = 0.6f),
@@ -824,6 +970,7 @@ private fun TrackInsightsSection(
   lyricsInsights: LyricsInsightsSlice,
   accentColor: Color,
   onToggleFollow: () -> Unit,
+  onOpenSongDna: () -> Unit = {},
 ) {
   val insights = lyricsInsights.insights
   val context = LocalContext.current
@@ -842,14 +989,26 @@ private fun TrackInsightsSection(
         Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = accentColor, modifier = Modifier.size(18.dp))
         Text("About Track & Artist", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
       }
-      Box(
-        modifier = Modifier
-          .clip(CircleShape)
-          .background(if (isFollowed) Brush.horizontalGradient(listOf(RhythmRed, RhythmRose)) else Brush.horizontalGradient(listOf(Color.White.copy(alpha = 0.1f), Color.White.copy(alpha = 0.1f))))
-          .clickable(onClick = onToggleFollow)
-          .padding(horizontal = 12.dp, vertical = 4.dp),
-      ) {
-        Text(if (isFollowed) "Following" else "+ Follow", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+      Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(
+          modifier = Modifier
+            .clip(CircleShape)
+            .background(Color.White.copy(alpha = 0.12f))
+            .border(1.dp, accentColor.copy(alpha = 0.4f), CircleShape)
+            .clickable(onClick = onOpenSongDna)
+            .padding(horizontal = 10.dp, vertical = 4.dp),
+        ) {
+          Text("DNA", color = accentColor, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+        }
+        Box(
+          modifier = Modifier
+            .clip(CircleShape)
+            .background(if (isFollowed) Brush.horizontalGradient(listOf(RhythmRed, RhythmRose)) else Brush.horizontalGradient(listOf(Color.White.copy(alpha = 0.1f), Color.White.copy(alpha = 0.1f))))
+            .clickable(onClick = onToggleFollow)
+            .padding(horizontal = 12.dp, vertical = 4.dp),
+        ) {
+          Text(if (isFollowed) "Following" else "+ Follow", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+        }
       }
     }
 
@@ -908,4 +1067,23 @@ private fun TrackInsightsSection(
       }
     }
   }
+}
+
+@Composable
+private fun WavyScrubberSlot(
+  positionMsFlow: StateFlow<Long>,
+  durationMsFlow: StateFlow<Long>,
+  isPlaying: Boolean,
+  accentColor: Color,
+  onSeekToMs: (Long) -> Unit,
+) {
+  val posMs by positionMsFlow.collectAsState()
+  val durMs by durationMsFlow.collectAsState()
+  WavyScrubber(
+    positionMs = posMs,
+    durationMs = durMs,
+    isPlaying = isPlaying,
+    accentColor = accentColor,
+    onSeekToMs = onSeekToMs,
+  )
 }

@@ -61,6 +61,9 @@ class PreferencesStore(context: Context) {
   fun loadLocalTracks(): List<SongDto> = readSongList(KEY_LOCAL_TRACKS)
   fun saveLocalTracks(tracks: List<SongDto>) = writeSongList(KEY_LOCAL_TRACKS, tracks)
 
+  fun loadDownloadedTracks(): List<SongDto> = readSongList(KEY_DOWNLOADED_TRACKS)
+  fun saveDownloadedTracks(tracks: List<SongDto>) = writeSongList(KEY_DOWNLOADED_TRACKS, tracks)
+
   fun loadCachedCatalog(): List<SongDto> = readSongList(KEY_CACHED_CATALOG)
   fun saveCachedCatalog(tracks: List<SongDto>) = writeSongList(KEY_CACHED_CATALOG, tracks.take(150))
 
@@ -85,6 +88,10 @@ class PreferencesStore(context: Context) {
   var crossfadeSeconds: Int
     get() = prefs.getInt(KEY_CROSSFADE_SECONDS, 0).coerceIn(0, 12)
     set(value) = prefs.edit { putInt(KEY_CROSSFADE_SECONDS, value.coerceIn(0, 12)) }
+
+  var partyUsername: String
+    get() = prefs.getString(KEY_PARTY_USERNAME, null).orEmpty()
+    set(value) = prefs.edit { putString(KEY_PARTY_USERNAME, value.trim()) }
 
   private fun readStringSet(key: String): Set<String> {
     val raw = prefs.getString(key, null) ?: return emptySet()
@@ -123,11 +130,13 @@ class PreferencesStore(context: Context) {
     private const val KEY_RECENT_SEARCHES = "recent_searches"
     private const val KEY_RECENT_TRACKS = "recent_tracks"
     private const val KEY_LOCAL_TRACKS = "local_tracks"
+    private const val KEY_DOWNLOADED_TRACKS = "downloaded_tracks_v1"
     private const val KEY_CACHED_CATALOG = "cached_catalog_v1"
     private const val KEY_PALETTE_MODE = "palette_mode"
     private const val KEY_VISUALIZER_THEME = "visualizer_theme"
     private const val KEY_STREAMING_QUALITY = "streaming_quality"
     private const val KEY_AUTO_SHOW_LYRICS = "auto_show_lyrics"
     private const val KEY_CROSSFADE_SECONDS = "crossfade_seconds"
+    private const val KEY_PARTY_USERNAME = "party_username"
   }
 }

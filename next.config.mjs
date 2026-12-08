@@ -21,6 +21,21 @@ const nextConfig = {
         async headers() {
           return [
             {
+              source: '/.well-known/assetlinks.json',
+              headers: [
+                { key: 'Content-Type', value: 'application/json' },
+                { key: 'Cache-Control', value: 'public, max-age=300' },
+              ],
+            },
+            {
+              source: '/downloads/:path*.apk',
+              headers: [
+                { key: 'Content-Type', value: 'application/vnd.android.package-archive' },
+                { key: 'Content-Disposition', value: 'attachment; filename="RhythmX.apk"' },
+                { key: 'Cache-Control', value: 'public, max-age=300' },
+              ],
+            },
+            {
               source: '/(.*)',
               headers: [
                 { key: 'X-Content-Type-Options', value: 'nosniff' },

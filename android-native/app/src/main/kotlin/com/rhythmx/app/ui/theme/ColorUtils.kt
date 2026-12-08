@@ -2,6 +2,21 @@ package com.rhythmx.app.ui.theme
 
 import android.content.Context
 import android.graphics.drawable.BitmapDrawable
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.palette.graphics.Palette
 import coil.imageLoader
@@ -11,8 +26,11 @@ import com.rhythmx.app.model.DynamicPaletteMode
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.util.concurrent.ConcurrentHashMap
+import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.cos
 import kotlin.math.roundToInt
+import kotlin.math.sin
 
 data class Rgb(val r: Int, val g: Int, val b: Int) {
   fun toColor(alpha: Float = 1f): Color = Color(r / 255f, g / 255f, b / 255f, alpha)
@@ -29,9 +47,10 @@ data class DynamicThemeColors(
   val heroBottom: Color,
   val shadowColor: Color,
   val onAccent: Color,
+  val orbColors: List<Color> = listOf(heroTop, heroMid, heroBottom),
 )
 
-private val extractedRgbCache = ConcurrentHashMap<String, Rgb>()
+private val extractedPaletteCache = ConcurrentHashMap<String, List<Rgb>>()
 
 /**
  * Deterministically derives a rich crimson-rose palette seed matching `lib/artwork-cache.ts`.
@@ -43,7 +62,7 @@ fun deriveSeededRgb(seed: String): Rgb {
     hash = ((hash shl 5) - hash) + ch.code
     hash = hash and 0xFFFFFFFFL
   }
-  val absHash = abs(hash.toInt())
+  val absHash = hash.toInt() and 0x7FFFFFFF
   val hueRanges = arrayOf(338 to 20, 355 to 18)
   val range = hueRanges[absHash % hueRanges.size]
   val hue = ((range.first + (absHash % range.second)) % 360).toFloat()
@@ -100,16 +119,18 @@ fun hslToRgb(h: Float, s: Float, l: Float): Rgb {
 }
 
 /**
- * Generates exact 1:1 album-reactive background & glow palettes matching `lib/artwork-cache.ts`:
- * saturated rich cover top (32-38% lightness) -> deeper mid (19-26%) -> velvet shadow base (9-12%).
+ * Generates exact 1:1 album-reactive background & 6-orb glow palettes matching `lib/artwork-cache.ts`
+ * and Echo-Music's PlayerColorExtractor + GLOW_ANIMATED engine.
  */
 fun generateDynamicThemeColors(
   baseRgb: Rgb,
   mode: DynamicPaletteMode,
+  palette: List<Rgb> = listOf(baseRgb),
 ): DynamicThemeColors {
   val hsl = rgbToHsl(baseRgb)
   val h = hsl.h
   val s = hsl.s
+  val swatches = buildExpandedSwatches(baseRgb, palette)
 
   val pRgb: Rgb
   val secRgb: Rgb
@@ -121,6 +142,14 @@ fun generateDynamicThemeColors(
       pRgb = Rgb(lum, (lum + 2).coerceAtMost(255), (lum + 6).coerceAtMost(255))
       secRgb = Rgb((lum * 0.56f).roundToInt(), (lum * 0.58f).roundToInt(), (lum * 0.62f).roundToInt())
       triRgb = Rgb((lum * 0.24f).roundToInt(), (lum * 0.26f).roundToInt(), (lum * 0.30f).roundToInt())
+      val monoOrbs = listOf(
+        pRgb.toColor(0.50f),
+        secRgb.toColor(0.45f),
+        Rgb(165, 165, 175).toColor(0.32f),
+        triRgb.toColor(0.65f),
+        Rgb(110, 110, 120).toColor(0.35f),
+        Color(0xFF141418).copy(alpha = 0.75f),
+      )
       return DynamicThemeColors(
         accent = Color(0xFFF4F4F5),
         accentMuted = secRgb.toColor(),
@@ -130,6 +159,7 @@ fun generateDynamicThemeColors(
         heroBottom = triRgb.toColor(),
         shadowColor = Color(0xFFB4B4BC),
         onAccent = Color(0xFF120408),
+        orbColors = monoOrbs,
       )
     }
 
@@ -160,9 +190,49 @@ fun generateDynamicThemeColors(
       secRgb = hslToRgb(h, (boldS * 0.95f).coerceAtMost(76f), 19f)
       triRgb = hslToRgb(h, (boldS * 0.85f).coerceAtMost(68f), 9f)
     }
+
+    DynamicPaletteMode.GLOW -> {
+      val secondaryHsl = rgbToHsl(swatches[1])
+      val tertiaryHsl = rgbToHsl(swatches[2])
+      val boldS = (s * 1.32f).coerceIn(72f, 96f)
+      pRgb = hslToRgb(h, boldS, 34f)
+      secRgb = hslToRgb(secondaryHsl.h, (secondaryHsl.s * 1.2f).coerceIn(62f, 92f), 20f)
+      triRgb = hslToRgb(tertiaryHsl.h, (tertiaryHsl.s * 1.1f).coerceIn(54f, 86f), 9.5f)
+    }
   }
 
   val glowRgb = hslToRgb(h, (s * 1.25f).coerceIn(68f, 94f), 54f)
+  val computedOrbs = when (mode) {
+    DynamicPaletteMode.GLOW -> swatches.mapIndexed { idx, sw ->
+      val swHsl = rgbToHsl(sw)
+      val orbS = (swHsl.s * 1.25f).coerceIn(60f, 96f)
+      val orbL = when (idx % 3) {
+        0 -> 44f
+        1 -> 34f
+        else -> 26f
+      }
+      hslToRgb(swHsl.h, orbS, orbL).toColor(0.58f)
+    }
+
+    DynamicPaletteMode.AURORA -> listOf(
+      pRgb.toColor(0.55f),
+      secRgb.toColor(0.52f),
+      hslToRgb((h + 125f) % 360f, 82f, 34f).toColor(0.45f),
+      triRgb.toColor(0.55f),
+      hslToRgb((h - 45f + 360f) % 360f, 78f, 38f).toColor(0.42f),
+      swatches[1].toColor(0.36f),
+    )
+
+    else -> listOf(
+      pRgb.toColor(0.55f),
+      secRgb.toColor(0.50f),
+      swatches[1].toColor(0.42f),
+      swatches[2].toColor(0.38f),
+      swatches[3].toColor(0.34f),
+      triRgb.toColor(0.55f),
+    )
+  }
+
   return DynamicThemeColors(
     accent = glowRgb.toColor(),
     accentMuted = secRgb.toColor(),
@@ -172,19 +242,54 @@ fun generateDynamicThemeColors(
     heroBottom = triRgb.toColor(),
     shadowColor = glowRgb.toColor(),
     onAccent = Color(0xFF120408),
+    orbColors = computedOrbs,
   )
 }
 
+private fun colorDistance(a: Rgb, b: Rgb): Int =
+  abs(a.r - b.r) + abs(a.g - b.g) + abs(a.b - b.b)
+
+private fun boostVibrancy(rgb: Rgb): Rgb {
+  val hsl = rgbToHsl(rgb)
+  if (hsl.s < 8f) return rgb
+  val sat = (hsl.s * 1.28f).coerceIn(36f, 94f)
+  val light = hsl.l.coerceIn(22f, 66f)
+  return hslToRgb(hsl.h, sat, light)
+}
+
+private fun buildExpandedSwatches(primary: Rgb, palette: List<Rgb>): List<Rgb> {
+  val out = mutableListOf<Rgb>()
+  for (item in (listOf(primary) + palette)) {
+    if (out.none { colorDistance(it, item) < 28 }) {
+      out += item
+    }
+    if (out.size == 6) return out
+  }
+  val baseHsl = rgbToHsl(primary)
+  val offsets = floatArrayOf(28f, -34f, 68f, -72f, 125f, 180f)
+  var idx = 0
+  while (out.size < 6 && idx < offsets.size) {
+    val hue = (baseHsl.h + offsets[idx] + 360f) % 360f
+    val sat = (baseHsl.s * 1.1f).coerceIn(48f, 90f)
+    val light = (30f + (idx % 3) * 10f).coerceIn(24f, 56f)
+    out += hslToRgb(hue, sat, light)
+    idx++
+  }
+  while (out.size < 6) out += primary
+  return out
+}
+
 /**
- * Extracts vivid palette swatch from artwork URL via Coil + AndroidX Palette.
+ * Extracts up to 6 distinct vibrancy-weighted swatches from artwork via Coil + AndroidX Palette,
+ * mirroring Echo-Music's `PlayerColorExtractor` multi-swatch ranking.
  */
-suspend fun extractDominantRgb(
+suspend fun extractArtworkPalette(
   context: Context,
   imageUrl: String?,
   seed: String,
-): Rgb = withContext(Dispatchers.IO) {
+): List<Rgb> = withContext(Dispatchers.IO) {
   val cacheKey = "${imageUrl.orEmpty()}|$seed"
-  extractedRgbCache[cacheKey]?.let { return@withContext it }
+  extractedPaletteCache[cacheKey]?.let { return@withContext it }
 
   if (!imageUrl.isNullOrBlank()) {
     val req = ImageRequest.Builder(context)
@@ -195,16 +300,144 @@ suspend fun extractDominantRgb(
     val result = runCatching { context.imageLoader.execute(req) }.getOrNull()
     val bitmap = (result as? SuccessResult)?.drawable?.let { (it as? BitmapDrawable)?.bitmap }
     if (bitmap != null) {
-      val palette = Palette.from(bitmap).maximumColorCount(12).generate()
-      val swatch = palette.vibrantSwatch ?: palette.dominantSwatch ?: palette.lightVibrantSwatch
-      if (swatch != null) {
-        val c = swatch.rgb
-        val rgb = Rgb((c shr 16) and 0xFF, (c shr 8) and 0xFF, c and 0xFF)
-        extractedRgbCache[cacheKey] = rgb
-        return@withContext rgb
+      val palette = Palette.from(bitmap).maximumColorCount(16).generate()
+      val orderedSwatches = listOfNotNull(
+        palette.vibrantSwatch,
+        palette.lightVibrantSwatch,
+        palette.darkVibrantSwatch,
+        palette.mutedSwatch,
+        palette.lightMutedSwatch,
+        palette.darkMutedSwatch,
+        palette.dominantSwatch,
+      ) + palette.swatches.sortedByDescending { it.population }
+
+      val selected = mutableListOf<Rgb>()
+      for (sw in orderedSwatches) {
+        val c = sw.rgb
+        val raw = Rgb((c shr 16) and 0xFF, (c shr 8) and 0xFF, c and 0xFF)
+        val boosted = boostVibrancy(raw)
+        if (selected.none { colorDistance(it, boosted) < 42 }) {
+          selected += boosted
+          if (selected.size >= 6) break
+        }
+      }
+      if (selected.isNotEmpty()) {
+        val padded = buildExpandedSwatches(selected.first(), selected)
+        extractedPaletteCache[cacheKey] = padded
+        return@withContext padded
       }
     }
   }
 
-  deriveSeededRgb(seed).also { extractedRgbCache[cacheKey] = it }
+  val seededPrimary = deriveSeededRgb(seed)
+  buildExpandedSwatches(seededPrimary, listOf(seededPrimary)).also {
+    extractedPaletteCache[cacheKey] = it
+  }
+}
+
+/**
+ * Convenience single-swatch extractor backed by the 6-swatch `extractArtworkPalette`.
+ */
+suspend fun extractDominantRgb(
+  context: Context,
+  imageUrl: String?,
+  seed: String,
+): Rgb = extractArtworkPalette(context, imageUrl, seed).first()
+
+/**
+ * Echo-Music GLOW_ANIMATED 6-orb drifting radial gradient background:
+ * renders 6 slowly orbiting sinusoidal radial gradients with zero full-screen blur passes
+ * so Jetpack Compose maintains locked high frame-rate rendering on Android 12+.
+ */
+@Composable
+fun GlowMeshBackground(
+  orbColors: List<Color>,
+  modifier: Modifier = Modifier,
+) {
+  val safeColors = buildList {
+    for (i in 0 until 6) {
+      add(orbColors.getOrElse(i) { orbColors.firstOrNull() ?: Color(0xFF9E1F46) })
+    }
+  }
+
+  val anim0 by animateColorAsState(safeColors[0], tween(1100, easing = FastOutSlowInEasing), label = "orb0")
+  val anim1 by animateColorAsState(safeColors[1], tween(1100, easing = FastOutSlowInEasing), label = "orb1")
+  val anim2 by animateColorAsState(safeColors[2], tween(1100, easing = FastOutSlowInEasing), label = "orb2")
+  val anim3 by animateColorAsState(safeColors[3], tween(1100, easing = FastOutSlowInEasing), label = "orb3")
+  val anim4 by animateColorAsState(safeColors[4], tween(1100, easing = FastOutSlowInEasing), label = "orb4")
+  val anim5 by animateColorAsState(safeColors[5], tween(1100, easing = FastOutSlowInEasing), label = "orb5")
+
+  val infinite = rememberInfiniteTransition(label = "glow_mesh_transition")
+  val phase by infinite.animateFloat(
+    initialValue = 0f,
+    targetValue = (2.0 * PI).toFloat(),
+    animationSpec = infiniteRepeatable(
+      animation = tween(durationMillis = 20_000, easing = LinearEasing),
+      repeatMode = RepeatMode.Restart,
+    ),
+    label = "glow_mesh_phase",
+  )
+
+  val palette = listOf(anim0, anim1, anim2, anim3, anim4, anim5)
+
+  Canvas(modifier = modifier.fillMaxSize()) {
+    drawRect(Color(0xFF090508))
+    val w = size.width
+    val h = size.height
+    val baseRadius = maxOf(w, h)
+
+    data class OrbSpec(
+      val cx: Float,
+      val cy: Float,
+      val dx: Float,
+      val dy: Float,
+      val freq: Float,
+      val offset: Float,
+      val scale: Float,
+      val alpha: Float,
+    )
+
+    val specs = listOf(
+      OrbSpec(0.22f, 0.18f, 0.14f, 0.10f, 1f, 0.0f, 0.78f, 0.72f),
+      OrbSpec(0.80f, 0.24f, -0.15f, 0.12f, 1f, 1.1f, 0.72f, 0.64f),
+      OrbSpec(0.30f, 0.56f, 0.12f, -0.13f, 2f, 2.2f, 0.68f, 0.52f),
+      OrbSpec(0.76f, 0.64f, -0.13f, -0.11f, 1f, 3.4f, 0.70f, 0.54f),
+      OrbSpec(0.18f, 0.86f, 0.16f, -0.09f, 1f, 4.3f, 0.66f, 0.46f),
+      OrbSpec(0.56f, 0.36f, -0.10f, 0.14f, 2f, 5.1f, 0.62f, 0.42f),
+    )
+
+    specs.forEachIndexed { idx, spec ->
+      val angle = phase * spec.freq + spec.offset
+      val center = Offset(
+        x = w * (spec.cx + spec.dx * sin(angle)),
+        y = h * (spec.cy + spec.dy * cos(angle * 0.85f)),
+      )
+      val radius = (baseRadius * spec.scale).coerceAtLeast(120f)
+      val color = palette[idx]
+      drawCircle(
+        brush = Brush.radialGradient(
+          colors = listOf(
+            color.copy(alpha = (color.alpha * spec.alpha).coerceIn(0.22f, 0.80f)),
+            color.copy(alpha = (color.alpha * 0.25f).coerceIn(0.06f, 0.28f)),
+            Color.Transparent,
+          ),
+          center = center,
+          radius = radius,
+        ),
+        radius = radius,
+        center = center,
+      )
+    }
+
+    // Gentle bottom contrast veil so player controls and lyrics always read crisply
+    drawRect(
+      brush = Brush.verticalGradient(
+        colors = listOf(
+          Color.Transparent,
+          Color(0x33080406),
+          Color(0xBB080406),
+        ),
+      ),
+    )
+  }
 }

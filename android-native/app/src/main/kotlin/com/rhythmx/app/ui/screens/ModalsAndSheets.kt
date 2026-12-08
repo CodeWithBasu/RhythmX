@@ -4,6 +4,10 @@ import android.app.Activity
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -11,6 +15,8 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -20,15 +26,29 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.HelpOutline
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.Logout
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.automirrored.rounded.Send
+import androidx.compose.material.icons.rounded.Album
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.DeleteSweep
+import androidx.compose.material.icons.rounded.Extension
+import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -45,6 +65,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -53,7 +74,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -65,15 +88,21 @@ import com.rhythmx.app.data.AuthManager
 import com.rhythmx.app.data.AuthUserSnapshot
 import com.rhythmx.app.data.RhythmXApi
 import com.rhythmx.app.data.StreamingQuality
+import com.rhythmx.app.model.AppTab
 import com.rhythmx.app.model.DynamicPaletteMode
+import com.rhythmx.app.model.HomeCategory
 import com.rhythmx.app.model.SongDto
 import com.rhythmx.app.model.VisualizerTheme
+import com.rhythmx.app.model.categorizeSongs
 import com.rhythmx.app.ui.AppModalsSlice
 import com.rhythmx.app.ui.CatalogSlice
+import com.rhythmx.app.ui.LyricsInsightsSlice
 import com.rhythmx.app.ui.PartySlice
 import com.rhythmx.app.ui.PlaybackSlice
 import com.rhythmx.app.ui.RhythmXViewModel
 import com.rhythmx.app.ui.components.RhythmArtwork
+import com.rhythmx.app.ui.theme.RhythmRed
+import com.rhythmx.app.ui.theme.RhythmRose
 import com.rhythmx.app.ui.theme.RhythmSurface
 import kotlinx.coroutines.launch
 
@@ -125,6 +154,7 @@ fun RhythmXModalsHost(
     ) {
       SettingsSheetContent(
         vm = vm,
+        playback = playback,
         catalog = catalog,
         authUser = authUser,
         accentColor = accentColor,
@@ -188,6 +218,32 @@ fun RhythmXModalsHost(
         onToggleMute = vm::toggleMute,
         onSelectPalette = vm::setPaletteMode,
         onSelectVisualizerTheme = vm::setVisualizerTheme,
+        onOpenSongDna = {
+          vm.updateModals { it.copy(showControlsSheet = false) }
+          vm.openSongDnaSheet()
+        },
+      )
+    }
+  }
+
+  if (modals.showSongDnaSheet && playback.currentSong != null) {
+    val lyricsInsights by vm.lyricsInsights.collectAsState()
+    ModalBottomSheet(
+      onDismissRequest = vm::closeSongDnaSheet,
+      sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+      containerColor = RhythmSurface,
+      contentColor = Color.White,
+    ) {
+      SongDnaSheetContent(
+        song = playback.currentSong,
+        lyricsInsights = lyricsInsights,
+        crossfadeSeconds = catalog.crossfadeSeconds,
+        is8DEnabled = playback.is8DEnabled,
+        isFollowed = playback.currentSong.resolvedArtist in catalog.followedArtists,
+        accentColor = accentColor,
+        resolveUrl = vm.api::resolveUrl,
+        onToggleFollow = { vm.toggleFollowArtist(playback.currentSong.resolvedArtist) },
+        onClose = vm::closeSongDnaSheet,
       )
     }
   }
@@ -369,7 +425,7 @@ private fun PartySyncSheetContent(
           .padding(10.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
       ) {
-        items(party.chatMessages, key = { it.id }) { msg ->
+        itemsIndexed(party.chatMessages, key = { idx, msg -> "chat-$idx-${msg.id}" }) { _, msg ->
           Text(
             text = "${msg.author}: ${msg.text}",
             color = if (msg.sender == "user") accentColor else Color.White,
@@ -558,9 +614,19 @@ private fun AuthSheetContent(
   }
 }
 
+private enum class SettingsHubSection {
+  HUB,
+  AI_HUB,
+  EXTENSIONS,
+  WRAPPED,
+  PREFERENCES,
+  ABOUT,
+}
+
 @Composable
 private fun SettingsSheetContent(
   vm: RhythmXViewModel,
+  playback: PlaybackSlice,
   catalog: CatalogSlice,
   authUser: AuthUserSnapshot?,
   accentColor: Color,
@@ -568,138 +634,550 @@ private fun SettingsSheetContent(
   onOpenAuth: () -> Unit,
 ) {
   val scope = rememberCoroutineScope()
+  var section by remember { mutableStateOf(SettingsHubSection.HUB) }
+  var showWhatsNewBanner by remember { mutableStateOf(true) }
+  var showChangelogDetail by remember { mutableStateOf(false) }
   var profileName by remember(authUser?.displayName) { mutableStateOf(authUser?.displayName.orEmpty()) }
   var confirmDeleteAccount by remember { mutableStateOf(false) }
 
-  Column(
-    modifier = Modifier
-      .fillMaxWidth()
-      .verticalScroll(rememberScrollState())
-      .padding(horizontal = 20.dp, vertical = 10.dp)
-      .padding(bottom = 30.dp),
-    verticalArrangement = Arrangement.spacedBy(14.dp),
-  ) {
-    Text("Audio & Visual Preferences", fontSize = 22.sp, fontWeight = FontWeight.Black)
+  AnimatedContent(targetState = section, label = "settingsHubNav") { activeSection ->
+    when (activeSection) {
+      SettingsHubSection.HUB -> {
+        Column(
+          modifier = Modifier
+            .fillMaxWidth()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 20.dp, vertical = 8.dp)
+            .padding(bottom = 28.dp),
+          verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+          Text("Settings", fontSize = 22.sp, fontWeight = FontWeight.Black, color = Color.White)
 
-    if (authUser != null) {
-      Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        OutlinedTextField(
-          value = profileName,
-          onValueChange = { profileName = it },
-          label = { Text("Artist / Listener Name") },
-          singleLine = true,
-          shape = RoundedCornerShape(14.dp),
-          modifier = Modifier.weight(1f),
-        )
-        Button(
-          onClick = {
-            scope.launch {
-              runCatching { vm.authManager.updateProfile(profileName) }
-                .onSuccess { vm.showToast("Profile updated") }
-                .onFailure { vm.showToast(it.message ?: "Failed") }
+          AnimatedVisibility(visible = showWhatsNewBanner) {
+            Column(
+              modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(20.dp))
+                .background(
+                  Brush.horizontalGradient(
+                    listOf(accentColor.copy(alpha = 0.28f), Color(0x33EC4899)),
+                  ),
+                )
+                .border(1.dp, accentColor.copy(alpha = 0.45f), RoundedCornerShape(20.dp))
+                .clickable { showChangelogDetail = !showChangelogDetail }
+                .padding(14.dp),
+              verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+              Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+              ) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                  Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = accentColor, modifier = Modifier.size(18.dp))
+                  Text("What's New in RhythmX 2.0", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                }
+                IconButton(
+                  onClick = { showWhatsNewBanner = false },
+                  modifier = Modifier.size(26.dp),
+                ) {
+                  Icon(Icons.Rounded.Close, contentDescription = "Dismiss", tint = Color.White.copy(alpha = 0.7f), modifier = Modifier.size(16.dp))
+                }
+              }
+              Text(
+                text = "Listen Together zero-jitter sync, 11 curated mood waves, animated rosette play pill & 4096-pt visualizer.",
+                color = Color.White.copy(alpha = 0.78f),
+                fontSize = 12.sp,
+                lineHeight = 16.sp,
+              )
+              if (showChangelogDetail) {
+                Text(
+                  text = "• Tap Listen Together on Home for real-time synced rooms\n• Browse Workout, Feel Good, Focus, Sleep & more pills\n• Full offline downloads hub built in",
+                  color = Color.White.copy(alpha = 0.9f),
+                  fontSize = 11.sp,
+                  lineHeight = 16.sp,
+                )
+              }
             }
-          },
-          colors = ButtonDefaults.buttonColors(containerColor = accentColor, contentColor = Color(0xFF0A0A0D)),
-        ) { Text("Save") }
-      }
-    } else {
-      OutlinedButton(onClick = onOpenAuth, modifier = Modifier.fillMaxWidth()) {
-        Text("Sign In / Manage Account")
-      }
-    }
+          }
 
-    Text("Dynamic Palette Style", fontWeight = FontWeight.Bold, fontSize = 14.sp)
-    Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-      DynamicPaletteMode.entries.forEach { mode ->
-        val selected = catalog.paletteMode == mode
-        Box(
+          Text(
+            text = "ACCOUNT",
+            color = Color.White.copy(alpha = 0.52f),
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Bold,
+            letterSpacing = 0.8.sp,
+          )
+
+          Row(
+            modifier = Modifier
+              .fillMaxWidth()
+              .clip(RoundedCornerShape(20.dp))
+              .background(Color.White.copy(alpha = 0.06f))
+              .border(1.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(20.dp))
+              .clickable(onClick = onOpenAuth)
+              .padding(14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+          ) {
+            Box(
+              modifier = Modifier
+                .size(44.dp)
+                .clip(CircleShape)
+                .background(if (authUser != null) accentColor.copy(alpha = 0.85f) else Color.White.copy(alpha = 0.1f)),
+              contentAlignment = Alignment.Center,
+            ) {
+              if (authUser != null) {
+                Text(
+                  text = authUser.displayName.firstOrNull()?.uppercase() ?: "R",
+                  color = Color.White,
+                  fontSize = 16.sp,
+                  fontWeight = FontWeight.Black,
+                )
+              } else {
+                Icon(Icons.Rounded.Person, contentDescription = null, tint = Color.White, modifier = Modifier.size(22.dp))
+              }
+            }
+            Column(modifier = Modifier.weight(1f)) {
+              Text(
+                text = authUser?.displayName ?: "Sign in to sync",
+                color = Color.White,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+              )
+              Text(
+                text = authUser?.email ?: "Sync cloud tracks, liked playlists & rooms",
+                color = Color.White.copy(alpha = 0.58f),
+                fontSize = 12.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+              )
+            }
+            Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = Color.White.copy(alpha = 0.55f))
+          }
+
+          Column(
+            modifier = Modifier
+              .fillMaxWidth()
+              .clip(RoundedCornerShape(22.dp))
+              .background(Color.White.copy(alpha = 0.06f))
+              .border(1.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(22.dp)),
+          ) {
+            SettingsHubRow(
+              icon = Icons.Rounded.AutoAwesome,
+              title = "AI Hub",
+              subtitle = "Smart mood waves & live lyrics automation",
+              accentColor = accentColor,
+              onClick = { section = SettingsHubSection.AI_HUB },
+            )
+            Box(modifier = Modifier.fillMaxWidth().height(1.dp).background(Color.White.copy(alpha = 0.06f)))
+            SettingsHubRow(
+              icon = Icons.Rounded.Extension,
+              title = "Extensions",
+              subtitle = "8D Spatial Orbit, FFT Visualizer & Listen Together",
+              accentColor = Color(0xFF38BDF8),
+              onClick = { section = SettingsHubSection.EXTENSIONS },
+            )
+            Box(modifier = Modifier.fillMaxWidth().height(1.dp).background(Color.White.copy(alpha = 0.06f)))
+            SettingsHubRow(
+              icon = Icons.Rounded.GraphicEq,
+              title = "RhythmX Wrapped 2026",
+              subtitle = "${catalog.recentSongs.size} played • ${catalog.likedIds.size} liked • ${catalog.downloadedSongs.size} offline",
+              accentColor = Color(0xFFF472B6),
+              onClick = { section = SettingsHubSection.WRAPPED },
+            )
+            Box(modifier = Modifier.fillMaxWidth().height(1.dp).background(Color.White.copy(alpha = 0.06f)))
+            SettingsHubRow(
+              icon = Icons.Rounded.Settings,
+              title = "Settings",
+              subtitle = "Audio quality, crossfade, theme & cache",
+              accentColor = Color.White,
+              onClick = { section = SettingsHubSection.PREFERENCES },
+            )
+            Box(modifier = Modifier.fillMaxWidth().height(1.dp).background(Color.White.copy(alpha = 0.06f)))
+            SettingsHubRow(
+              icon = Icons.Rounded.Info,
+              title = "About",
+              subtitle = "Engine info, Support Hub & release notes",
+              trailingText = "v${BuildConfig.VERSION_NAME}",
+              accentColor = Color(0xFFA7F3D0),
+              onClick = { section = SettingsHubSection.ABOUT },
+            )
+          }
+
+          Text(
+            text = "Crafted for Pure Rhythm • v${BuildConfig.VERSION_NAME}",
+            color = Color.White.copy(alpha = 0.44f),
+            fontSize = 11.sp,
+            modifier = Modifier.align(Alignment.CenterHorizontally).padding(top = 4.dp),
+          )
+        }
+      }
+
+      SettingsHubSection.AI_HUB -> {
+        Column(
           modifier = Modifier
-            .clip(CircleShape)
-            .background(if (selected) accentColor else Color.White.copy(alpha = 0.08f))
-            .clickable { vm.setPaletteMode(mode) }
-            .padding(horizontal = 14.dp, vertical = 7.dp),
+            .fillMaxWidth()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 20.dp, vertical = 8.dp)
+            .padding(bottom = 28.dp),
+          verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-          Text(mode.label, color = if (selected) Color(0xFF0A0A0D) else Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+          SettingsSubHeader(title = "AI Hub", onBack = { section = SettingsHubSection.HUB })
+          Text(
+            text = "Instant Smart Mood Mixes & Flow",
+            color = Color.White,
+            fontSize = 15.sp,
+            fontWeight = FontWeight.Bold,
+          )
+          Button(
+            onClick = {
+              vm.updateModals { it.copy(showSettingsSheet = false) }
+              vm.collapsePlayer()
+              vm.selectTab(AppTab.MUSIC_FLOW)
+            },
+            shape = CircleShape,
+            colors = ButtonDefaults.buttonColors(containerColor = accentColor, contentColor = Color(0xFF120408)),
+            modifier = Modifier.fillMaxWidth(),
+          ) {
+            Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(6.dp))
+            Text("Launch Music Flow (For You)", fontWeight = FontWeight.Bold)
+          }
+          Text(
+            text = "Launch a curated mood queue tuned from the catalog metadata.",
+            color = Color.White.copy(alpha = 0.62f),
+            fontSize = 12.sp,
+          )
+          Row(
+            modifier = Modifier.horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+          ) {
+            listOf(
+              HomeCategory.WORKOUT,
+              HomeCategory.FEEL_GOOD,
+              HomeCategory.ENERGIZED,
+              HomeCategory.RELAX,
+              HomeCategory.FOCUS,
+              HomeCategory.SLEEP,
+            ).forEach { moodCat ->
+              Box(
+                modifier = Modifier
+                  .clip(CircleShape)
+                  .background(accentColor.copy(alpha = 0.18f))
+                  .border(1.dp, accentColor.copy(alpha = 0.45f), CircleShape)
+                  .clickable {
+                    val pool = categorizeSongs(catalog.songs, moodCat)
+                    vm.selectHomeCategory(moodCat)
+                    vm.selectTab(AppTab.HOME)
+                    if (pool.isNotEmpty()) vm.playSong(pool.first(), pool, openExpanded = false)
+                    vm.updateModals { it.copy(showSettingsSheet = false) }
+                    vm.showToast("Loaded ${moodCat.label} Smart Mix")
+                  }
+                  .padding(horizontal = 14.dp, vertical = 8.dp),
+              ) {
+                Text("${moodCat.label} Mix", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+              }
+            }
+          }
+
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
+            Column(modifier = Modifier.weight(1f)) {
+              Text("Auto-open Lyrics on play", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+              Text("Fetches synced LRC lyrics automatically", color = Color.White.copy(alpha = 0.56f), fontSize = 11.sp)
+            }
+            Switch(checked = catalog.autoShowLyrics, onCheckedChange = { vm.setAutoShowLyrics(it) })
+          }
+
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
+            Column(modifier = Modifier.weight(1f)) {
+              Text("8D Spatial Orbit Audio", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+              Text("Real-time headphone pan DSP circuit", color = Color.White.copy(alpha = 0.56f), fontSize = 11.sp)
+            }
+            Switch(checked = playback.is8DEnabled, onCheckedChange = { vm.toggle8DMode() })
+          }
+        }
+      }
+
+      SettingsHubSection.EXTENSIONS -> {
+        Column(
+          modifier = Modifier
+            .fillMaxWidth()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 20.dp, vertical = 8.dp)
+            .padding(bottom = 28.dp),
+          verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+          SettingsSubHeader(title = "Extensions", onBack = { section = SettingsHubSection.HUB })
+
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
+            Column(modifier = Modifier.weight(1f)) {
+              Text("8D Spatial Panning DSP", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+              Text("Stereo spatial rotation active in ExoPlayer pipeline", color = Color.White.copy(alpha = 0.56f), fontSize = 11.sp)
+            }
+            Switch(checked = playback.is8DEnabled, onCheckedChange = { vm.toggle8DMode() })
+          }
+
+          SettingsOptionChips(
+            title = "Visualizer Spectrum Palette",
+            options = VisualizerTheme.entries.map { it to it.label },
+            selected = catalog.visualizerTheme,
+            accentColor = accentColor,
+            onSelect = vm::setVisualizerTheme,
+          )
+
+          SettingsOptionChips(
+            title = "Dynamic UI Palette Style",
+            options = DynamicPaletteMode.entries.map { it to it.label },
+            selected = catalog.paletteMode,
+            accentColor = accentColor,
+            onSelect = vm::setPaletteMode,
+          )
+
+          Button(
+            onClick = {
+              vm.updateModals { it.copy(showSettingsSheet = false) }
+              vm.collapsePlayer()
+              vm.selectTab(AppTab.LISTEN_TOGETHER)
+            },
+            shape = CircleShape,
+            colors = ButtonDefaults.buttonColors(containerColor = accentColor, contentColor = Color(0xFF0A0A0D)),
+            modifier = Modifier.fillMaxWidth(),
+          ) {
+            Text("Open Listen Together Sync", fontWeight = FontWeight.Bold)
+          }
+        }
+      }
+
+      SettingsHubSection.WRAPPED -> {
+        val samplePool = remember(catalog.recentSongs, catalog.songs) {
+          catalog.recentSongs.ifEmpty { catalog.songs }
+        }
+        val topArtists = remember(samplePool) {
+          samplePool.groupingBy { it.resolvedArtist }.eachCount().entries.sortedByDescending { it.value }.take(4)
+        }
+        Column(
+          modifier = Modifier
+            .fillMaxWidth()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 20.dp, vertical = 8.dp)
+            .padding(bottom = 28.dp),
+          verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+          SettingsSubHeader(title = "RhythmX Wrapped 2026", onBack = { section = SettingsHubSection.HUB })
+
+          Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            listOf(
+              "Recent" to catalog.recentSongs.size.toString(),
+              "Liked" to catalog.likedIds.size.toString(),
+              "Offline" to catalog.downloadedSongs.size.toString(),
+            ).forEach { (lbl, valStr) ->
+              Column(
+                modifier = Modifier
+                  .weight(1f)
+                  .clip(RoundedCornerShape(18.dp))
+                  .background(Color.White.copy(alpha = 0.06f))
+                  .border(1.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(18.dp))
+                  .padding(12.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+              ) {
+                Text(valStr, color = accentColor, fontSize = 20.sp, fontWeight = FontWeight.Black)
+                Text(lbl, color = Color.White.copy(alpha = 0.65f), fontSize = 11.sp)
+              }
+            }
+          }
+
+          Text("Top Artists in Your Orbit", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+          if (topArtists.isEmpty()) {
+            Text("Play a few tracks to build your live Wrapped profile.", color = Color.White.copy(alpha = 0.56f), fontSize = 12.sp)
+          } else {
+            topArtists.forEachIndexed { idx, entry ->
+              Row(
+                modifier = Modifier
+                  .fillMaxWidth()
+                  .clip(RoundedCornerShape(14.dp))
+                  .background(Color.White.copy(alpha = 0.05f))
+                  .padding(horizontal = 12.dp, vertical = 10.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+              ) {
+                Text("${idx + 1}. ${entry.key}", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                Text("${entry.value} tracks", color = accentColor, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+              }
+            }
+          }
+
+          if (samplePool.isNotEmpty()) {
+            Button(
+              onClick = {
+                vm.playSong(samplePool.first(), samplePool, openExpanded = true)
+                vm.updateModals { it.copy(showSettingsSheet = false) }
+              },
+              shape = CircleShape,
+              colors = ButtonDefaults.buttonColors(containerColor = accentColor, contentColor = Color(0xFF0A0A0D)),
+              modifier = Modifier.fillMaxWidth(),
+            ) {
+              Text("Replay Your #1 Track", fontWeight = FontWeight.Bold)
+            }
+          }
+        }
+      }
+
+      SettingsHubSection.PREFERENCES -> {
+        Column(
+          modifier = Modifier
+            .fillMaxWidth()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 20.dp, vertical = 8.dp)
+            .padding(bottom = 28.dp),
+          verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+          SettingsSubHeader(title = "Audio & Visual Preferences", onBack = { section = SettingsHubSection.HUB })
+
+          if (authUser != null) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+              OutlinedTextField(
+                value = profileName,
+                onValueChange = { profileName = it },
+                label = { Text("Artist / Listener Name") },
+                singleLine = true,
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.weight(1f),
+              )
+              Button(
+                onClick = {
+                  scope.launch {
+                    runCatching { vm.authManager.updateProfile(profileName) }
+                      .onSuccess { vm.showToast("Profile updated") }
+                      .onFailure { vm.showToast(it.message ?: "Failed") }
+                  }
+                },
+                colors = ButtonDefaults.buttonColors(containerColor = accentColor, contentColor = Color(0xFF0A0A0D)),
+              ) { Text("Save") }
+            }
+          }
+
+          SettingsOptionChips(
+            title = "Dynamic Palette Style",
+            options = DynamicPaletteMode.entries.map { it to it.label },
+            selected = catalog.paletteMode,
+            accentColor = accentColor,
+            onSelect = vm::setPaletteMode,
+          )
+
+          SettingsOptionChips(
+            title = "Visualizer Spectrum Palette",
+            options = VisualizerTheme.entries.map { it to it.label },
+            selected = catalog.visualizerTheme,
+            accentColor = accentColor,
+            onSelect = vm::setVisualizerTheme,
+          )
+
+          SettingsOptionChips(
+            title = "Streaming Audio Quality",
+            options = StreamingQuality.entries.map { it to it.label },
+            selected = catalog.streamingQuality,
+            accentColor = accentColor,
+            onSelect = vm::setStreamingQuality,
+          )
+
+          Column {
+            Text("Crossfade Envelope: ${catalog.crossfadeSeconds}s", fontWeight = FontWeight.Bold, fontSize = 14.sp, color = Color.White)
+            Slider(
+              value = catalog.crossfadeSeconds.toFloat(),
+              onValueChange = { vm.setCrossfadeSeconds(it.toInt()) },
+              valueRange = 0f..12f,
+              steps = 11,
+              colors = SliderDefaults.colors(thumbColor = accentColor, activeTrackColor = accentColor),
+            )
+          }
+
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
+            Text("Auto-open Lyrics view on play", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
+            Switch(checked = catalog.autoShowLyrics, onCheckedChange = { vm.setAutoShowLyrics(it) })
+          }
+
+          OutlinedButton(
+            onClick = vm::clearLocalCache,
+            shape = RoundedCornerShape(16.dp),
+            modifier = Modifier.fillMaxWidth(),
+          ) {
+            Icon(Icons.Rounded.DeleteSweep, contentDescription = null)
+            Spacer(Modifier.width(8.dp))
+            Text("Clear Audio & Artwork Cache")
+          }
+
+          if (authUser != null) {
+            TextButton(
+              onClick = { confirmDeleteAccount = true },
+              modifier = Modifier.fillMaxWidth(),
+            ) {
+              Text("Delete Account & Data", color = Color(0xFFFB7185), fontWeight = FontWeight.Bold)
+            }
+          }
+        }
+      }
+
+      SettingsHubSection.ABOUT -> {
+        Column(
+          modifier = Modifier
+            .fillMaxWidth()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 20.dp, vertical = 8.dp)
+            .padding(bottom = 28.dp),
+          verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+          SettingsSubHeader(title = "About RhythmX", onBack = { section = SettingsHubSection.HUB })
+
+          Column(
+            modifier = Modifier
+              .fillMaxWidth()
+              .clip(RoundedCornerShape(20.dp))
+              .background(Color.White.copy(alpha = 0.06f))
+              .border(1.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(20.dp))
+              .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+          ) {
+            Text("RhythmX Native Android", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+            Text("Version ${BuildConfig.VERSION_NAME}", color = accentColor, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+            Text(
+              text = "Built purely with Kotlin, Jetpack Compose, Haze Liquid Glass, ExoPlayer Media3, 4096-pt FFT DSP, and Pusher WebSockets.",
+              color = Color.White.copy(alpha = 0.65f),
+              fontSize = 12.sp,
+              lineHeight = 17.sp,
+            )
+          }
+
+          OutlinedButton(
+            onClick = onOpenSupport,
+            shape = RoundedCornerShape(16.dp),
+            modifier = Modifier.fillMaxWidth(),
+          ) {
+            Icon(Icons.AutoMirrored.Rounded.HelpOutline, contentDescription = null)
+            Spacer(Modifier.width(8.dp))
+            Text("Open Support Hub & Feedback")
+          }
         }
       }
     }
-
-    Text("Visualizer Spectrum Palette", fontWeight = FontWeight.Bold, fontSize = 14.sp)
-    Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-      VisualizerTheme.entries.forEach { t ->
-        val selected = catalog.visualizerTheme == t
-        Box(
-          modifier = Modifier
-            .clip(CircleShape)
-            .background(if (selected) accentColor else Color.White.copy(alpha = 0.08f))
-            .clickable { vm.setVisualizerTheme(t) }
-            .padding(horizontal = 14.dp, vertical = 7.dp),
-        ) {
-          Text(t.label, color = if (selected) Color(0xFF0A0A0D) else Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-        }
-      }
-    }
-
-    Text("Streaming Audio Quality", fontWeight = FontWeight.Bold, fontSize = 14.sp)
-    Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-      StreamingQuality.entries.forEach { q ->
-        val selected = catalog.streamingQuality == q
-        Box(
-          modifier = Modifier
-            .clip(CircleShape)
-            .background(if (selected) accentColor else Color.White.copy(alpha = 0.08f))
-            .clickable { vm.setStreamingQuality(q) }
-            .padding(horizontal = 14.dp, vertical = 7.dp),
-        ) {
-          Text(q.label, color = if (selected) Color(0xFF0A0A0D) else Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-        }
-      }
-    }
-
-    Column {
-      Text("Crossfade Envelope: ${catalog.crossfadeSeconds}s", fontWeight = FontWeight.Bold, fontSize = 14.sp)
-      Slider(
-        value = catalog.crossfadeSeconds.toFloat(),
-        onValueChange = { vm.setCrossfadeSeconds(it.toInt()) },
-        valueRange = 0f..12f,
-        steps = 11,
-        colors = SliderDefaults.colors(thumbColor = accentColor, activeTrackColor = accentColor),
-      )
-    }
-
-    Row(
-      modifier = Modifier.fillMaxWidth(),
-      horizontalArrangement = Arrangement.SpaceBetween,
-      verticalAlignment = Alignment.CenterVertically,
-    ) {
-      Text("Auto-open Lyrics view on play", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-      Switch(checked = catalog.autoShowLyrics, onCheckedChange = { vm.setAutoShowLyrics(it) })
-    }
-
-    OutlinedButton(
-      onClick = onOpenSupport,
-      shape = RoundedCornerShape(16.dp),
-      modifier = Modifier.fillMaxWidth(),
-    ) {
-      Icon(Icons.AutoMirrored.Rounded.HelpOutline, contentDescription = null)
-      Spacer(Modifier.width(8.dp))
-      Text("Support Hub & Feedback")
-    }
-
-    if (authUser != null) {
-      TextButton(
-        onClick = { confirmDeleteAccount = true },
-        modifier = Modifier.fillMaxWidth(),
-      ) {
-        Text("Delete Account & Data", color = Color(0xFFFB7185), fontWeight = FontWeight.Bold)
-      }
-    }
-
-    Text(
-      text = "RhythmX Native 2.0.0 • Jetpack Compose + Media3",
-      color = Color.White.copy(alpha = 0.45f),
-      fontSize = 11.sp,
-    )
   }
 
   if (confirmDeleteAccount) {
@@ -728,6 +1206,95 @@ private fun SettingsSheetContent(
         TextButton(onClick = { confirmDeleteAccount = false }) { Text("Cancel") }
       },
     )
+  }
+}
+
+@Composable
+private fun SettingsSubHeader(
+  title: String,
+  onBack: () -> Unit,
+) {
+  Row(
+    modifier = Modifier.fillMaxWidth(),
+    verticalAlignment = Alignment.CenterVertically,
+    horizontalArrangement = Arrangement.spacedBy(6.dp),
+  ) {
+    IconButton(onClick = onBack, modifier = Modifier.size(34.dp)) {
+      Icon(Icons.AutoMirrored.Rounded.KeyboardArrowLeft, contentDescription = "Back", tint = Color.White)
+    }
+    Text(title, color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Black)
+  }
+}
+
+@Composable
+private fun SettingsHubRow(
+  icon: ImageVector,
+  title: String,
+  subtitle: String,
+  accentColor: Color,
+  trailingText: String? = null,
+  onClick: () -> Unit,
+) {
+  Row(
+    modifier = Modifier
+      .fillMaxWidth()
+      .clickable(onClick = onClick)
+      .padding(horizontal = 16.dp, vertical = 14.dp),
+    verticalAlignment = Alignment.CenterVertically,
+    horizontalArrangement = Arrangement.spacedBy(12.dp),
+  ) {
+    Box(
+      modifier = Modifier
+        .size(36.dp)
+        .clip(RoundedCornerShape(12.dp))
+        .background(accentColor.copy(alpha = 0.16f)),
+      contentAlignment = Alignment.Center,
+    ) {
+      Icon(icon, contentDescription = null, tint = accentColor, modifier = Modifier.size(19.dp))
+    }
+    Column(modifier = Modifier.weight(1f)) {
+      Text(title, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+      Text(subtitle, color = Color.White.copy(alpha = 0.56f), fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+    if (!trailingText.isNullOrBlank()) {
+      Text(trailingText, color = Color.White.copy(alpha = 0.56f), fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+    }
+    Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = Color.White.copy(alpha = 0.5f))
+  }
+}
+
+@Composable
+private fun <T> SettingsOptionChips(
+  title: String,
+  options: List<Pair<T, String>>,
+  selected: T,
+  accentColor: Color,
+  onSelect: (T) -> Unit,
+) {
+  Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Text(title, fontWeight = FontWeight.Bold, fontSize = 14.sp, color = Color.White)
+    Row(
+      modifier = Modifier.horizontalScroll(rememberScrollState()),
+      horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+      options.forEach { (item, label) ->
+        val isSelected = selected == item
+        Box(
+          modifier = Modifier
+            .clip(CircleShape)
+            .background(if (isSelected) accentColor else Color.White.copy(alpha = 0.08f))
+            .clickable { onSelect(item) }
+            .padding(horizontal = 14.dp, vertical = 7.dp),
+        ) {
+          Text(
+            text = label,
+            color = if (isSelected) Color(0xFF0A0A0D) else Color.White,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Bold,
+          )
+        }
+      }
+    }
   }
 }
 
@@ -801,7 +1368,7 @@ private fun QueueSheetContent(
     }
     Spacer(Modifier.height(10.dp))
     LazyColumn(modifier = Modifier.fillMaxWidth().heightIn(max = 380.dp)) {
-      items(playback.queue, key = { "q-${it.songKey}" }) { s ->
+      itemsIndexed(playback.queue, key = { idx, s -> "q-$idx-${s.songKey}" }) { _, s ->
         val active = playback.currentSong?.songKey == s.songKey
         Row(
           modifier = Modifier
@@ -843,6 +1410,7 @@ private fun AudioControlsSheetContent(
   onToggleMute: () -> Unit,
   onSelectPalette: (DynamicPaletteMode) -> Unit,
   onSelectVisualizerTheme: (VisualizerTheme) -> Unit,
+  onOpenSongDna: () -> Unit = {},
 ) {
   Column(
     modifier = Modifier
@@ -884,19 +1452,30 @@ private fun AudioControlsSheetContent(
     }
 
     Text("Dynamic Palette", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = Color.White.copy(alpha = 0.7f))
-    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-      DynamicPaletteMode.entries.forEach { mode ->
-        val selected = paletteMode == mode
-        Box(
-          modifier = Modifier
-            .weight(1f)
-            .clip(RoundedCornerShape(10.dp))
-            .background(if (selected) Color.White else Color.White.copy(alpha = 0.07f))
-            .clickable { onSelectPalette(mode) }
-            .padding(vertical = 7.dp),
-          contentAlignment = Alignment.Center,
-        ) {
-          Text(mode.label.uppercase(), color = if (selected) Color(0xFF120408) else Color.White.copy(alpha = 0.72f), fontSize = 9.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+      DynamicPaletteMode.entries.chunked(3).forEach { rowModes ->
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+          rowModes.forEach { mode ->
+            val selected = paletteMode == mode
+            Box(
+              modifier = Modifier
+                .weight(1f)
+                .clip(RoundedCornerShape(10.dp))
+                .background(if (selected) Color.White else Color.White.copy(alpha = 0.07f))
+                .clickable { onSelectPalette(mode) }
+                .padding(vertical = 8.dp, horizontal = 4.dp),
+              contentAlignment = Alignment.Center,
+            ) {
+              Text(
+                text = mode.label.uppercase(),
+                color = if (selected) Color(0xFF120408) else Color.White.copy(alpha = 0.78f),
+                fontSize = 10.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+              )
+            }
+          }
         }
       }
     }
@@ -935,6 +1514,213 @@ private fun AudioControlsSheetContent(
           Text("${sp}x", color = if (selected) Color(0xFF120408) else Color.White, fontWeight = FontWeight.Bold)
         }
       }
+    }
+
+    Button(
+      onClick = onOpenSongDna,
+      shape = CircleShape,
+      colors = ButtonDefaults.buttonColors(containerColor = Color.White.copy(alpha = 0.12f), contentColor = Color.White),
+      modifier = Modifier.fillMaxWidth(),
+    ) {
+      Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = accentColor, modifier = Modifier.size(16.dp))
+      Spacer(Modifier.width(8.dp))
+      Text("Inspect Song DNA & Credits", fontWeight = FontWeight.Bold)
+    }
+  }
+}
+
+/**
+ * Echo-Music Song DNA Slide-Up Sheet: artwork hero, performers/writers, release metadata,
+ * sound engine telemetry, Behind-the-Track story, and Wikipedia artist bio.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun SongDnaSheetContent(
+  song: SongDto,
+  lyricsInsights: LyricsInsightsSlice,
+  crossfadeSeconds: Int,
+  is8DEnabled: Boolean,
+  isFollowed: Boolean,
+  accentColor: Color,
+  resolveUrl: (String?) -> String,
+  onToggleFollow: () -> Unit,
+  onClose: () -> Unit,
+) {
+  val context = LocalContext.current
+  val insights = lyricsInsights.insights
+  val artUrl = resolveUrl(insights?.artworkUrl ?: song.imageUrl).takeIf { it.isNotBlank() }
+
+  Column(
+    modifier = Modifier
+      .fillMaxWidth()
+      .verticalScroll(rememberScrollState())
+      .padding(horizontal = 20.dp, vertical = 10.dp)
+      .padding(bottom = 28.dp),
+    verticalArrangement = Arrangement.spacedBy(14.dp),
+  ) {
+    Row(
+      modifier = Modifier.fillMaxWidth(),
+      horizontalArrangement = Arrangement.SpaceBetween,
+      verticalAlignment = Alignment.CenterVertically,
+    ) {
+      Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = accentColor, modifier = Modifier.size(20.dp))
+        Text("Song DNA", fontSize = 22.sp, fontWeight = FontWeight.Black, color = Color.White)
+      }
+      IconButton(onClick = onClose) {
+        Icon(Icons.Rounded.Close, contentDescription = "Close", tint = Color.White.copy(alpha = 0.7f))
+      }
+    }
+
+    // Track Hero Card
+    Row(
+      modifier = Modifier
+        .fillMaxWidth()
+        .clip(RoundedCornerShape(20.dp))
+        .background(Color.White.copy(alpha = 0.06f))
+        .border(1.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(20.dp))
+        .padding(14.dp),
+      horizontalArrangement = Arrangement.spacedBy(14.dp),
+      verticalAlignment = Alignment.CenterVertically,
+    ) {
+      RhythmArtwork(
+        imageUrl = artUrl,
+        title = song.cleanTitle,
+        accentColor = accentColor,
+        modifier = Modifier.size(72.dp).clip(RoundedCornerShape(14.dp)),
+      )
+      Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        Text(song.cleanTitle, color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.ExtraBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        Text(insights?.artistName ?: song.resolvedArtist, color = Color.White.copy(alpha = 0.72f), fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        val albumLabel = insights?.albumName ?: song.language
+        Text(albumLabel, color = accentColor, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+      }
+      Box(
+        modifier = Modifier
+          .clip(CircleShape)
+          .background(if (isFollowed) Brush.horizontalGradient(listOf(RhythmRed, RhythmRose)) else Brush.horizontalGradient(listOf(Color.White.copy(alpha = 0.12f), Color.White.copy(alpha = 0.12f))))
+          .clickable(onClick = onToggleFollow)
+          .padding(horizontal = 12.dp, vertical = 6.dp),
+      ) {
+        Text(if (isFollowed) "Following" else "+ Follow", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+      }
+    }
+
+    // Metadata Tags
+    val dnaTags = buildList {
+      insights?.albumName?.let { add("Album" to it) }
+      insights?.genre?.let { add("Genre" to it) }
+      insights?.releaseYear?.let { add("Released" to it) }
+      insights?.country?.let { add("Origin" to it) }
+      add("Language" to song.language)
+      if (!song.mood.isNullOrBlank()) add("Mood" to song.mood)
+    }
+    FlowRow(
+      horizontalArrangement = Arrangement.spacedBy(8.dp),
+      verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+      dnaTags.forEach { (k, v) ->
+        Column(
+          modifier = Modifier
+            .clip(RoundedCornerShape(14.dp))
+            .background(Color.White.copy(alpha = 0.06f))
+            .border(1.dp, Color.White.copy(alpha = 0.1f), RoundedCornerShape(14.dp))
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        ) {
+          Text(k.uppercase(), color = Color.White.copy(alpha = 0.48f), fontSize = 9.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.8.sp)
+          Text(v, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+        }
+      }
+    }
+
+    // Performers & Credits
+    val credits = insights?.performers.orEmpty().ifEmpty { listOf(song.resolvedArtist) }
+    Column(
+      modifier = Modifier
+        .fillMaxWidth()
+        .clip(RoundedCornerShape(18.dp))
+        .background(Color.White.copy(alpha = 0.05f))
+        .border(1.dp, Color.White.copy(alpha = 0.1f), RoundedCornerShape(18.dp))
+        .padding(14.dp),
+      verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+      Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Icon(Icons.Rounded.Album, contentDescription = null, tint = accentColor, modifier = Modifier.size(16.dp))
+        Text("Performers & Sound Engine", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+      }
+      FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        credits.forEach { person ->
+          Box(
+            modifier = Modifier
+              .clip(CircleShape)
+              .background(accentColor.copy(alpha = 0.16f))
+              .border(1.dp, accentColor.copy(alpha = 0.35f), CircleShape)
+              .padding(horizontal = 10.dp, vertical = 5.dp),
+          ) {
+            Text(person, color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+          }
+        }
+      }
+      val lyricsBadge = lyricsInsights.lyricsProvider?.uppercase() ?: if (lyricsInsights.lyrics.isNotEmpty()) "LRC" else "Scanning"
+      val crossfadeText = if (crossfadeSeconds > 0) "${crossfadeSeconds}s Equal-Power" else "Gapless Direct"
+      val dspText = if (is8DEnabled) "8D Orbit Active" else "Stereo Hi-Fi"
+      Text(
+        text = "DSP: $dspText • Fade: $crossfadeText • Lyrics: $lyricsBadge",
+        color = Color.White.copy(alpha = 0.6f),
+        fontSize = 11.sp,
+      )
+    }
+
+    // Behind the Track
+    val story = insights?.songStory
+    if (!story.isNullOrBlank()) {
+      Column(
+        modifier = Modifier
+          .fillMaxWidth()
+          .clip(RoundedCornerShape(18.dp))
+          .background(Color.White.copy(alpha = 0.05f))
+          .border(1.dp, Color.White.copy(alpha = 0.1f), RoundedCornerShape(18.dp))
+          .padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+      ) {
+        Text("Behind the Track", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+        Text(story, color = Color.White.copy(alpha = 0.76f), fontSize = 12.sp, lineHeight = 18.sp)
+      }
+    }
+
+    // Artist Bio
+    val bio = insights?.artistBio
+    if (!bio.isNullOrBlank()) {
+      Column(
+        modifier = Modifier
+          .fillMaxWidth()
+          .clip(RoundedCornerShape(18.dp))
+          .background(Color.White.copy(alpha = 0.05f))
+          .border(1.dp, Color.White.copy(alpha = 0.1f), RoundedCornerShape(18.dp))
+          .padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+      ) {
+        Text("Artist Biography", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+        Text(bio, color = Color.White.copy(alpha = 0.76f), fontSize = 12.sp, lineHeight = 18.sp)
+        val wiki = insights.wikiUrl
+        if (!wiki.isNullOrBlank()) {
+          Row(
+            modifier = Modifier
+              .clip(CircleShape)
+              .clickable {
+                runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(wiki))) }
+              }
+              .padding(vertical = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+          ) {
+            Text("Read full article on Wikipedia", color = accentColor, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            Icon(Icons.AutoMirrored.Rounded.OpenInNew, contentDescription = null, tint = accentColor, modifier = Modifier.size(13.dp))
+          }
+        }
+      }
+    } else if (lyricsInsights.isLoadingInsights) {
+      Text("Resolving deep Song DNA & Wikipedia notes...", color = Color.White.copy(alpha = 0.56f), fontSize = 12.sp)
     }
   }
 }

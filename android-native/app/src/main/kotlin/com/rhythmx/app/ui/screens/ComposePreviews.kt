@@ -3,6 +3,7 @@ package com.rhythmx.app.ui.screens
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.tooling.preview.Preview
@@ -15,8 +16,6 @@ import com.rhythmx.app.ui.CatalogSlice
 import com.rhythmx.app.ui.LyricsInsightsSlice
 import com.rhythmx.app.ui.PlaybackSlice
 import com.rhythmx.app.ui.components.BottomChromesDock
-import com.rhythmx.app.ui.components.FloatingMenuIsland
-import com.rhythmx.app.ui.components.FloatingMenuTileSpec
 import com.rhythmx.app.ui.theme.Rgb
 import com.rhythmx.app.ui.theme.RhythmXTheme
 import com.rhythmx.app.ui.theme.generateDynamicThemeColors
@@ -66,15 +65,6 @@ fun HomeScreenPreview() {
         onOpenSettings = {},
         onOpenAuth = {},
       )
-      FloatingMenuIsland(
-        title = "Menu",
-        currentSong = PREVIEW_SONGS[1],
-        isPlaying = true,
-        artUrl = null,
-        items = listOf(FloatingMenuTileSpec("All Songs", true) {}),
-        onExpandPlayer = {},
-        modifier = Modifier.align(Alignment.TopCenter),
-      )
       BottomChromesDock(
         activeTab = AppTab.HOME,
         isDockCollapsed = false,
@@ -82,7 +72,8 @@ fun HomeScreenPreview() {
         currentSong = PREVIEW_SONGS[1],
         isPlaying = true,
         isBuffering = false,
-        progress = 0.42f,
+        positionMsFlow = remember { kotlinx.coroutines.flow.MutableStateFlow(42_000L) },
+        durationMsFlow = remember { kotlinx.coroutines.flow.MutableStateFlow(211_000L) },
         isLiked = true,
         likeCount = 2,
         artUrl = null,
@@ -111,10 +102,10 @@ fun ExpandedVisualizerPreview() {
         currentSong = PREVIEW_SONGS[2],
         queue = PREVIEW_SONGS,
         isPlaying = true,
-        positionMs = 42_000L,
-        durationMs = 211_000L,
         playerViewMode = PlayerViewMode.VISUALIZER,
       ),
+      positionMsFlow = remember { kotlinx.coroutines.flow.MutableStateFlow(42_000L) },
+      durationMsFlow = remember { kotlinx.coroutines.flow.MutableStateFlow(211_000L) },
       catalog = CatalogSlice(songs = PREVIEW_SONGS),
       lyricsInsights = LyricsInsightsSlice(),
       reactions = emptyList(),

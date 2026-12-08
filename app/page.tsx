@@ -164,6 +164,14 @@ export default function Home() {
   const currentSlide = ONBOARDING_SLIDES[activeSlide];
   const isAutoPlaying = !isPaused;
 
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const params = new URLSearchParams(window.location.search);
+    if (params.has('party') || params.has('song')) {
+      window.location.replace(`/player${window.location.search}`);
+    }
+  }, []);
+
   const goToSlide = useCallback((nextIndex: number, dir?: number) => {
     const normalized = (nextIndex + ONBOARDING_SLIDES.length) % ONBOARDING_SLIDES.length;
     if (normalized === activeSlide) return;

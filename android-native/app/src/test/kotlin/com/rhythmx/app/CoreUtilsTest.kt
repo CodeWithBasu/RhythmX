@@ -1,10 +1,21 @@
 package com.rhythmx.app
 
 import androidx.compose.ui.graphics.Color
+import androidx.media3.common.C
+import androidx.media3.common.audio.AudioProcessor.AudioFormat
 import com.rhythmx.app.audio.SpectrumAnd8DAudioProcessor
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import kotlin.math.PI
+import kotlin.math.sin
 import com.rhythmx.app.data.RhythmXApi
 import com.rhythmx.app.model.DynamicPaletteMode
+import com.rhythmx.app.model.EqualPowerCurve
+import com.rhythmx.app.model.HomeCategory
+import com.rhythmx.app.model.MetadataCleaner
 import com.rhythmx.app.model.SongDto
+import com.rhythmx.app.model.categorizeSongs
+import com.rhythmx.app.model.extractPartyRoomId
 import com.rhythmx.app.ui.theme.Rgb
 import com.rhythmx.app.ui.theme.deriveSeededRgb
 import com.rhythmx.app.ui.theme.generateDynamicThemeColors
@@ -83,5 +94,134 @@ class CoreUtilsTest {
     assertEquals(0, decoded[1].likesCount)
     assertEquals("/api/songs/69af0a81/stream", decoded[2].url)
     assertTrue(api.resolveStreamUrl(decoded[0]).endsWith("/songs/Aankh%20Marey%20Simmba.mp3"))
+  }
+
+  @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+  @Test
+  fun `audio processor resolves distinct bass vs treble rhythm peaks via 4096-pt FFT`() {
+    val processor = SpectrumAnd8DAudioProcessor()
+    processor.configure(AudioFormat(44100, 2, C.ENCODING_PCM_16BIT))
+    processor.flush()
+
+    // Feed 80 Hz kick-drum bass sine wave (~4600 stereo frames = > 4096 FFT window)
+    val frames = 4608
+    val buf = ByteBuffer.allocateDirect(frames * 4).order(ByteOrder.LITTLE_ENDIAN)
+    for (i in 0 until frames) {
+      val s = (sin(2.0 * PI * 80.0 * i / 44100.0) * 26000.0).toInt().toShort()
+      buf.putShort(s)
+      buf.putShort(s)
+    }
+    buf.flip()
+    processor.queueInput(buf)
+
+    val out = FloatArray(SpectrumAnd8DAudioProcessor.BAND_COUNT)
+    processor.readTargetBandsAt(System.nanoTime() + 500_000_000L, out)
+    val bassAvg = out.slice(4..16).average()
+    val trebleAvg = out.slice(45..60).average()
+    assertTrue("Expected 80 Hz bass energy ($bassAvg) > treble ($trebleAvg)", bassAvg > trebleAvg + 0.15)
+  }
+
+  @Test
+  fun `categorizeSongs populates all 11 mood pills cleanly without duplicates`() {
+    val catalog = listOf(
+      SongDto(id = "1", title = "Gym Beast Power", artist = "Badshah", language = "Hindi", mood = "Workout", duration = 200.0),
+      SongDto(id = "2", title = "Bom Diggy Diggy", artist = "Zack Knight", language = "Hindi", mood = "Feel Good", duration = 210.0),
+      SongDto(id = "3", title = "Kala Chashma Remix", artist = "Amar Arshi", language = "Hindi", mood = "Energized", duration = 190.0),
+      SongDto(id = "4", title = "Sukoon Acoustic", artist = "Arijit", language = "Hindi", mood = "Relief", duration = 220.0),
+      SongDto(id = "5", title = "Flight Chill Lofi", artist = "Mellow", language = "English", mood = "Relax", duration = 180.0),
+      SongDto(id = "6", title = "Tum Hi Ho", artist = "Arijit Singh", language = "Hindi", mood = "Romance", duration = 250.0),
+      SongDto(id = "7", title = "Saturday Club Party", artist = "Indeep Bakshi", language = "Hindi", mood = "Party", duration = 205.0),
+      SongDto(id = "8", title = "Highway Drive", artist = "Coastal", language = "English", mood = "Commute", duration = 230.0),
+      SongDto(id = "9", title = "Channa Mereya", artist = "Arijit Singh", language = "Hindi", mood = "Sad", duration = 260.0),
+      SongDto(id = "10", title = "Deep Ambient Focus", artist = "Synth", language = "English", mood = "Focus", duration = 240.0),
+      SongDto(id = "11", title = "Midnight Dream", artist = "Luna", language = "English", mood = "Sleep", duration = 270.0),
+      SongDto(id = "12", title = "Raatan Lambiyan", artist = "Jubin", language = "Hindi", mood = null, duration = 230.0),
+    )
+
+    assertEquals(12, HomeCategory.entries.size)
+    assertEquals(catalog.size, categorizeSongs(catalog, HomeCategory.ALL).size)
+
+    HomeCategory.entries.forEach { cat ->
+      val result = categorizeSongs(catalog, cat)
+      assertTrue("Expected non-empty mix for ${cat.label}", result.isNotEmpty())
+      assertEquals("Duplicate track in ${cat.label}", result.size, result.distinctBy { it.songKey }.size)
+    }
+
+    assertTrue(categorizeSongs(catalog, HomeCategory.WORKOUT).any { it.id == "1" })
+    assertTrue(categorizeSongs(catalog, HomeCategory.ROMANCE).any { it.id == "6" })
+    assertTrue(categorizeSongs(catalog, HomeCategory.SAD).any { it.id == "9" })
+  }
+
+  @Test
+  fun `extractPartyRoomId parses raw ids, web urls, custom schemes, and share text`() {
+    val roomId = "69af0a81b3d2c1e4f5a67890"
+    assertEquals(roomId, extractPartyRoomId(roomId))
+    assertEquals(roomId, extractPartyRoomId("https://rhythm-x.vercel.app/player?party=$roomId"))
+    assertEquals(roomId, extractPartyRoomId("https://rhythm-x.vercel.app/?party=$roomId&web=1"))
+    assertEquals(roomId, extractPartyRoomId("rhythmx://listen?party=$roomId"))
+    assertEquals(roomId, extractPartyRoomId("rhythmx://party/$roomId"))
+    assertEquals(roomId, extractPartyRoomId("Join my RhythmX Listen Together room!\nOpen: https://rhythm-x.vercel.app/player?party=$roomId"))
+    assertEquals(null, extractPartyRoomId("https://rhythm-x.vercel.app/player?song=$roomId"))
+    assertEquals(null, extractPartyRoomId("invalid-room-code"))
+  }
+
+  @Test
+  fun `metadataCleaner strips upload noise, Topic suffix, and extracts artists`() {
+    val cleaned = MetadataCleaner.clean(
+      rawTitle = "~/Arijit Singh - Tum Hi Ho (Official Video) [320kbps] (feat. Mithoon)",
+      rawArtist = "Arijit Singh - Topic",
+    )
+    assertEquals("Tum Hi Ho", cleaned.cleanTitle)
+    assertEquals("Arijit Singh", cleaned.primaryArtist)
+    assertTrue(cleaned.featuredArtists.contains("Mithoon"))
+    assertEquals("Tum Hi Ho Arijit Singh", cleaned.searchQuery)
+  }
+
+  @Test
+  fun `equalPowerCurve preserves constant acoustic power across crossfade`() {
+    val start = EqualPowerCurve.calculateGains(0f)
+    assertEquals(1f, start.outgoingGain, 0.001f)
+    assertEquals(0f, start.incomingGain, 0.001f)
+
+    val mid = EqualPowerCurve.calculateGains(0.5f)
+    val midPower = mid.outgoingGain * mid.outgoingGain + mid.incomingGain * mid.incomingGain
+    assertEquals(1f, midPower, 0.001f)
+
+    val end = EqualPowerCurve.calculateGains(1f)
+    assertEquals(0f, end.outgoingGain, 0.001f)
+    assertEquals(1f, end.incomingGain, 0.001f)
+  }
+
+  @Test
+  fun `ttmlToLrc converts BetterLyrics TTML timestamps and unescapes entities`() {
+    val ttml = """
+      <tt><body><div>
+        <p begin="00:12.45">First &amp; crisp line</p>
+        <p begin="25.5s">Don&apos;t stop the beat</p>
+      </div></body></tt>
+    """.trimIndent()
+
+    val lrc = RhythmXApi.ttmlToLrc(ttml) ?: error("Expected parsed LRC")
+    val lines = RhythmXApi.parseSyncedLrc(lrc)
+    assertEquals(2, lines.size)
+    assertEquals("First & crisp line", lines[0].text)
+    assertEquals(12.45, lines[0].timeSec, 0.02)
+    assertEquals("Don't stop the beat", lines[1].text)
+    assertEquals(25.5, lines[1].timeSec, 0.02)
+  }
+
+  @Test
+  fun `glow palette mode populates six distinct orb colors`() {
+    val swatches = listOf(
+      Rgb(225, 30, 80),
+      Rgb(255, 140, 60),
+      Rgb(45, 20, 65),
+      Rgb(120, 90, 170),
+      Rgb(60, 160, 190),
+      Rgb(20, 10, 30),
+    )
+    val theme = generateDynamicThemeColors(swatches.first(), DynamicPaletteMode.GLOW, swatches)
+    assertEquals(6, theme.orbColors.size)
+    assertTrue(theme.orbColors.distinct().size >= 4)
   }
 }

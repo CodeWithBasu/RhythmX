@@ -1,95 +1,149 @@
 package com.rhythmx.app.ui.screens
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.pager.VerticalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
+import androidx.compose.material.icons.automirrored.rounded.Send
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AddCircle
 import androidx.compose.material.icons.rounded.Album
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Clear
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.People
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Radio
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.Storage
+import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.rhythmx.app.BuildConfig
 import com.rhythmx.app.data.AuthUserSnapshot
 import com.rhythmx.app.model.HomeCategory
 import com.rhythmx.app.model.LibraryFilter
 import com.rhythmx.app.model.SongDto
+import com.rhythmx.app.model.categorizeSongs
+import com.rhythmx.app.ui.LyricsInsightsSlice
+import com.rhythmx.app.ui.PartySlice
 import com.rhythmx.app.ui.components.HeroMoodCarousel
 import com.rhythmx.app.ui.components.PulsingEqBars
 import com.rhythmx.app.ui.components.RhythmArtwork
 import com.rhythmx.app.ui.theme.DynamicThemeColors
+import com.rhythmx.app.ui.theme.GlowMeshBackground
 import com.rhythmx.app.ui.theme.RhythmCoralTitle
 import com.rhythmx.app.ui.theme.RhythmCrimsonBackdrop
 import com.rhythmx.app.ui.theme.RhythmHeart
 import com.rhythmx.app.ui.theme.RhythmRed
 import com.rhythmx.app.ui.theme.RhythmRose
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.launch
 
 // ---- Shared Glass Pill Track Card (1:1 with music-visualizer.tsx L186 & L3003) ----
 
@@ -327,6 +381,8 @@ fun HomeScreen(
   activeCategory: HomeCategory,
   currentSongKey: String?,
   isPlaying: Boolean,
+  isMuted: Boolean = false,
+  downloadedCount: Int = 0,
   currentUserId: String?,
   authUser: AuthUserSnapshot?,
   isPartyActive: Boolean,
@@ -336,6 +392,9 @@ fun HomeScreen(
   onSelectCategory: (HomeCategory) -> Unit,
   onRetryCatalog: () -> Unit = {},
   onOpenLibraryTab: () -> Unit = {},
+  onOpenRecent: () -> Unit = {},
+  onOpenDownloads: () -> Unit = {},
+  onToggleMute: () -> Unit = {},
   onPlaySong: (SongDto, List<SongDto>) -> Unit,
   onToggleLike: (SongDto) -> Unit,
   onAddToQueue: (SongDto) -> Unit,
@@ -345,23 +404,25 @@ fun HomeScreen(
   onOpenParty: () -> Unit,
   onOpenSettings: () -> Unit,
   onOpenAuth: () -> Unit,
+  onOpenFlow: () -> Unit = {},
 ) {
-  var showActivityBox by remember { mutableStateOf(false) }
-
-  val flightSongs = remember(songs) {
-    songs.filter {
-      it.mood?.contains("flight", true) == true ||
-        it.mood?.contains("chill", true) == true ||
-        it.mood?.contains("ambient", true) == true ||
-        it.mood?.contains("upbeat", true) == true
-    }
+  val activePool = remember(songs, activeCategory) { categorizeSongs(songs, activeCategory) }
+  val workoutEnergized = remember(songs) {
+    (categorizeSongs(songs, HomeCategory.WORKOUT) + categorizeSongs(songs, HomeCategory.ENERGIZED)).distinctBy { it.songKey }
   }
-  val sadSongs = remember(songs) {
-    songs.filter { it.mood?.contains("sad", true) == true || it.mood?.contains("melancholy", true) == true }
+  val feelGoodRelax = remember(songs) {
+    (categorizeSongs(songs, HomeCategory.FEEL_GOOD) + categorizeSongs(songs, HomeCategory.RELAX)).distinctBy { it.songKey }
   }
-  val romanticSongs = remember(songs) {
-    songs.filter { it.mood?.contains("romantic", true) == true || it.mood?.contains("love", true) == true }
+  val romanceRelief = remember(songs) {
+    (categorizeSongs(songs, HomeCategory.ROMANCE) + categorizeSongs(songs, HomeCategory.RELIEF)).distinctBy { it.songKey }
   }
+  val partyCommute = remember(songs) {
+    (categorizeSongs(songs, HomeCategory.PARTY) + categorizeSongs(songs, HomeCategory.COMMUTE)).distinctBy { it.songKey }
+  }
+  val focusSleep = remember(songs) {
+    (categorizeSongs(songs, HomeCategory.FOCUS) + categorizeSongs(songs, HomeCategory.SLEEP)).distinctBy { it.songKey }
+  }
+  val sadSongs = remember(songs) { categorizeSongs(songs, HomeCategory.SAD) }
   val hindiSongs = remember(songs) {
     songs.filter { it.language.contains("hindi", true) || it.language.contains("punjabi", true) }
   }
@@ -369,209 +430,122 @@ fun HomeScreen(
     songs.filter { it.language.contains("english", true) }
   }
 
-  val activePool = when (activeCategory) {
-    HomeCategory.ALL -> songs
-    HomeCategory.FLIGHT -> flightSongs.ifEmpty { songs }
-    HomeCategory.SAD -> sadSongs.ifEmpty { songs }
-    HomeCategory.ROMANTIC -> romanticSongs.ifEmpty { songs }
-  }
-
   RhythmCrimsonBackdrop {
     LazyColumn(
       modifier = Modifier.fillMaxSize().statusBarsPadding(),
-      contentPadding = PaddingValues(top = 66.dp, bottom = 176.dp),
+      contentPadding = PaddingValues(top = 10.dp, bottom = 176.dp),
     ) {
-      // Top Profile Strip + Liked Heart Badge + Notification Bell + Settings
-      item(key = "home-profile-strip") {
-        Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 10.dp)) {
-          Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-          ) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.weight(1f)) {
-              Box(
-                modifier = Modifier
-                  .size(40.dp)
-                  .clip(CircleShape)
-                  .background(if (authUser != null) RhythmRed.copy(alpha = 0.85f) else Color.White.copy(alpha = 0.08f))
-                  .border(1.dp, Color.White.copy(alpha = 0.22f), CircleShape)
-                  .clickable(onClick = onOpenAuth),
-                contentAlignment = Alignment.Center,
-              ) {
-                if (authUser != null) {
-                  Text(
-                    text = authUser.displayName.firstOrNull()?.uppercase() ?: "R",
-                    color = Color.White,
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.Black,
-                  )
-                } else {
-                  Icon(Icons.Rounded.Person, contentDescription = "Profile", tint = Color.White.copy(alpha = 0.88f), modifier = Modifier.size(20.dp))
-                }
-              }
-
-              Column(modifier = Modifier.weight(1f)) {
-                Text(
-                  text = if (authUser != null) "WELCOME BACK" else "RHYTHMX STUDIO",
-                  color = Color.White.copy(alpha = 0.6f),
-                  fontSize = 10.sp,
-                  fontWeight = FontWeight.SemiBold,
-                  letterSpacing = 0.8.sp,
-                )
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                  Text(
-                    text = authUser?.displayName ?: "Guest Listener",
-                    color = Color.White,
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                  )
-                  if (authUser == null) {
-                    Box(
-                      modifier = Modifier
-                        .clip(CircleShape)
-                        .background(Color.White.copy(alpha = 0.1f))
-                        .border(1.dp, Color.White.copy(alpha = 0.18f), CircleShape)
-                        .clickable(onClick = onOpenAuth)
-                        .padding(horizontal = 10.dp, vertical = 2.dp),
-                    ) {
-                      Text("Sign In", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
-                    }
-                  }
-                }
-              }
-            }
-
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-              // Liked Heart Circle with counter pill
-              Box(
-                modifier = Modifier
-                  .size(40.dp)
-                  .clip(CircleShape)
-                  .background(Color.White.copy(alpha = 0.1f))
-                  .border(1.dp, Color.White.copy(alpha = 0.16f), CircleShape)
-                  .clickable(onClick = onOpenLikedTab),
-                contentAlignment = Alignment.Center,
-              ) {
-                Icon(
-                  imageVector = Icons.Rounded.Favorite,
-                  contentDescription = "Liked songs",
-                  tint = if (likedIds.isNotEmpty()) RhythmHeart else Color.White,
-                  modifier = Modifier.size(18.dp),
-                )
-                if (likedIds.isNotEmpty()) {
-                  Box(
-                    modifier = Modifier
-                      .align(Alignment.TopEnd)
-                      .padding(2.dp)
-                      .clip(CircleShape)
-                      .background(RhythmRed)
-                      .padding(horizontal = 4.dp, vertical = 0.5.dp),
-                  ) {
-                    Text(likedIds.size.toString(), color = Color.White, fontSize = 9.sp, fontWeight = FontWeight.Bold)
-                  }
-                }
-              }
-
-              // Activity Bell Circle
-              Box(
-                modifier = Modifier
-                  .size(40.dp)
-                  .clip(CircleShape)
-                  .background(Color.White.copy(alpha = 0.1f))
-                  .border(1.dp, Color.White.copy(alpha = 0.16f), CircleShape)
-                  .clickable { showActivityBox = !showActivityBox },
-                contentAlignment = Alignment.Center,
-              ) {
-                Icon(Icons.Rounded.Notifications, contentDescription = "Activity", tint = Color.White, modifier = Modifier.size(18.dp))
-                Box(
-                  modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(7.dp)
-                    .size(7.dp)
-                    .clip(CircleShape)
-                    .background(RhythmRose),
-                )
-              }
-
-              // Settings Gear Circle
-              Box(
-                modifier = Modifier
-                  .size(40.dp)
-                  .clip(CircleShape)
-                  .background(Color.White.copy(alpha = 0.1f))
-                  .border(1.dp, Color.White.copy(alpha = 0.16f), CircleShape)
-                  .clickable(onClick = onOpenSettings),
-                contentAlignment = Alignment.Center,
-              ) {
-                Icon(Icons.Rounded.Settings, contentDescription = "Settings", tint = Color.White, modifier = Modifier.size(18.dp))
-              }
+      // Single-row top header (`RhythmX` left + `History | Listen Together | Downloads | Account | Settings`)
+      item(key = "home-top-header") {
+        Row(
+          modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 18.dp, vertical = 8.dp),
+          horizontalArrangement = Arrangement.SpaceBetween,
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          Column {
+            Text(
+              text = "RhythmX",
+              color = Color.White,
+              fontSize = 23.sp,
+              fontWeight = FontWeight.ExtraBold,
+            )
+            if (authUser != null) {
+              Text(
+                text = authUser.displayName,
+                color = Color.White.copy(alpha = 0.56f),
+                fontSize = 11.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+              )
             }
           }
 
-          AnimatedVisibility(visible = showActivityBox, enter = fadeIn(), exit = fadeOut()) {
-            Column(
+          Row(
+            horizontalArrangement = Arrangement.spacedBy(7.dp),
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
+            HomeTopCircleButton(
+              icon = Icons.Rounded.History,
+              contentDescription = "Listening History",
+              onClick = onOpenRecent,
+            )
+            HomeTopCircleButton(
+              icon = Icons.Rounded.People,
+              contentDescription = "Listen Together",
+              isActiveHighlight = isPartyActive,
+              highlightColor = Color(0xFF34D399),
+              showDot = isPartyActive,
+              onClick = onOpenParty,
+            )
+            HomeTopCircleButton(
+              icon = Icons.Rounded.Download,
+              contentDescription = "Offline Downloads",
+              badgeCount = downloadedCount,
+              onClick = onOpenDownloads,
+            )
+            Box(
               modifier = Modifier
-                .fillMaxWidth()
-                .padding(top = 10.dp)
-                .clip(RoundedCornerShape(20.dp))
-                .background(Color(0xEB180207))
-                .border(1.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(20.dp))
-                .padding(14.dp),
-              verticalArrangement = Arrangement.spacedBy(8.dp),
+                .size(38.dp)
+                .clip(CircleShape)
+                .background(if (authUser != null) RhythmRed.copy(alpha = 0.85f) else Color.White.copy(alpha = 0.1f))
+                .border(1.dp, Color.White.copy(alpha = 0.18f), CircleShape)
+                .clickable(onClick = onOpenAuth),
+              contentAlignment = Alignment.Center,
             ) {
-              Text("ACTIVITY & FRESH DROPS", color = Color.White.copy(alpha = 0.72f), fontSize = 11.sp, fontWeight = FontWeight.Bold)
-              if (isPartyActive) {
-                Row(
-                  modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(RhythmRed.copy(alpha = 0.22f))
-                    .clickable { showActivityBox = false; onOpenParty() }
-                    .padding(10.dp),
-                ) {
-                  Text("Live Party Active • Tap to open chat & sync", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                }
-              }
-              songs.takeLast(3).reversed().forEach { s ->
-                Row(
-                  modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(Color.White.copy(alpha = 0.05f))
-                    .clickable { showActivityBox = false; onPlaySong(s, songs) }
-                    .padding(8.dp),
-                  verticalAlignment = Alignment.CenterVertically,
-                  horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                  RhythmArtwork(
-                    imageUrl = resolveUrl(s.imageUrl).takeIf { it.isNotBlank() },
-                    title = s.cleanTitle,
-                    accentColor = themeColors.accent,
-                    modifier = Modifier.size(34.dp).clip(CircleShape),
-                  )
-                  Column(modifier = Modifier.weight(1f)) {
-                    Text(s.cleanTitle, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text("Available • ${s.subtitle}", color = Color.White.copy(alpha = 0.58f), fontSize = 10.sp, maxLines = 1)
-                  }
-                }
+              if (authUser != null) {
+                Text(
+                  text = authUser.displayName.firstOrNull()?.uppercase() ?: "R",
+                  color = Color.White,
+                  fontSize = 14.sp,
+                  fontWeight = FontWeight.Black,
+                )
+              } else {
+                Icon(Icons.Rounded.Person, contentDescription = "Account", tint = Color.White, modifier = Modifier.size(18.dp))
               }
             }
+            HomeTopCircleButton(
+              icon = Icons.Rounded.Settings,
+              contentDescription = "Settings",
+              onClick = onOpenSettings,
+            )
           }
         }
       }
 
-      // Mood Category Strip (`All Hits | Flight | Sad | Romantic | Party`)
+      // 11 Mood Category Pills Strip + Flow Discovery Pill
       item(key = "home-mood-strip") {
         Row(
           modifier = Modifier
             .fillMaxWidth()
             .horizontalScroll(rememberScrollState())
-            .padding(horizontal = 18.dp, vertical = 10.dp),
-          horizontalArrangement = Arrangement.spacedBy(9.dp),
+            .padding(horizontal = 18.dp, vertical = 8.dp),
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
+          Box(
+            modifier = Modifier
+              .clip(RoundedCornerShape(14.dp))
+              .background(
+                Brush.horizontalGradient(
+                  listOf(themeColors.accent.copy(alpha = 0.28f), RhythmRose.copy(alpha = 0.28f)),
+                ),
+              )
+              .border(1.dp, themeColors.accent.copy(alpha = 0.55f), RoundedCornerShape(14.dp))
+              .clickable(onClick = onOpenFlow)
+              .padding(horizontal = 14.dp, vertical = 8.dp),
+          ) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+              Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = themeColors.accent, modifier = Modifier.size(14.dp))
+              Text(
+                text = "Flow",
+                color = Color.White,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Bold,
+              )
+            }
+          }
+
           HomeCategory.entries.forEach { cat ->
             val selected = cat == activeCategory
             val bg = if (selected) {
@@ -589,7 +563,7 @@ fun HomeScreen(
                   shape = RoundedCornerShape(14.dp),
                 )
                 .clickable { onSelectCategory(cat) }
-                .padding(horizontal = 16.dp, vertical = 9.dp),
+                .padding(horizontal = 15.dp, vertical = 8.dp),
             ) {
               Text(
                 text = cat.label,
@@ -599,40 +573,19 @@ fun HomeScreen(
               )
             }
           }
-
-          Row(
-            modifier = Modifier
-              .clip(RoundedCornerShape(14.dp))
-              .background(if (isPartyActive) Color(0x3310B981) else Color.White.copy(alpha = 0.08f))
-              .border(
-                width = 1.dp,
-                color = if (isPartyActive) Color(0x6634D399) else Color.White.copy(alpha = 0.12f),
-                shape = RoundedCornerShape(14.dp),
-              )
-              .clickable(onClick = onOpenParty)
-              .padding(horizontal = 15.dp, vertical = 9.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-          ) {
-            Icon(Icons.Rounded.Radio, contentDescription = null, tint = Color(0xFFFB7185), modifier = Modifier.size(15.dp))
-            Text(
-              text = if (isPartyActive) "Live Party" else "Party",
-              color = Color.White.copy(alpha = 0.9f),
-              fontSize = 13.sp,
-              fontWeight = FontWeight.SemiBold,
-            )
-          }
         }
       }
 
-      // Peek-Next Portrait Hero Carousel
+      // Peek-Next Portrait Hero Carousel with active card quick mute toggle
       item(key = "home-hero-pager") {
         HeroMoodCarousel(
           songs = activePool,
           currentSongKey = currentSongKey,
+          isMuted = isMuted,
           accentColor = themeColors.accent,
           resolveUrl = resolveUrl,
           onPlaySong = onPlaySong,
+          onToggleMute = onToggleMute,
           modifier = Modifier.padding(top = 6.dp),
         )
       }
@@ -687,143 +640,92 @@ fun HomeScreen(
       }
 
       if (activeCategory == HomeCategory.ALL) {
-        item(key = "sec-biggest-hits") {
-          SongSectionBlock(
-            title = "Today's biggest hits",
-            songs = songs,
-            activeSongKey = currentSongKey,
-            isPlaying = isPlaying,
-            likedIds = likedIds,
-            likeCounts = likeCounts,
-            currentUserId = currentUserId,
-            accentColor = themeColors.accent,
-            resolveUrl = resolveUrl,
-            onPlaySong = onPlaySong,
-            onToggleLike = onToggleLike,
-            onAddToQueue = onAddToQueue,
-            onEditSong = onEditSong,
-            onDeleteSong = onDeleteSong,
-          )
-        }
-        item(key = "sec-recent") {
-          SongSectionBlock(
-            title = "Recently Played",
-            songs = recentSongs,
-            activeSongKey = currentSongKey,
-            isPlaying = isPlaying,
-            likedIds = likedIds,
-            likeCounts = likeCounts,
-            currentUserId = currentUserId,
-            accentColor = themeColors.accent,
-            resolveUrl = resolveUrl,
-            onPlaySong = onPlaySong,
-            onToggleLike = onToggleLike,
-            onAddToQueue = onAddToQueue,
-            onEditSong = onEditSong,
-            onDeleteSong = onDeleteSong,
-          )
-        }
-        item(key = "sec-flight") {
-          SongSectionBlock(
-            title = "Flight Mode",
-            songs = flightSongs,
-            activeSongKey = currentSongKey,
-            isPlaying = isPlaying,
-            likedIds = likedIds,
-            likeCounts = likeCounts,
-            currentUserId = currentUserId,
-            accentColor = themeColors.accent,
-            resolveUrl = resolveUrl,
-            onPlaySong = onPlaySong,
-            onToggleLike = onToggleLike,
-            onAddToQueue = onAddToQueue,
-            onEditSong = onEditSong,
-            onDeleteSong = onDeleteSong,
-          )
-        }
-        item(key = "sec-sad") {
-          SongSectionBlock(
-            title = "Sad Songs",
-            songs = sadSongs,
-            activeSongKey = currentSongKey,
-            isPlaying = isPlaying,
-            likedIds = likedIds,
-            likeCounts = likeCounts,
-            currentUserId = currentUserId,
-            accentColor = themeColors.accent,
-            resolveUrl = resolveUrl,
-            onPlaySong = onPlaySong,
-            onToggleLike = onToggleLike,
-            onAddToQueue = onAddToQueue,
-            onEditSong = onEditSong,
-            onDeleteSong = onDeleteSong,
-          )
-        }
-        item(key = "sec-romantic") {
-          SongSectionBlock(
-            title = "Romantic Vibes",
-            songs = romanticSongs,
-            activeSongKey = currentSongKey,
-            isPlaying = isPlaying,
-            likedIds = likedIds,
-            likeCounts = likeCounts,
-            currentUserId = currentUserId,
-            accentColor = themeColors.accent,
-            resolveUrl = resolveUrl,
-            onPlaySong = onPlaySong,
-            onToggleLike = onToggleLike,
-            onAddToQueue = onAddToQueue,
-            onEditSong = onEditSong,
-            onDeleteSong = onDeleteSong,
-          )
-        }
-        item(key = "sec-hindi") {
-          SongSectionBlock(
-            title = "India's Best",
-            songs = hindiSongs,
-            activeSongKey = currentSongKey,
-            isPlaying = isPlaying,
-            likedIds = likedIds,
-            likeCounts = likeCounts,
-            currentUserId = currentUserId,
-            accentColor = themeColors.accent,
-            resolveUrl = resolveUrl,
-            onPlaySong = onPlaySong,
-            onToggleLike = onToggleLike,
-            onAddToQueue = onAddToQueue,
-            onEditSong = onEditSong,
-            onDeleteSong = onDeleteSong,
-          )
-        }
-        item(key = "sec-english") {
-          SongSectionBlock(
-            title = "International Hits",
-            songs = englishSongs,
-            activeSongKey = currentSongKey,
-            isPlaying = isPlaying,
-            likedIds = likedIds,
-            likeCounts = likeCounts,
-            currentUserId = currentUserId,
-            accentColor = themeColors.accent,
-            resolveUrl = resolveUrl,
-            onPlaySong = onPlaySong,
-            onToggleLike = onToggleLike,
-            onAddToQueue = onAddToQueue,
-            onEditSong = onEditSong,
-            onDeleteSong = onDeleteSong,
-          )
+        val homeShelves = listOf(
+          Triple("sec-biggest-hits", "Today's biggest hits", songs),
+          Triple("sec-recent", "Recently Played", recentSongs),
+          Triple("sec-workout-energized", "Workout & Energized", workoutEnergized),
+          Triple("sec-feelgood-relax", "Feel Good & Relax", feelGoodRelax),
+          Triple("sec-romance-relief", "Romance & Relief", romanceRelief),
+          Triple("sec-party-commute", "Party & Commute", partyCommute),
+          Triple("sec-focus-sleep", "Focus & Sleep", focusSleep),
+          Triple("sec-sad", "Sad Songs", sadSongs),
+          Triple("sec-hindi", "India's Best", hindiSongs),
+          Triple("sec-english", "International Hits", englishSongs),
+        )
+        homeShelves.forEach { (secKey, secTitle, secList) ->
+          item(key = secKey) {
+            SongSectionBlock(
+              title = secTitle,
+              songs = secList,
+              activeSongKey = currentSongKey,
+              isPlaying = isPlaying,
+              likedIds = likedIds,
+              likeCounts = likeCounts,
+              currentUserId = currentUserId,
+              accentColor = themeColors.accent,
+              resolveUrl = resolveUrl,
+              onPlaySong = onPlaySong,
+              onToggleLike = onToggleLike,
+              onAddToQueue = onAddToQueue,
+              onEditSong = onEditSong,
+              onDeleteSong = onDeleteSong,
+            )
+          }
         }
       } else {
         item(key = "cat-header") {
-          Text(
-            text = "${activeCategory.label} Waves (${activePool.size})",
-            color = Color.White,
-            fontSize = 18.sp,
-            fontWeight = FontWeight.Bold,
-            modifier = Modifier.padding(start = 18.dp, end = 18.dp, top = 20.dp, bottom = 6.dp),
-          )
+          Row(
+            modifier = Modifier
+              .fillMaxWidth()
+              .padding(start = 18.dp, end = 18.dp, top = 20.dp, bottom = 10.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
+            Column(modifier = Modifier.weight(1f)) {
+              Text(
+                text = "${activeCategory.label} Mix (${activePool.size})",
+                color = Color.White,
+                fontSize = 19.sp,
+                fontWeight = FontWeight.Bold,
+              )
+              Text(
+                text = "Curated mood wave",
+                color = Color.White.copy(alpha = 0.58f),
+                fontSize = 11.sp,
+              )
+            }
+            if (activePool.isNotEmpty()) {
+              Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                  modifier = Modifier
+                    .clip(CircleShape)
+                    .background(Brush.horizontalGradient(listOf(RhythmRed, RhythmRose)))
+                    .clickable { onPlaySong(activePool.first(), activePool) }
+                    .padding(horizontal = 13.dp, vertical = 7.dp),
+                  verticalAlignment = Alignment.CenterVertically,
+                  horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                  Icon(Icons.Rounded.PlayArrow, contentDescription = null, tint = Color.White, modifier = Modifier.size(15.dp))
+                  Text("Play All", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                }
+                Row(
+                  modifier = Modifier
+                    .clip(CircleShape)
+                    .background(Color.White.copy(alpha = 0.1f))
+                    .border(1.dp, Color.White.copy(alpha = 0.16f), CircleShape)
+                    .clickable { onPlaySong(activePool.random(), activePool) }
+                    .padding(horizontal = 11.dp, vertical = 7.dp),
+                  verticalAlignment = Alignment.CenterVertically,
+                  horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                  Icon(Icons.Rounded.Shuffle, contentDescription = null, tint = Color.White, modifier = Modifier.size(14.dp))
+                  Text("Shuffle", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                }
+              }
+            }
+          }
         }
-        items(activePool, key = { "cat-${it.songKey}" }) { song ->
+        itemsIndexed(activePool, key = { idx, it -> "cat-$idx-${it.songKey}" }) { _, song ->
           val key = song.songKey
           TrackPillRowCard(
             song = song,
@@ -842,6 +744,64 @@ fun HomeScreen(
           )
         }
       }
+    }
+  }
+}
+
+@Composable
+private fun HomeTopCircleButton(
+  icon: ImageVector,
+  contentDescription: String,
+  badgeCount: Int = 0,
+  isActiveHighlight: Boolean = false,
+  highlightColor: Color = RhythmRose,
+  showDot: Boolean = false,
+  onClick: () -> Unit,
+) {
+  Box(
+    modifier = Modifier
+      .size(38.dp)
+      .clip(CircleShape)
+      .background(if (isActiveHighlight) highlightColor.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.1f))
+      .border(
+        width = 1.dp,
+        color = if (isActiveHighlight) highlightColor.copy(alpha = 0.72f) else Color.White.copy(alpha = 0.16f),
+        shape = CircleShape,
+      )
+      .clickable(onClick = onClick),
+    contentAlignment = Alignment.Center,
+  ) {
+    Icon(
+      imageVector = icon,
+      contentDescription = contentDescription,
+      tint = if (isActiveHighlight) highlightColor else Color.White,
+      modifier = Modifier.size(18.dp),
+    )
+    if (badgeCount > 0) {
+      Box(
+        modifier = Modifier
+          .align(Alignment.TopEnd)
+          .padding(1.5.dp)
+          .clip(CircleShape)
+          .background(RhythmRed)
+          .padding(horizontal = 4.dp, vertical = 0.5.dp),
+      ) {
+        Text(
+          text = if (badgeCount > 99) "99" else badgeCount.toString(),
+          color = Color.White,
+          fontSize = 8.sp,
+          fontWeight = FontWeight.Bold,
+        )
+      }
+    } else if (showDot) {
+      Box(
+        modifier = Modifier
+          .align(Alignment.TopEnd)
+          .padding(6.dp)
+          .size(7.dp)
+          .clip(CircleShape)
+          .background(highlightColor),
+      )
     }
   }
 }
@@ -1070,7 +1030,7 @@ fun SearchScreen(
         )
       }
 
-      items(filtered, key = { "sr-${it.songKey}" }) { song ->
+      itemsIndexed(filtered, key = { idx, it -> "sr-$idx-${it.songKey}" }) { _, song ->
         val key = song.songKey
         TrackPillRowCard(
           song = song,
@@ -1112,6 +1072,8 @@ fun LibraryScreen(
   resolveUrl: (String?) -> String,
   onBackHome: () -> Unit,
   onOpenCreate: () -> Unit,
+  downloadedCount: Int = 0,
+  onOpenDownloads: () -> Unit = {},
   onSelectFilter: (LibraryFilter) -> Unit,
   onImportLocalUris: (List<Uri>) -> Unit,
   onPlaySong: (SongDto, List<SongDto>) -> Unit,
@@ -1167,7 +1129,10 @@ fun LibraryScreen(
             }
           }
 
-          Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+          Row(
+            modifier = Modifier.horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+          ) {
             Row(
               modifier = Modifier
                 .clip(CircleShape)
@@ -1183,6 +1148,25 @@ fun LibraryScreen(
             ) {
               Icon(Icons.Rounded.Shuffle, contentDescription = null, tint = Color(0xFFFDA4AF), modifier = Modifier.size(16.dp))
               Text("Shuffle Studio", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+            }
+
+            Row(
+              modifier = Modifier
+                .clip(CircleShape)
+                .background(Color.White.copy(alpha = 0.09f))
+                .border(1.dp, Color.White.copy(alpha = 0.16f), CircleShape)
+                .clickable(onClick = onOpenDownloads)
+                .padding(horizontal = 14.dp, vertical = 9.dp),
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+              Icon(Icons.Rounded.Download, contentDescription = null, tint = Color(0xFFFDA4AF), modifier = Modifier.size(16.dp))
+              Text(
+                text = if (downloadedCount > 0) "Downloads ($downloadedCount)" else "Downloads",
+                color = Color.White,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold,
+              )
             }
 
             Row(
@@ -1375,7 +1359,7 @@ fun LibraryScreen(
         }
       }
 
-      items(displayed, key = { "lib-${activeFilter.id}-${it.songKey}" }) { song ->
+      itemsIndexed(displayed, key = { idx, it -> "lib-${activeFilter.id}-$idx-${it.songKey}" }) { _, song ->
         val key = song.songKey
         TrackPillRowCard(
           song = song,
@@ -1528,7 +1512,7 @@ fun LikedScreen(
         }
       }
 
-      items(likedSongs, key = { "liked-${it.songKey}" }) { song ->
+      itemsIndexed(likedSongs, key = { idx, it -> "liked-$idx-${it.songKey}" }) { _, song ->
         val key = song.songKey
         TrackPillRowCard(
           song = song,
@@ -1544,6 +1528,1169 @@ fun LikedScreen(
           onToggleLike = { onToggleLike(song) },
         )
       }
+    }
+  }
+}
+
+/**
+ * In-app Offline Downloads hub matching the user's Downloads layout (`No downloads yet` + `Browse Home`
+ * empty state with top subtle warm glow, plus real offline playback and active download progress cards).
+ */
+@Composable
+fun DownloadsScreen(
+  downloadedSongs: List<SongDto>,
+  downloadingSongKeys: Map<String, Float>,
+  allSongs: List<SongDto>,
+  likedIds: Set<String>,
+  likeCounts: Map<String, Int>,
+  currentSongKey: String?,
+  isPlaying: Boolean,
+  themeColors: DynamicThemeColors,
+  resolveUrl: (String?) -> String,
+  onBrowseHome: () -> Unit,
+  onPlaySong: (SongDto, List<SongDto>) -> Unit,
+  onToggleLike: (SongDto) -> Unit,
+  onAddToQueue: (SongDto) -> Unit,
+  onDeleteDownload: (SongDto) -> Unit,
+) {
+  Box(
+    modifier = Modifier
+      .fillMaxSize()
+      .background(
+        Brush.verticalGradient(
+          colors = listOf(Color(0xFF281B18), Color(0xFF141112), Color(0xFF0E0E10)),
+        ),
+      )
+      .statusBarsPadding(),
+  ) {
+    Column(modifier = Modifier.fillMaxSize()) {
+      // Top Header matching screenshot (`<` + `Downloads`)
+      Row(
+        modifier = Modifier
+          .fillMaxWidth()
+          .padding(start = 18.dp, end = 18.dp, top = 66.dp, bottom = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+      ) {
+        Row(
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+          Box(
+            modifier = Modifier
+              .size(38.dp)
+              .clip(CircleShape)
+              .background(Color.White.copy(alpha = 0.08f))
+              .border(1.dp, Color.White.copy(alpha = 0.15f), CircleShape)
+              .clickable(onClick = onBrowseHome),
+            contentAlignment = Alignment.Center,
+          ) {
+            Icon(Icons.AutoMirrored.Rounded.KeyboardArrowLeft, contentDescription = "Back", tint = Color.White)
+          }
+          Text(
+            text = "Downloads",
+            color = Color.White,
+            fontSize = 26.sp,
+            fontWeight = FontWeight.Bold,
+          )
+        }
+
+        if (downloadedSongs.isNotEmpty()) {
+          Box(
+            modifier = Modifier
+              .clip(CircleShape)
+              .background(Color.White.copy(alpha = 0.1f))
+              .border(1.dp, Color.White.copy(alpha = 0.14f), CircleShape)
+              .padding(horizontal = 12.dp, vertical = 5.dp),
+          ) {
+            Text(
+              text = "${downloadedSongs.size} offline",
+              color = Color.White.copy(alpha = 0.85f),
+              fontSize = 11.sp,
+              fontWeight = FontWeight.SemiBold,
+            )
+          }
+        }
+      }
+
+      if (downloadedSongs.isEmpty() && downloadingSongKeys.isEmpty()) {
+        // Exact Empty State matching reference screenshot
+        Box(
+          modifier = Modifier
+            .fillMaxSize()
+            .padding(horizontal = 28.dp)
+            .padding(bottom = 140.dp),
+          contentAlignment = Alignment.Center,
+        ) {
+          Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+          ) {
+            Box(
+              modifier = Modifier
+                .size(64.dp)
+                .clip(CircleShape)
+                .background(Color.White.copy(alpha = 0.08f))
+                .border(1.dp, Color.White.copy(alpha = 0.14f), CircleShape),
+              contentAlignment = Alignment.Center,
+            ) {
+              Icon(
+                imageVector = Icons.Rounded.Download,
+                contentDescription = "Downloads",
+                tint = Color.White.copy(alpha = 0.9f),
+                modifier = Modifier.size(26.dp),
+              )
+            }
+
+            Spacer(Modifier.height(2.dp))
+
+            Text(
+              text = "No downloads yet",
+              color = Color.White,
+              fontSize = 20.sp,
+              fontWeight = FontWeight.Bold,
+            )
+            Text(
+              text = "Download songs, albums and playlists to play them offline.",
+              color = Color.White.copy(alpha = 0.62f),
+              fontSize = 13.sp,
+              textAlign = TextAlign.Center,
+            )
+
+            Spacer(Modifier.height(4.dp))
+
+            Box(
+              modifier = Modifier
+                .clip(CircleShape)
+                .background(Color.White.copy(alpha = 0.14f))
+                .border(1.dp, Color.White.copy(alpha = 0.16f), CircleShape)
+                .clickable(onClick = onBrowseHome)
+                .padding(horizontal = 20.dp, vertical = 10.dp),
+            ) {
+              Text(
+                text = "Browse Home",
+                color = Color.White,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold,
+              )
+            }
+          }
+        }
+      } else {
+        LazyColumn(
+          modifier = Modifier.fillMaxSize(),
+          contentPadding = PaddingValues(bottom = 176.dp),
+        ) {
+          if (downloadingSongKeys.isNotEmpty()) {
+            item(key = "dl-progress-list") {
+              Column(
+                modifier = Modifier
+                  .fillMaxWidth()
+                  .padding(horizontal = 18.dp, vertical = 6.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+              ) {
+                downloadingSongKeys.entries.forEach { (key, pct) ->
+                  val matched = allSongs.firstOrNull { it.songKey == key }
+                  Column(
+                    modifier = Modifier
+                      .fillMaxWidth()
+                      .clip(RoundedCornerShape(18.dp))
+                      .background(Color.White.copy(alpha = 0.08f))
+                      .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(18.dp))
+                      .padding(14.dp),
+                  ) {
+                    Row(
+                      modifier = Modifier.fillMaxWidth(),
+                      horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                      Text(
+                        text = matched?.cleanTitle ?: "Downloading track",
+                        color = Color.White,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                      )
+                      Text(
+                        text = "${(pct * 100).toInt()}%",
+                        color = Color.White.copy(alpha = 0.72f),
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                      )
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    LinearProgressIndicator(
+                      progress = { pct.coerceIn(0.03f, 1f) },
+                      color = RhythmRose,
+                      trackColor = Color.White.copy(alpha = 0.14f),
+                      modifier = Modifier.fillMaxWidth().height(5.dp).clip(CircleShape),
+                    )
+                  }
+                }
+              }
+            }
+          }
+
+          if (downloadedSongs.isNotEmpty()) {
+            item(key = "dl-actions") {
+              Row(
+                modifier = Modifier
+                  .fillMaxWidth()
+                  .padding(horizontal = 18.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+              ) {
+                Row(
+                  modifier = Modifier
+                    .clip(CircleShape)
+                    .background(Brush.horizontalGradient(listOf(RhythmRed, RhythmRose)))
+                    .clickable { onPlaySong(downloadedSongs.first(), downloadedSongs) }
+                    .padding(horizontal = 16.dp, vertical = 9.dp),
+                  verticalAlignment = Alignment.CenterVertically,
+                  horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                  Icon(Icons.Rounded.PlayArrow, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
+                  Text("Play All", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                }
+
+                Row(
+                  modifier = Modifier
+                    .clip(CircleShape)
+                    .background(Color.White.copy(alpha = 0.1f))
+                    .border(1.dp, Color.White.copy(alpha = 0.16f), CircleShape)
+                    .clickable { onPlaySong(downloadedSongs.random(), downloadedSongs) }
+                    .padding(horizontal = 16.dp, vertical = 9.dp),
+                  verticalAlignment = Alignment.CenterVertically,
+                  horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                  Icon(Icons.Rounded.Shuffle, contentDescription = null, tint = Color.White, modifier = Modifier.size(15.dp))
+                  Text("Shuffle", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                }
+              }
+            }
+
+            itemsIndexed(downloadedSongs, key = { idx, it -> "dl-$idx-${it.songKey}" }) { _, song ->
+              val rawKey = song.songKey.removePrefix("dl-")
+              TrackPillRowCard(
+                song = song,
+                isActive = currentSongKey == song.songKey || currentSongKey == rawKey,
+                isPlaying = isPlaying,
+                isLiked = rawKey in likedIds || song.songKey in likedIds,
+                likeCount = likeCounts[rawKey] ?: likeCounts[song.songKey] ?: song.likesCount,
+                canManage = true,
+                showLikePill = true,
+                accentColor = themeColors.accent,
+                artUrl = resolveUrl(song.imageUrl).takeIf { it.isNotBlank() },
+                onPlay = { onPlaySong(song, downloadedSongs) },
+                onToggleLike = { onToggleLike(song) },
+                onAddToQueue = { onAddToQueue(song) },
+                onEdit = null,
+                onDelete = { onDeleteDownload(song) },
+              )
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+// ---- Full-Screen Listen Together (matched to Echo_Music 00:15..00:22) ----
+
+@Composable
+fun ListenTogetherScreen(
+  party: PartySlice,
+  currentSong: SongDto?,
+  isPlaying: Boolean,
+  themeColors: DynamicThemeColors,
+  resolveUrl: (String?) -> String,
+  onBackHome: () -> Unit,
+  onUsernameChange: (String) -> Unit,
+  onCreateParty: () -> Unit,
+  onJoinParty: (String) -> Unit,
+  onLeaveOrEndParty: () -> Unit,
+  onSendReaction: (String) -> Unit,
+  onSendChat: (String) -> Unit,
+  onAdjustOffsetMs: (Int) -> Unit,
+  onShowToast: (String) -> Unit,
+) {
+  val ctx = LocalContext.current
+  var selectedTab by remember { mutableIntStateOf(0) } // 0 = Create, 1 = Join
+  var roomInput by remember { mutableStateOf("") }
+  var chatInput by remember { mutableStateOf("") }
+  var showSyncSettings by remember { mutableStateOf(false) }
+
+  RhythmCrimsonBackdrop {
+    LazyColumn(
+      modifier = Modifier
+        .fillMaxSize()
+        .statusBarsPadding(),
+      contentPadding = PaddingValues(top = 8.dp, bottom = 180.dp),
+      verticalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+      // Top Header (`← Listen Together` + `Disconnect`)
+      item(key = "lt-header") {
+        Row(
+          modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 14.dp, vertical = 6.dp),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+          Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            IconButton(onClick = onBackHome) {
+              Icon(
+                imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowLeft,
+                contentDescription = "Back",
+                tint = Color.White,
+                modifier = Modifier.size(26.dp),
+              )
+            }
+            Column {
+              Text(
+                text = "Listen Together",
+                color = Color.White,
+                fontSize = 20.sp,
+                fontWeight = FontWeight.Bold,
+              )
+              Text(
+                text = when {
+                  party.roomId != null && party.isHost -> "Host • Live Sync Active"
+                  party.roomId != null -> "Synced Listener • Real-Time"
+                  else -> "Zero-jitter synchronized playback"
+                },
+                color = if (party.roomId != null) Color(0xFF34D399) else Color.White.copy(alpha = 0.56f),
+                fontSize = 11.sp,
+                fontWeight = FontWeight.SemiBold,
+              )
+            }
+          }
+
+          if (party.roomId != null) {
+            Box(
+              modifier = Modifier
+                .clip(CircleShape)
+                .background(Color(0x2EF43F5E))
+                .border(1.dp, Color(0x66FB7185), CircleShape)
+                .clickable(onClick = onLeaveOrEndParty)
+                .padding(horizontal = 14.dp, vertical = 7.dp),
+            ) {
+              Text(
+                text = if (party.isHost) "End Room" else "Disconnect",
+                color = Color(0xFFFDA4AF),
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Bold,
+              )
+            }
+          }
+        }
+      }
+
+      if (party.roomId == null) {
+        // Sliding `+ Create` / `→ Join` Tab Capsule (`00:16`)
+        item(key = "lt-mode-tabs") {
+          BoxWithConstraints(
+            modifier = Modifier
+              .fillMaxWidth()
+              .padding(horizontal = 18.dp)
+              .clip(RoundedCornerShape(18.dp))
+              .background(Color.White.copy(alpha = 0.08f))
+              .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(18.dp))
+              .padding(4.dp),
+          ) {
+            val density = LocalDensity.current
+            val halfWidthPx = with(density) { (maxWidth / 2f).toPx() }
+            val pillX by animateFloatAsState(
+              targetValue = if (selectedTab == 0) 0f else halfWidthPx,
+              animationSpec = spring(dampingRatio = 0.86f, stiffness = 280f),
+              label = "ltTabSlide",
+            )
+            Box(
+              modifier = Modifier
+                .offset { IntOffset(pillX.toInt(), 0) }
+                .width(maxWidth / 2f)
+                .height(42.dp)
+                .clip(RoundedCornerShape(14.dp))
+                .background(Brush.horizontalGradient(listOf(RhythmRed, RhythmRose))),
+            )
+            Row(modifier = Modifier.fillMaxWidth()) {
+              listOf(
+                Triple(0, Icons.Rounded.Add, "Create"),
+                Triple(1, Icons.AutoMirrored.Rounded.ArrowForward, "Join"),
+              ).forEach { (idx, icon, label) ->
+                val active = selectedTab == idx
+                Row(
+                  modifier = Modifier
+                    .weight(1f)
+                    .height(42.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .clickable { selectedTab = idx },
+                  verticalAlignment = Alignment.CenterVertically,
+                  horizontalArrangement = Arrangement.Center,
+                ) {
+                  Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = if (active) Color.White else Color.White.copy(alpha = 0.65f),
+                    modifier = Modifier.size(16.dp),
+                  )
+                  Spacer(Modifier.width(6.dp))
+                  Text(
+                    text = label,
+                    color = if (active) Color.White else Color.White.copy(alpha = 0.7f),
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Bold,
+                  )
+                }
+              }
+            }
+          }
+        }
+
+        // Create / Join Form Card (`00:16..00:18`)
+        item(key = "lt-form-card") {
+          Column(
+            modifier = Modifier
+              .fillMaxWidth()
+              .padding(horizontal = 18.dp)
+              .clip(RoundedCornerShape(24.dp))
+              .background(Color.White.copy(alpha = 0.06f))
+              .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(24.dp))
+              .padding(18.dp)
+              .animateContentSize(),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+          ) {
+            Text(
+              text = if (selectedTab == 0) "Start a Listening Room" else "Join with Room Code",
+              color = Color.White,
+              fontSize = 16.sp,
+              fontWeight = FontWeight.Bold,
+            )
+            Text(
+              text = if (selectedTab == 0) {
+                if (currentSong != null) "Host queue seeded with \"${currentSong.cleanTitle}\""
+                else "Starts with the featured catalog track if nothing is queued yet"
+              } else {
+                "Paste the 24-character Room Code or invite link from the host"
+              },
+              color = Color.White.copy(alpha = 0.64f),
+              fontSize = 12.sp,
+            )
+
+            OutlinedTextField(
+              value = party.username,
+              onValueChange = onUsernameChange,
+              label = { Text("Username") },
+              placeholder = { Text("Enter display name") },
+              singleLine = true,
+              shape = RoundedCornerShape(16.dp),
+              modifier = Modifier.fillMaxWidth(),
+              colors = OutlinedTextFieldDefaults.colors(
+                focusedBorderColor = themeColors.accent,
+                unfocusedBorderColor = Color.White.copy(alpha = 0.18f),
+                focusedTextColor = Color.White,
+                unfocusedTextColor = Color.White,
+                focusedLabelColor = themeColors.accent,
+                unfocusedLabelColor = Color.White.copy(alpha = 0.6f),
+              ),
+            )
+
+            if (selectedTab == 1) {
+              OutlinedTextField(
+                value = roomInput,
+                onValueChange = { roomInput = it },
+                label = { Text("Room code") },
+                placeholder = { Text("Paste 24-character room code or invite link") },
+                singleLine = true,
+                shape = RoundedCornerShape(16.dp),
+                modifier = Modifier.fillMaxWidth(),
+                colors = OutlinedTextFieldDefaults.colors(
+                  focusedBorderColor = themeColors.accent,
+                  unfocusedBorderColor = Color.White.copy(alpha = 0.18f),
+                  focusedTextColor = Color.White,
+                  unfocusedTextColor = Color.White,
+                  focusedLabelColor = themeColors.accent,
+                  unfocusedLabelColor = Color.White.copy(alpha = 0.6f),
+                ),
+              )
+            }
+
+            Button(
+              onClick = { if (selectedTab == 0) onCreateParty() else onJoinParty(roomInput) },
+              shape = CircleShape,
+              colors = ButtonDefaults.buttonColors(containerColor = themeColors.accent, contentColor = themeColors.onAccent),
+              modifier = Modifier.fillMaxWidth().height(48.dp),
+            ) {
+              Text(
+                text = if (selectedTab == 0) "Create Room" else "Join Room",
+                fontWeight = FontWeight.Bold,
+                fontSize = 14.sp,
+              )
+            }
+          }
+        }
+      } else {
+        // Active Live Room Card (`00:18..00:22`)
+        item(key = "lt-active-room") {
+          val roomId = party.roomId
+          Column(
+            modifier = Modifier
+              .fillMaxWidth()
+              .padding(horizontal = 18.dp)
+              .clip(RoundedCornerShape(24.dp))
+              .background(Color(0x2210B981))
+              .border(1.dp, Color(0x5534D399), RoundedCornerShape(24.dp))
+              .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+          ) {
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              horizontalArrangement = Arrangement.SpaceBetween,
+              verticalAlignment = Alignment.CenterVertically,
+            ) {
+              Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = Color(0xFF34D399), modifier = Modifier.size(18.dp))
+                Text(
+                  text = if (party.isHost) "Hosting Live Room" else "Joined Room",
+                  color = Color.White,
+                  fontSize = 15.sp,
+                  fontWeight = FontWeight.Bold,
+                )
+              }
+              Text(
+                text = if (party.isConnected) "Realtime WS" else "REST Sync",
+                color = Color(0xFFA7F3D0),
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Bold,
+              )
+            }
+
+            if (currentSong != null) {
+              Row(
+                modifier = Modifier
+                  .fillMaxWidth()
+                  .clip(RoundedCornerShape(16.dp))
+                  .background(Color.Black.copy(alpha = 0.25f))
+                  .padding(10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+              ) {
+                RhythmArtwork(
+                  imageUrl = resolveUrl(currentSong.imageUrl).takeIf { it.isNotBlank() },
+                  title = currentSong.cleanTitle,
+                  accentColor = themeColors.accent,
+                  modifier = Modifier.size(44.dp).clip(RoundedCornerShape(10.dp)),
+                )
+                Column(modifier = Modifier.weight(1f)) {
+                  Text(
+                    text = currentSong.cleanTitle,
+                    color = Color.White,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                  )
+                  Text(
+                    text = "${currentSong.resolvedArtist} • ${if (isPlaying) "Playing" else "Paused"}",
+                    color = Color.White.copy(alpha = 0.68f),
+                    fontSize = 11.sp,
+                    maxLines = 1,
+                  )
+                }
+                if (isPlaying) PulsingEqBars()
+              }
+            }
+
+            Column(
+              modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(14.dp))
+                .background(Color.Black.copy(alpha = 0.28f))
+                .padding(12.dp),
+              verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+              Text("ROOM CODE (SHARE WITH FRIENDS)", color = Color.White.copy(alpha = 0.6f), fontSize = 10.sp, fontWeight = FontWeight.Bold)
+              Text(roomId, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+            }
+
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+              OutlinedButton(
+                onClick = {
+                  val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                  cm.setPrimaryClip(ClipData.newPlainText("RhythmX Room Code", roomId))
+                  onShowToast("Room code copied")
+                },
+                modifier = Modifier.weight(1f),
+                shape = CircleShape,
+              ) {
+                Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("Copy Code", fontSize = 12.sp)
+              }
+              OutlinedButton(
+                onClick = {
+                  runCatching {
+                    val base = BuildConfig.API_BASE_URL.trimEnd('/')
+                    val webLink = "$base/player?party=$roomId"
+                    val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                      type = "text/plain"
+                      putExtra(Intent.EXTRA_SUBJECT, "Join my RhythmX Listen Together room")
+                      putExtra(
+                        Intent.EXTRA_TEXT,
+                        "Join my RhythmX Listen Together room!\n$webLink\n\nRoom code: $roomId",
+                      )
+                    }
+                    ctx.startActivity(Intent.createChooser(shareIntent, "Invite to Listen Together"))
+                  }.onFailure { onShowToast("Unable to open share chooser") }
+                },
+                modifier = Modifier.weight(1f),
+                shape = CircleShape,
+              ) {
+                Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("Share Link", fontSize = 12.sp)
+              }
+            }
+
+            // Live Reaction Bar
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+              listOf("🔥", "❤️", "🤩", "🤯", "💃", "🪩").forEach { emoji ->
+                Box(
+                  modifier = Modifier
+                    .clip(CircleShape)
+                    .background(Color.White.copy(alpha = 0.08f))
+                    .clickable { onSendReaction(emoji) }
+                    .padding(horizontal = 10.dp, vertical = 7.dp),
+                ) {
+                  Text(emoji, fontSize = 18.sp)
+                }
+              }
+            }
+          }
+        }
+
+        // Room Live Chat
+        item(key = "lt-chat-box") {
+          Column(
+            modifier = Modifier
+              .fillMaxWidth()
+              .padding(horizontal = 18.dp)
+              .clip(RoundedCornerShape(22.dp))
+              .background(Color.White.copy(alpha = 0.05f))
+              .border(1.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(22.dp))
+              .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+          ) {
+            Text("Live Room Chat", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+            if (party.chatMessages.isEmpty()) {
+              Text(
+                text = "Messages stay live while listening together.",
+                color = Color.White.copy(alpha = 0.52f),
+                fontSize = 12.sp,
+              )
+            } else {
+              party.chatMessages.takeLast(12).forEach { msg ->
+                Column(
+                  modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(if (msg.sender == "user") themeColors.accent.copy(alpha = 0.18f) else Color.White.copy(alpha = 0.06f))
+                    .padding(horizontal = 10.dp, vertical = 7.dp),
+                ) {
+                  Text("${msg.author} • ${msg.time}", color = Color.White.copy(alpha = 0.58f), fontSize = 10.sp)
+                  Text(msg.text, color = Color.White, fontSize = 13.sp)
+                }
+              }
+            }
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+              OutlinedTextField(
+                value = chatInput,
+                onValueChange = { chatInput = it },
+                placeholder = { Text("Say something...") },
+                singleLine = true,
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.weight(1f),
+                colors = OutlinedTextFieldDefaults.colors(
+                  focusedBorderColor = themeColors.accent,
+                  unfocusedBorderColor = Color.White.copy(alpha = 0.18f),
+                  focusedTextColor = Color.White,
+                  unfocusedTextColor = Color.White,
+                ),
+              )
+              IconButton(
+                onClick = {
+                  if (chatInput.isNotBlank()) {
+                    onSendChat(chatInput)
+                    chatInput = ""
+                  }
+                },
+              ) {
+                Icon(Icons.AutoMirrored.Rounded.Send, contentDescription = "Send", tint = themeColors.accent)
+              }
+            }
+          }
+        }
+      }
+
+      // Expandable Inline Sync Settings Card (`00:21`)
+      item(key = "lt-settings-card") {
+        Column(
+          modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 18.dp)
+            .clip(RoundedCornerShape(22.dp))
+            .background(Color.White.copy(alpha = 0.05f))
+            .border(1.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(22.dp))
+            .animateContentSize()
+            .padding(16.dp),
+          verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+          Row(
+            modifier = Modifier
+              .fillMaxWidth()
+              .clickable { showSyncSettings = !showSyncSettings },
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+          ) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+              Icon(Icons.Rounded.Tune, contentDescription = null, tint = themeColors.accent, modifier = Modifier.size(20.dp))
+              Column {
+                Text("Settings", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                Text("Audio delay offset & anti-jitter protection", color = Color.White.copy(alpha = 0.58f), fontSize = 11.sp)
+              }
+            }
+            Icon(
+              imageVector = if (showSyncSettings) Icons.Rounded.KeyboardArrowUp else Icons.Rounded.KeyboardArrowDown,
+              contentDescription = null,
+              tint = Color.White.copy(alpha = 0.72f),
+            )
+          }
+
+          AnimatedVisibility(visible = showSyncSettings) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+              Box(modifier = Modifier.fillMaxWidth().height(1.dp).background(Color.White.copy(alpha = 0.08f)))
+              Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+              ) {
+                Text("Manual Audio Offset", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                Text("${party.syncOffsetMs} ms", color = themeColors.accent, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+              }
+              Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+              ) {
+                listOf(-250 to "-250ms", -50 to "-50ms", 50 to "+50ms", 250 to "+250ms").forEach { (delta, lbl) ->
+                  Box(
+                    modifier = Modifier
+                      .weight(1f)
+                      .clip(CircleShape)
+                      .background(Color.White.copy(alpha = 0.08f))
+                      .border(1.dp, Color.White.copy(alpha = 0.14f), CircleShape)
+                      .clickable { onAdjustOffsetMs(delta) }
+                      .padding(vertical = 8.dp),
+                    contentAlignment = Alignment.Center,
+                  ) {
+                    Text(lbl, color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                  }
+                }
+              }
+              Text(
+                text = "2.2s drift deadband, 1.8s seek cooldown, and half-RTT latency estimation keep audio smooth with zero micro-stutters.",
+                color = Color.White.copy(alpha = 0.56f),
+                fontSize = 11.sp,
+                lineHeight = 16.sp,
+              )
+            }
+          }
+        }
+      }
+
+      // How It Works Card (`00:22`)
+      item(key = "lt-how-it-works") {
+        Column(
+          modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 18.dp)
+            .clip(RoundedCornerShape(22.dp))
+            .background(Color.White.copy(alpha = 0.04f))
+            .border(1.dp, Color.White.copy(alpha = 0.1f), RoundedCornerShape(22.dp))
+            .padding(16.dp),
+          verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+          Text("How It Works", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+          listOf(
+            "1" to ("Create or Join a Room" to "Start hosting from any song or enter a 24-character Room Code from a friend."),
+            "2" to ("Zero-Jitter Audio Sync" to "Play, pause, seeks, and track changes stay locked with half-RTT drift compensation and fallback REST sync."),
+            "3" to ("React & Chat Live" to "Send instant emoji reactions and room chat messages while the beat stays uninterrupted."),
+          ).forEach { (num, copy) ->
+            Row(
+              verticalAlignment = Alignment.Top,
+              horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+              Box(
+                modifier = Modifier
+                  .size(26.dp)
+                  .clip(CircleShape)
+                  .background(themeColors.accent.copy(alpha = 0.2f))
+                  .border(1.dp, themeColors.accent.copy(alpha = 0.48f), CircleShape),
+                contentAlignment = Alignment.Center,
+              ) {
+                Text(num, color = themeColors.accent, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+              }
+              Column(modifier = Modifier.weight(1f)) {
+                Text(copy.first, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                Text(copy.second, color = Color.White.copy(alpha = 0.6f), fontSize = 11.sp, lineHeight = 15.sp)
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+/**
+ * Echo-Music Music Flow ("For You" Vertical Swipe Player):
+ * Full-screen vertical pager with living 6-orb glow backdrop, tap play/pause,
+ * double-tap heart burst, and synced 2-line lyrics overlay.
+ */
+@Composable
+fun MusicFlowScreen(
+  songs: List<SongDto>,
+  currentSongKey: String?,
+  isPlaying: Boolean,
+  lyricsInsights: LyricsInsightsSlice,
+  likedIds: Set<String>,
+  likeCounts: Map<String, Int>,
+  themeColors: DynamicThemeColors,
+  resolveUrl: (String?) -> String,
+  onBackHome: () -> Unit,
+  onSelectTrack: (SongDto, List<SongDto>) -> Unit,
+  onTogglePlayPause: () -> Unit,
+  onToggleLike: (SongDto) -> Unit,
+  onOpenExpanded: () -> Unit,
+) {
+  val scope = rememberCoroutineScope()
+
+  if (songs.isEmpty()) {
+    Box(
+      modifier = Modifier
+        .fillMaxSize()
+        .background(Color(0xFF0A0508))
+        .statusBarsPadding(),
+      contentAlignment = Alignment.Center,
+    ) {
+      Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+        modifier = Modifier.padding(28.dp),
+      ) {
+        Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = themeColors.accent, modifier = Modifier.size(36.dp))
+        Text("Music Flow is warming up", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+        Text("Load tracks on Home to swipe vertically through songs.", color = Color.White.copy(alpha = 0.65f), fontSize = 13.sp, textAlign = TextAlign.Center)
+        Box(
+          modifier = Modifier
+            .clip(CircleShape)
+            .background(Color.White.copy(alpha = 0.14f))
+            .clickable(onClick = onBackHome)
+            .padding(horizontal = 20.dp, vertical = 10.dp),
+        ) {
+          Text("Browse Home", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+        }
+      }
+    }
+    return
+  }
+
+  val startIdx = remember(songs.size) {
+    currentSongKey?.let { key -> songs.indexOfFirst { it.songKey == key } }?.takeIf { it >= 0 } ?: 0
+  }
+  val pagerState = rememberPagerState(initialPage = startIdx, pageCount = { songs.size })
+
+  LaunchedEffect(pagerState, songs) {
+    snapshotFlow { pagerState.settledPage }
+      .distinctUntilChanged()
+      .collect { pageIdx ->
+        val candidate = songs.getOrNull(pageIdx) ?: return@collect
+        if (candidate.songKey != currentSongKey) {
+          onSelectTrack(candidate, songs)
+        }
+      }
+  }
+
+  Box(modifier = Modifier.fillMaxSize().background(Color(0xFF070408))) {
+    GlowMeshBackground(orbColors = themeColors.orbColors)
+
+    VerticalPager(
+      state = pagerState,
+      modifier = Modifier.fillMaxSize(),
+    ) { page ->
+      val song = songs[page]
+      val artUrl = resolveUrl(song.imageUrl).takeIf { it.isNotBlank() }
+      val isActiveTrack = song.songKey == currentSongKey
+      val isLiked = song.songKey in likedIds
+      val likeCount = likeCounts[song.songKey] ?: song.likesCount
+      val heartAlpha = remember { Animatable(0f) }
+      val heartScale = remember { Animatable(0.45f) }
+
+      Box(
+        modifier = Modifier
+          .fillMaxSize()
+          .pointerInput(song.songKey, isLiked, isActiveTrack) {
+            detectTapGestures(
+              onTap = {
+                if (isActiveTrack) {
+                  onTogglePlayPause()
+                } else {
+                  onSelectTrack(song, songs)
+                }
+              },
+              onDoubleTap = {
+                if (!isLiked) onToggleLike(song)
+                scope.launch {
+                  heartScale.snapTo(0.45f)
+                  heartAlpha.snapTo(1f)
+                  heartScale.animateTo(1.22f, spring(dampingRatio = 0.52f, stiffness = 420f))
+                  heartAlpha.animateTo(0f, tween(340))
+                }
+              },
+            )
+          },
+      ) {
+        // Subtle ambient cover backdrop layer
+        RhythmArtwork(
+          imageUrl = artUrl,
+          title = song.cleanTitle,
+          accentColor = themeColors.accent,
+          modifier = Modifier.fillMaxSize().graphicsLayer { alpha = 0.30f },
+        )
+
+        Box(
+          modifier = Modifier
+            .fillMaxSize()
+            .background(
+              Brush.verticalGradient(
+                colors = listOf(Color(0xB8080408), Color(0x4D080408), Color(0xE6060307)),
+              ),
+            ),
+        )
+
+        Column(
+          modifier = Modifier
+            .fillMaxSize()
+            .statusBarsPadding()
+            .navigationBarsPadding()
+            .padding(horizontal = 20.dp)
+            .padding(top = 64.dp, bottom = 144.dp),
+          horizontalAlignment = Alignment.CenterHorizontally,
+          verticalArrangement = Arrangement.SpaceBetween,
+        ) {
+          // Top Synced 2-Line Lyrics Overlay
+          Box(
+            modifier = Modifier
+              .fillMaxWidth()
+              .heightIn(min = 56.dp),
+            contentAlignment = Alignment.Center,
+          ) {
+            if (isActiveTrack && lyricsInsights.lyrics.isNotEmpty()) {
+              val activeIdx = lyricsInsights.activeLyricIndex.coerceAtLeast(0)
+              val line1 = lyricsInsights.lyrics.getOrNull(activeIdx)?.text.orEmpty()
+              val line2 = lyricsInsights.lyrics.getOrNull(activeIdx + 1)?.text.orEmpty()
+              Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+                modifier = Modifier
+                  .fillMaxWidth()
+                  .clip(RoundedCornerShape(18.dp))
+                  .background(Color.Black.copy(alpha = 0.34f))
+                  .border(1.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(18.dp))
+                  .padding(horizontal = 16.dp, vertical = 10.dp),
+              ) {
+                if (line1.isNotBlank()) {
+                  Text(line1, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.ExtraBold, textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                }
+                if (line2.isNotBlank()) {
+                  Text(line2, color = Color.White.copy(alpha = 0.56f), fontSize = 12.sp, fontWeight = FontWeight.Medium, textAlign = TextAlign.Center, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+              }
+            } else {
+              Text(
+                text = "Swipe up or down to discover tracks • Tap to Play/Pause • Double-tap to Like",
+                color = Color.White.copy(alpha = 0.52f),
+                fontSize = 11.sp,
+                textAlign = TextAlign.Center,
+              )
+            }
+          }
+
+          // Center Framed Artwork Card
+          Box(
+            modifier = Modifier
+              .size(264.dp)
+              .clip(RoundedCornerShape(28.dp))
+              .border(1.dp, Color.White.copy(alpha = 0.22f), RoundedCornerShape(28.dp)),
+            contentAlignment = Alignment.Center,
+          ) {
+            RhythmArtwork(
+              imageUrl = artUrl,
+              title = song.cleanTitle,
+              accentColor = themeColors.accent,
+              modifier = Modifier.fillMaxSize(),
+            )
+            if (!isPlaying && isActiveTrack) {
+              Box(
+                modifier = Modifier
+                  .size(62.dp)
+                  .clip(CircleShape)
+                  .background(Color.Black.copy(alpha = 0.55f))
+                  .border(1.dp, Color.White.copy(alpha = 0.25f), CircleShape),
+                contentAlignment = Alignment.Center,
+              ) {
+                Icon(Icons.Rounded.PlayArrow, contentDescription = "Paused", tint = Color.White, modifier = Modifier.size(34.dp))
+              }
+            }
+          }
+
+          // Bottom Track Deck + Rail
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.Bottom,
+            horizontalArrangement = Arrangement.SpaceBetween,
+          ) {
+            Column(
+              modifier = Modifier.weight(1f).padding(end = 14.dp),
+              verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+              Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (isActiveTrack && isPlaying) {
+                  PulsingEqBars(color = themeColors.accent)
+                }
+                Text(
+                  text = if (song.mood.isNullOrBlank()) song.language else "${song.language} • ${song.mood}",
+                  color = themeColors.accent,
+                  fontSize = 11.sp,
+                  fontWeight = FontWeight.Bold,
+                )
+              }
+              Text(
+                text = song.cleanTitle,
+                color = Color.White,
+                fontSize = 22.sp,
+                fontWeight = FontWeight.Black,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+              )
+              Text(
+                text = song.resolvedArtist,
+                color = Color.White.copy(alpha = 0.74f),
+                fontSize = 14.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+              )
+            }
+
+            Column(
+              horizontalAlignment = Alignment.CenterHorizontally,
+              verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+              Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier.clickable { onToggleLike(song) },
+              ) {
+                Box(
+                  modifier = Modifier
+                    .size(46.dp)
+                    .clip(CircleShape)
+                    .background(Color.Black.copy(alpha = 0.42f))
+                    .border(1.dp, (if (isLiked) RhythmHeart else Color.White.copy(alpha = 0.2f)), CircleShape),
+                  contentAlignment = Alignment.Center,
+                ) {
+                  Icon(
+                    imageVector = if (isLiked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                    contentDescription = "Like",
+                    tint = if (isLiked) RhythmHeart else Color.White,
+                    modifier = Modifier.size(22.dp),
+                  )
+                }
+                if (likeCount > 0) {
+                  Text(likeCount.toString(), color = Color.White.copy(alpha = 0.8f), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                }
+              }
+
+              Box(
+                modifier = Modifier
+                  .size(46.dp)
+                  .clip(CircleShape)
+                  .background(themeColors.accent)
+                  .clickable(onClick = onOpenExpanded),
+                contentAlignment = Alignment.Center,
+              ) {
+                Icon(Icons.Rounded.Headphones, contentDescription = "Open Full Player", tint = Color(0xFF120408), modifier = Modifier.size(22.dp))
+              }
+            }
+          }
+        }
+
+        if (heartAlpha.value > 0.01f) {
+          Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            Icon(
+              imageVector = Icons.Rounded.Favorite,
+              contentDescription = null,
+              tint = Color(0xFFFF3864).copy(alpha = heartAlpha.value),
+              modifier = Modifier
+                .size(86.dp)
+                .graphicsLayer {
+                  scaleX = heartScale.value
+                  scaleY = heartScale.value
+                },
+            )
+          }
+        }
+      }
+    }
+
+    // Floating Top Navigation Overlay (`Back` + `Music Flow` badge)
+    Row(
+      modifier = Modifier
+        .fillMaxWidth()
+        .statusBarsPadding()
+        .padding(horizontal = 18.dp, vertical = 14.dp),
+      horizontalArrangement = Arrangement.SpaceBetween,
+      verticalAlignment = Alignment.CenterVertically,
+    ) {
+      Box(
+        modifier = Modifier
+          .size(38.dp)
+          .clip(CircleShape)
+          .background(Color.Black.copy(alpha = 0.42f))
+          .border(1.dp, Color.White.copy(alpha = 0.16f), CircleShape)
+          .clickable(onClick = onBackHome),
+        contentAlignment = Alignment.Center,
+      ) {
+        Icon(Icons.AutoMirrored.Rounded.KeyboardArrowLeft, contentDescription = "Back", tint = Color.White)
+      }
+
+      Row(
+        modifier = Modifier
+          .clip(CircleShape)
+          .background(Color.Black.copy(alpha = 0.42f))
+          .border(1.dp, themeColors.accent.copy(alpha = 0.45f), CircleShape)
+          .padding(horizontal = 12.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+      ) {
+        Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = themeColors.accent, modifier = Modifier.size(14.dp))
+        Text("MUSIC FLOW", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Black, letterSpacing = 1.sp)
+      }
+
+      Text(
+        text = "${pagerState.currentPage + 1}/${songs.size}",
+        color = Color.White.copy(alpha = 0.72f),
+        fontSize = 11.sp,
+        fontWeight = FontWeight.Bold,
+      )
     }
   }
 }

@@ -9,7 +9,7 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlin.math.PI
 import kotlin.math.cos
-import kotlin.math.ln
+import kotlin.math.log10
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.pow
@@ -18,25 +18,38 @@ import kotlin.math.sqrt
 import kotlin.math.tanh
 
 /**
- * Lock-free ExoPlayer PCM audio processor that computes a live 64-band logarithmic
- * FFT spectrum (zero microphone permissions needed) and optional 8D stereo panning orbit.
+ * Lock-free ExoPlayer PCM audio processor computing a rhythm-locked 64-band 4096-pt FFT
+ * spectrum (latency-compensated to speaker output) and optional 8D stereo panning orbit.
  */
 @OptIn(UnstableApi::class)
 class SpectrumAnd8DAudioProcessor : BaseAudioProcessor() {
 
   companion object {
     const val BAND_COUNT = 64
-    private const val FFT_SIZE = 1024
+    private const val FFT_SIZE = 4096
+    private const val HOP_SAMPLES = 512
+    private const val RING_CAPACITY = 64
+    private const val AUDIO_OUTPUT_LATENCY_NS = 145_000_000L
+    private const val MAX_BUFFER_AHEAD_NS = 360_000_000L
   }
 
   @Volatile var is8DEnabled: Boolean = false
   @Volatile private var activeSampleRate: Int = 44100
 
   private val bandEnergies = FloatArray(BAND_COUNT) { 0.02f }
+  private val rawTargets = FloatArray(BAND_COUNT) { 0.02f }
   private val fftRing = FloatArray(FFT_SIZE)
   private var ringIndex = 0
   private var samplesSinceFft = 0
   private var panPhaseRad = 0.0
+
+  // Time-aligned circular spectrum queue so visuals hit on the speaker beat (~145ms output latency)
+  private val latencyLock = Any()
+  private val queuedTimestampsNs = LongArray(RING_CAPACITY)
+  private val queuedBars = Array(RING_CAPACITY) { FloatArray(BAND_COUNT) { 0.02f } }
+  private var queueWriteIdx = 0
+  private var queueCount = 0
+  private var audioClockAnchorNs = 0L
 
   // Reusable FFT scratch buffers on the audio render thread only
   private val real = FloatArray(FFT_SIZE)
@@ -45,11 +58,39 @@ class SpectrumAnd8DAudioProcessor : BaseAudioProcessor() {
     (0.5 * (1.0 - cos(2.0 * PI * i / (FFT_SIZE - 1)))).toFloat()
   }
 
-  /** Copies the latest 64 normalized frequency band bars for 120fps Compose rendering. */
+  /** Copies the latest computed 64 normalized frequency band bars. */
   fun copyBandsInto(out: FloatArray) {
     val len = min(out.size, BAND_COUNT)
     for (i in 0 until len) {
       out[i] = bandEnergies[i]
+    }
+  }
+
+  /**
+   * Returns the spectrum frame timed to match speaker playback at [nowNs], bridging ExoPlayer
+   * decode bursts smoothly with Android's AudioTrack hardware latency.
+   */
+  fun readTargetBandsAt(nowNs: Long, out: FloatArray) {
+    val len = min(out.size, BAND_COUNT)
+    synchronized(latencyLock) {
+      if (queueCount == 0) {
+        for (i in 0 until len) out[i] = bandEnergies[i]
+        return
+      }
+      val oldestIdx = (queueWriteIdx - queueCount + RING_CAPACITY) % RING_CAPACITY
+      var chosenIdx = oldestIdx
+      for (offset in 0 until queueCount) {
+        val idx = (oldestIdx + offset) % RING_CAPACITY
+        if (queuedTimestampsNs[idx] <= nowNs) {
+          chosenIdx = idx
+        } else {
+          break
+        }
+      }
+      val src = queuedBars[chosenIdx]
+      for (i in 0 until len) {
+        out[i] = src[i]
+      }
     }
   }
 
@@ -60,7 +101,12 @@ class SpectrumAnd8DAudioProcessor : BaseAudioProcessor() {
   }
 
   override fun onConfigure(inputAudioFormat: AudioFormat): AudioFormat {
-    if (inputAudioFormat.encoding != C.ENCODING_PCM_16BIT) {
+    val enc = inputAudioFormat.encoding
+    if (
+      (enc != C.ENCODING_PCM_16BIT && enc != C.ENCODING_PCM_FLOAT) ||
+      inputAudioFormat.channelCount <= 0 ||
+      inputAudioFormat.sampleRate <= 0
+    ) {
       return AudioFormat.NOT_SET
     }
     activeSampleRate = inputAudioFormat.sampleRate.coerceAtLeast(8000)
@@ -72,16 +118,45 @@ class SpectrumAnd8DAudioProcessor : BaseAudioProcessor() {
     if (remaining == 0) return
 
     val channels = inputAudioFormat.channelCount.coerceAtLeast(1)
+    val isFloatPcm = inputAudioFormat.encoding == C.ENCODING_PCM_FLOAT
+    val bytesPerSample = if (isFloatPcm) 4 else 2
     val outBuffer = replaceOutputBuffer(remaining).order(ByteOrder.LITTLE_ENDIAN)
     val inOrdered = inputBuffer.duplicate().order(ByteOrder.LITTLE_ENDIAN)
 
     val sr = activeSampleRate.toDouble()
     val twoPiOver94s = (2.0 * PI) / (9.42 * sr) // Smooth 8D orbit ~9.4s period matching Web Audio
-    val isStereo16 = channels == 2
-    val apply8D = is8DEnabled && isStereo16
+    val isStereo = channels == 2
+    val apply8D = is8DEnabled && isStereo
 
-    while (inOrdered.remaining() >= channels * 2) {
-      if (isStereo16) {
+    while (inOrdered.remaining() >= channels * bytesPerSample) {
+      if (isFloatPcm) {
+        if (isStereo) {
+          val rawL = inOrdered.float
+          val rawR = inOrdered.float
+          pushFftSample((rawL + rawR) * 0.5f)
+          if (apply8D) {
+            val pan = sin(panPhaseRad) * 0.80
+            panPhaseRad += twoPiOver94s
+            if (panPhaseRad > 2.0 * PI) panPhaseRad -= 2.0 * PI
+            val angle = (pan + 1.0) * (PI / 4.0)
+            val gL = (cos(angle) * 1.32).toFloat()
+            val gR = (sin(angle) * 1.32).toFloat()
+            outBuffer.putFloat((rawL * gL).coerceIn(-1f, 1f))
+            outBuffer.putFloat((rawR * gR).coerceIn(-1f, 1f))
+          } else {
+            outBuffer.putFloat(rawL)
+            outBuffer.putFloat(rawR)
+          }
+        } else {
+          var acc = 0f
+          for (c in 0 until channels) {
+            val s = inOrdered.float
+            acc += s
+            outBuffer.putFloat(s)
+          }
+          pushFftSample(acc / channels)
+        }
+      } else if (isStereo) {
         val rawL = inOrdered.short.toInt()
         val rawR = inOrdered.short.toInt()
         val mono = (rawL + rawR) * (0.5f / 32768f)
@@ -124,7 +199,7 @@ class SpectrumAnd8DAudioProcessor : BaseAudioProcessor() {
     fftRing[ringIndex] = sample
     ringIndex = (ringIndex + 1) and (FFT_SIZE - 1)
     samplesSinceFft++
-    if (samplesSinceFft >= 512) {
+    if (samplesSinceFft >= HOP_SAMPLES) {
       samplesSinceFft = 0
       computeSpectrum()
     }
@@ -141,37 +216,79 @@ class SpectrumAnd8DAudioProcessor : BaseAudioProcessor() {
 
     val halfBins = FFT_SIZE / 2
     val nyquist = activeSampleRate / 2.0
-    val minFreq = 26.0
+    val minFreq = 24.0
     val maxFreq = min(13500.0, nyquist * 0.85)
     val ratio = maxFreq / minFreq
+    val fftScale = FFT_SIZE * 0.25f
 
     for (i in 0 until BAND_COUNT) {
       val f0 = minFreq * ratio.pow(i.toDouble() / BAND_COUNT)
       val f1 = minFreq * ratio.pow((i + 1).toDouble() / BAND_COUNT)
       val exact0 = (f0 / nyquist) * halfBins
       val exact1 = (f1 / nyquist) * halfBins
-      val b0 = exact0.toInt().coerceIn(1, halfBins - 1)
-      val b1 = kotlin.math.ceil(exact1).toInt().coerceIn(b0, halfBins - 1)
 
-      var peak = 0f
-      var sum = 0f
-      for (b in b0..b1) {
-        val mag = sqrt(real[b] * real[b] + imag[b] * imag[b]) / (FFT_SIZE * 0.14f)
-        val db = (ln(1f + mag * 14f) / ln(15f)).coerceIn(0f, 1f)
-        if (db > peak) peak = db
-        sum += db
+      val combinedNorm = if (exact1 - exact0 < 1.2) {
+        val center = (exact0 + exact1) * 0.5
+        val lowIdx = center.toInt().coerceIn(1, halfBins - 2)
+        val frac = (center - lowIdx).toFloat().coerceIn(0f, 1f)
+        val m0 = binDbNorm(lowIdx, fftScale)
+        val m1 = binDbNorm(lowIdx + 1, fftScale)
+        m0 * (1f - frac) + m1 * frac
+      } else {
+        val b0 = exact0.toInt().coerceIn(1, halfBins - 1)
+        val b1 = kotlin.math.ceil(exact1).toInt().coerceIn(b0, halfBins - 1)
+        var peak = 0f
+        var sum = 0f
+        for (b in b0..b1) {
+          val db = binDbNorm(b, fftScale)
+          if (db > peak) peak = db
+          sum += db
+        }
+        val avg = sum / (b1 - b0 + 1)
+        peak * 0.65f + avg * 0.35f
       }
-      val avg = sum / (b1 - b0 + 1)
-      val norm = peak * 0.65f + avg * 0.35f
+
       val pos = i.toFloat() / max(1, BAND_COUNT - 1)
       val weight = if (pos < 0.36f) 1.32f - pos * 0.35f else if (pos > 0.68f) 1f + (pos - 0.68f) * 0.36f else 1.04f
-      val target = (tanh(((max(0f, norm - 0.06f) / 0.94f) * weight).pow(0.84f) * 1.55) * 0.97).toFloat()
+      val clean = max(0f, combinedNorm - 0.08f) / 0.92f
+      val shaped = (tanh((clean * weight).pow(0.84f) * 1.58) * 0.97).toFloat()
         .coerceIn(0.02f, 0.98f)
 
-      val prev = bandEnergies[i]
-      val alpha = if (target > prev) 0.68f else 0.28f
-      bandEnergies[i] = prev + (target - prev) * alpha
+      rawTargets[i] = shaped
     }
+
+    // 3-tap spatial smoothing + immediate band storage
+    for (i in 0 until BAND_COUNT) {
+      val smoothed = if (i in 1 until BAND_COUNT - 1) {
+        rawTargets[i - 1] * 0.16f + rawTargets[i] * 0.68f + rawTargets[i + 1] * 0.16f
+      } else {
+        rawTargets[i]
+      }
+      val prev = bandEnergies[i]
+      val alpha = if (smoothed > prev) 0.72f else 0.28f
+      bandEnergies[i] = prev + (smoothed - prev) * alpha
+    }
+
+    val nowNs = System.nanoTime()
+    val hopNs = (HOP_SAMPLES * 1_000_000_000L) / activeSampleRate.coerceAtLeast(8000)
+    synchronized(latencyLock) {
+      audioClockAnchorNs = if (audioClockAnchorNs == 0L || nowNs - audioClockAnchorNs > MAX_BUFFER_AHEAD_NS) {
+        nowNs + AUDIO_OUTPUT_LATENCY_NS
+      } else {
+        max(nowNs + 30_000_000L, min(audioClockAnchorNs + hopNs, nowNs + MAX_BUFFER_AHEAD_NS))
+      }
+      val dst = queuedBars[queueWriteIdx]
+      for (i in 0 until BAND_COUNT) dst[i] = bandEnergies[i]
+      queuedTimestampsNs[queueWriteIdx] = audioClockAnchorNs
+      queueWriteIdx = (queueWriteIdx + 1) % RING_CAPACITY
+      if (queueCount < RING_CAPACITY) queueCount++
+    }
+  }
+
+  private fun binDbNorm(bin: Int, fftScale: Float): Float {
+    val mag = sqrt(real[bin] * real[bin] + imag[bin] * imag[bin]) / fftScale
+    val db = 20f * log10(mag + 1e-5f)
+    return ((db + 74f) / 62f).coerceIn(0f, 1f)
   }
 
   private fun fftRadix2(re: FloatArray, im: FloatArray) {
@@ -225,5 +342,11 @@ class SpectrumAnd8DAudioProcessor : BaseAudioProcessor() {
     samplesSinceFft = 0
     panPhaseRad = 0.0
     bandEnergies.fill(0.02f)
+    rawTargets.fill(0.02f)
+    synchronized(latencyLock) {
+      queueWriteIdx = 0
+      queueCount = 0
+      audioClockAnchorNs = 0L
+    }
   }
 }

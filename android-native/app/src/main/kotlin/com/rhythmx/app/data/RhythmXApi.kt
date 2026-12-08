@@ -10,10 +10,14 @@ import com.rhythmx.app.BuildConfig
 import com.rhythmx.app.model.LikeToggleResponse
 import com.rhythmx.app.model.LikesResponse
 import com.rhythmx.app.model.LyricLine
+import com.rhythmx.app.model.MetadataCleaner
 import com.rhythmx.app.model.PartyRoomResponse
 import com.rhythmx.app.model.SongDto
 import com.rhythmx.app.model.TrackInsights
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
@@ -36,6 +40,7 @@ import java.io.File
 import java.io.IOException
 import java.net.URLEncoder
 import java.security.MessageDigest
+import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Semaphore
 import java.util.concurrent.TimeUnit
@@ -43,6 +48,7 @@ import java.util.concurrent.TimeUnit
 data class LyricFetchResult(
   val lines: List<LyricLine>,
   val isSynced: Boolean,
+  val provider: String? = null,
 )
 
 @Serializable
@@ -104,6 +110,42 @@ private data class LrcLibCandidate(
 )
 
 @Serializable
+private data class BackendLyricsResponse(
+  val provider: String? = null,
+  val syncedLyrics: String? = null,
+  val plainLyrics: String? = null,
+)
+
+@Serializable
+private data class BetterLyricsResponse(
+  val ttml: String? = null,
+)
+
+@Serializable
+private data class YouLyLineDto(
+  val text: String? = null,
+  val time: Double? = null,
+)
+
+@Serializable
+private data class YouLyResponse(
+  val syncedLyrics: String? = null,
+  val plainLyrics: String? = null,
+  val lyrics: List<YouLyLineDto>? = null,
+)
+
+@Serializable
+private data class UnisonLyricsData(
+  val lyrics: String? = null,
+)
+
+@Serializable
+private data class UnisonResponse(
+  val success: Boolean = false,
+  val data: UnisonLyricsData? = null,
+)
+
+@Serializable
 private data class CloudinaryUploadResponse(
   val secure_url: String? = null,
 )
@@ -131,6 +173,11 @@ class RhythmXApi(
 
   private val catalogClient: OkHttpClient = httpClient.newBuilder()
     .readTimeout(20, TimeUnit.SECONDS)
+    .build()
+
+  private val metadataClient: OkHttpClient = httpClient.newBuilder()
+    .connectTimeout(5, TimeUnit.SECONDS)
+    .readTimeout(6, TimeUnit.SECONDS)
     .build()
 
   val baseUrl: String = BuildConfig.API_BASE_URL.trimEnd('/')
@@ -497,29 +544,100 @@ class RhythmXApi(
   }
 
   /**
-   * Queries LRCLIB synced lyrics with multi-step query fallback and caches results in-memory.
+   * Queries RhythmX multi-provider lyrics endpoint with direct Echo-Music fallback stack
+   * (LRCLIB -> BetterLyrics TTML -> YouLyPlus -> Unison) and caches results in-memory.
    */
   suspend fun fetchLyrics(song: SongDto): LyricFetchResult = withContext(Dispatchers.IO) {
-    val cacheKey = "${song.songKey}|${song.cleanTitle}|${song.resolvedArtist}"
+    val cleaned = MetadataCleaner.clean(song.cleanTitle, song.resolvedArtist)
+    val title = cleaned.cleanTitle.ifBlank { song.cleanTitle }
+    val artistHint = cleaned.primaryArtist.ifBlank { cleaned.cleanArtist }
+      .takeIf { !it.equals("RhythmX", ignoreCase = true) && !it.equals("Unknown Artist", ignoreCase = true) }
+      .orEmpty()
+    val cacheKey = "${song.songKey}|$title|$artistHint"
     lyricsCache[cacheKey]?.let { return@withContext it }
 
-    val cleanedTitle = song.cleanTitle
-      .replace(Regex("\\([^)]*\\)|\\[[^]]*]"), " ")
-      .replace(Regex("\\s+"), " ")
-      .trim()
-    val artistHint = song.resolvedArtist.takeIf { !it.equals("RhythmX", ignoreCase = true) }.orEmpty()
+    // Primary fast-path: RhythmX backend fan-out already races LRCLIB, BetterLyrics, YouLyPlus & Unison
+    fetchBackendLyrics(title, artistHint, song.duration)?.let { result ->
+      lyricsCache[cacheKey] = result
+      return@withContext result
+    }
+
+    // Offline/direct fallback stack matching Echo-Music order
+    val results = coroutineScope {
+      listOf(
+        async { runCatching { queryLrcLib(title, artistHint, song.duration) }.getOrNull() },
+        async { runCatching { queryBetterLyrics(title, artistHint, song.duration) }.getOrNull() },
+        async { runCatching { queryYouLyPlus(title, artistHint, song.duration) }.getOrNull() },
+        async { runCatching { queryUnison(title, artistHint, song.duration) }.getOrNull() },
+      ).awaitAll().filterNotNull()
+    }
+
+    val chosen = results.firstOrNull { it.isSynced && it.lines.isNotEmpty() }
+      ?: results.firstOrNull { it.lines.isNotEmpty() }
+      ?: LyricFetchResult(emptyList(), isSynced = false)
+
+    chosen.also { lyricsCache[cacheKey] = it }
+  }
+
+  private fun executeMetadataRaw(request: Request): String? = runCatching {
+    metadataClient.newCall(request).execute().use { response ->
+      if (!response.isSuccessful) null else response.body?.string()
+    }
+  }.getOrNull()
+
+  private fun buildLyricResult(
+    synced: String?,
+    plain: String?,
+    provider: String?,
+  ): LyricFetchResult? {
+    val cleanSynced = synced?.trim()?.takeIf { it.isNotBlank() }
+    if (cleanSynced != null) {
+      val parsed = parseSyncedLrc(cleanSynced)
+      if (parsed.isNotEmpty()) {
+        return LyricFetchResult(parsed, isSynced = true, provider = provider)
+      }
+    }
+    val cleanPlain = plain?.trim()?.takeIf { it.isNotBlank() }
+    if (cleanPlain != null) {
+      val plainLines = cleanPlain.lines()
+        .map { it.trim() }
+        .filter { it.isNotBlank() }
+        .map { LyricLine(timeSec = -1.0, text = it) }
+      if (plainLines.isNotEmpty()) {
+        return LyricFetchResult(plainLines, isSynced = false, provider = provider)
+      }
+    }
+    return null
+  }
+
+  private fun fetchBackendLyrics(title: String, artist: String, durationSec: Double): LyricFetchResult? {
+    if (title.isBlank()) return null
+    val url = buildString {
+      append("$baseUrl/api/lyrics?title=${encodeParam(title)}")
+      if (artist.isNotBlank()) append("&artist=${encodeParam(artist)}")
+      if (durationSec > 0.0) append("&duration=${kotlin.math.round(durationSec).toInt()}")
+    }
+    val body = executeMetadataRaw(Request.Builder().url(url).header("Accept", "application/json").get().build())
+      ?: return null
+    val parsed = runCatching { json.decodeFromString(BackendLyricsResponse.serializer(), body) }.getOrNull()
+      ?: return null
+    return buildLyricResult(parsed.syncedLyrics, parsed.plainLyrics, parsed.provider)
+  }
+
+  private fun queryLrcLib(title: String, artist: String, durationSec: Double): LyricFetchResult? {
     val queries = listOfNotNull(
-      if (artistHint.isNotBlank()) "$cleanedTitle $artistHint" else null,
-      cleanedTitle.ifBlank { null },
+      if (artist.isNotBlank()) "$title $artist" else null,
+      title.ifBlank { null },
     ).distinct()
 
     for (q in queries) {
-      val req = Request.Builder()
-        .url("https://lrclib.net/api/search?q=${encodeParam(q)}")
-        .header("Accept", "application/json")
-        .get()
-        .build()
-      val body = runCatching { executeRaw(req) }.getOrNull() ?: continue
+      val body = executeMetadataRaw(
+        Request.Builder()
+          .url("https://lrclib.net/api/search?q=${encodeParam(q)}")
+          .header("Accept", "application/json")
+          .get()
+          .build(),
+      ) ?: continue
       val candidates = runCatching {
         json.decodeFromString(ListSerializer(LrcLibCandidate.serializer()), body)
       }.getOrDefault(emptyList())
@@ -527,51 +645,95 @@ class RhythmXApi(
 
       val best = candidates.sortedBy { c ->
         val hasSyncedScore = if (!c.syncedLyrics.isNullOrBlank()) 0 else 1000
-        val durDiff = if (song.duration > 5.0 && c.duration != null) {
-          kotlin.math.abs(song.duration - c.duration).toInt()
+        val durDiff = if (durationSec > 5.0 && c.duration != null) {
+          kotlin.math.abs(durationSec - c.duration).toInt()
         } else {
           0
         }
         hasSyncedScore + durDiff
       }.firstOrNull() ?: continue
 
-      val synced = best.syncedLyrics?.takeIf { it.isNotBlank() }
-      if (synced != null) {
-        val parsed = parseSyncedLrc(synced)
-        if (parsed.isNotEmpty()) {
-          return@withContext LyricFetchResult(parsed, isSynced = true).also {
-            lyricsCache[cacheKey] = it
-          }
-        }
-      }
-
-      val plain = best.plainLyrics?.takeIf { it.isNotBlank() }
-      if (plain != null) {
-        val plainLines = plain.lines()
-          .map { it.trim() }
-          .filter { it.isNotBlank() }
-          .map { LyricLine(timeSec = -1.0, text = it) }
-        if (plainLines.isNotEmpty()) {
-          return@withContext LyricFetchResult(plainLines, isSynced = false).also {
-            lyricsCache[cacheKey] = it
-          }
-        }
-      }
+      buildLyricResult(best.syncedLyrics, best.plainLyrics, "lrclib")?.let { return it }
     }
+    return null
+  }
 
-    LyricFetchResult(emptyList(), isSynced = false).also { lyricsCache[cacheKey] = it }
+  private fun queryBetterLyrics(title: String, artist: String, durationSec: Double): LyricFetchResult? {
+    if (title.isBlank() || artist.isBlank()) return null
+    val url = buildString {
+      append("https://lyrics-api.boidu.dev/getLyrics?s=${encodeParam(title)}&a=${encodeParam(artist)}")
+      if (durationSec > 0.0) append("&d=${kotlin.math.round(durationSec).toInt()}")
+    }
+    val body = executeMetadataRaw(Request.Builder().url(url).header("Accept", "application/json").get().build())
+      ?: return null
+    val ttml = runCatching { json.decodeFromString(BetterLyricsResponse.serializer(), body).ttml }
+      .getOrNull()
+      ?.takeIf { it.isNotBlank() } ?: return null
+    val lrc = ttmlToLrc(ttml) ?: return null
+    return buildLyricResult(lrc, null, "betterlyrics")
+  }
+
+  private fun queryYouLyPlus(title: String, artist: String, durationSec: Double): LyricFetchResult? {
+    if (title.isBlank() || artist.isBlank()) return null
+    val durParam = if (durationSec > 0.0) kotlin.math.round(durationSec).toInt() else 0
+    val servers = listOf(
+      "https://lyricsplus.prjktla.my.id",
+      "https://lyricsplus.atomix.one",
+      "https://lyricsplus.binimum.org",
+    )
+    for (server in servers) {
+      val url = "$server/v2/lyrics/get?title=${encodeParam(title)}&artist=${encodeParam(artist)}&duration=$durParam"
+      val body = executeMetadataRaw(Request.Builder().url(url).header("Accept", "application/json").get().build())
+        ?: continue
+      val dto = runCatching { json.decodeFromString(YouLyResponse.serializer(), body) }.getOrNull() ?: continue
+      buildLyricResult(dto.syncedLyrics, null, "youlyplus")?.let { return it }
+
+      val lineLrc = dto.lyrics.orEmpty().mapNotNull { line ->
+        val txt = line.text?.trim().orEmpty()
+        val timeMs = line.time
+        if (txt.isBlank() || timeMs == null) null else "${formatLrcTimestamp(timeMs / 1000.0)}$txt"
+      }.joinToString("\n")
+      buildLyricResult(lineLrc, dto.plainLyrics, "youlyplus")?.let { return it }
+    }
+    return null
+  }
+
+  private fun queryUnison(title: String, artist: String, durationSec: Double): LyricFetchResult? {
+    if (title.isBlank() || artist.isBlank()) return null
+    val url = buildString {
+      append("https://unison.boidu.dev/lyrics?song=${encodeParam(title)}&artist=${encodeParam(artist)}")
+      if (durationSec > 0.0) append("&duration=${kotlin.math.round(durationSec).toInt()}")
+    }
+    val body = executeMetadataRaw(Request.Builder().url(url).header("Accept", "application/json").get().build())
+      ?: return null
+    val dto = runCatching { json.decodeFromString(UnisonResponse.serializer(), body) }.getOrNull() ?: return null
+    if (!dto.success) return null
+    val lyricsText = dto.data?.lyrics?.trim().orEmpty()
+    if (lyricsText.isBlank()) return null
+    val isTimed = LRC_TAG_REGEX.containsMatchIn(lyricsText)
+    return buildLyricResult(
+      synced = if (isTimed) lyricsText else null,
+      plain = if (isTimed) null else lyricsText,
+      provider = "unison",
+    )
   }
 
   /**
-   * Fetches iTunes album/release/genre metadata and Wikipedia artist biography concurrently.
+   * Fetches iTunes album/release/genre metadata, performers, Wikipedia artist biography,
+   * and Wikipedia track background story concurrently.
    */
   suspend fun fetchTrackInsights(song: SongDto): TrackInsights = withContext(Dispatchers.IO) {
-    val cacheKey = "${song.cleanTitle.lowercase()}|${song.resolvedArtist.lowercase()}"
+    val cleaned = MetadataCleaner.clean(song.cleanTitle, song.resolvedArtist)
+    val cleanTitle = cleaned.cleanTitle.ifBlank { song.cleanTitle }
+    val artistHint = cleaned.primaryArtist.ifBlank { cleaned.cleanArtist }
+      .takeIf { !it.equals("RhythmX", ignoreCase = true) && !it.equals("Unknown Artist", ignoreCase = true) }
+      .orEmpty()
+    val cacheKey = "${cleanTitle.lowercase(Locale.US)}|${artistHint.lowercase(Locale.US)}"
     insightsCache[cacheKey]?.let { return@withContext it }
 
-    val cleanedTitle = song.cleanTitle.replace(Regex("\\([^)]*\\)|\\[[^]]*]"), " ").trim()
-    val artistHint = song.resolvedArtist.takeIf { !it.equals("RhythmX", ignoreCase = true) }.orEmpty()
-    val searchTerm = listOf(cleanedTitle, artistHint).filter { it.isNotBlank() }.joinToString(" ")
+    val searchTerm = cleaned.searchQuery.ifBlank {
+      listOf(cleanTitle, artistHint).filter { it.isNotBlank() }.joinToString(" ")
+    }
 
     var artistName: String? = artistHint.takeIf { it.isNotBlank() }
     var albumName: String? = null
@@ -581,11 +743,13 @@ class RhythmXApi(
     var artworkUrl: String? = null
 
     if (searchTerm.isNotBlank()) {
-      val itunesReq = Request.Builder()
-        .url("https://itunes.apple.com/search?term=${encodeParam(searchTerm)}&entity=song&limit=1")
-        .get()
-        .build()
-      runCatching { executeRaw(itunesReq) }.getOrNull()?.let { raw ->
+      val raw = executeMetadataRaw(
+        Request.Builder()
+          .url("https://itunes.apple.com/search?term=${encodeParam(searchTerm)}&entity=song&limit=1")
+          .get()
+          .build(),
+      )
+      if (raw != null) {
         runCatching {
           val results = json.parseToJsonElement(raw).jsonObject["results"]?.jsonArray
           val first = results?.firstOrNull()?.jsonObject
@@ -597,34 +761,42 @@ class RhythmXApi(
             country = first["country"]?.jsonPrimitive?.content
             artworkUrl = first["artworkUrl100"]?.jsonPrimitive?.content
               ?.replace("100x100", "600x600")
+              ?.replace("http://", "https://")
           }
         }
       }
     }
 
-    var artistBio: String? = null
-    var wikiUrl: String? = null
-    var artistThumb: String? = null
-    val wikiTarget = artistName?.trim()?.takeIf { it.isNotBlank() && !it.equals("Unknown Artist", true) }
-    if (wikiTarget != null) {
-      val wikiReq = Request.Builder()
-        .url("https://en.wikipedia.org/api/rest_v1/page/summary/${encodeParam(wikiTarget).replace("+", "%20")}")
-        .header("Accept", "application/json")
-        .get()
-        .build()
-      runCatching { executeRaw(wikiReq) }.getOrNull()?.let { raw ->
-        runCatching {
-          val obj = json.parseToJsonElement(raw).jsonObject
-          val type = obj["type"]?.jsonPrimitive?.content.orEmpty()
-          if (type != "disambiguation") {
-            artistBio = obj["extract"]?.jsonPrimitive?.content?.takeIf { it.isNotBlank() }
-            wikiUrl = obj["content_urls"]?.jsonObject?.get("desktop")
-              ?.jsonObject?.get("page")?.jsonPrimitive?.content
-            artistThumb = obj["thumbnail"]?.jsonObject?.get("source")?.jsonPrimitive?.content
+    val wikiArtistTarget = artistName?.trim()
+      ?.takeIf { it.isNotBlank() && !it.equals("Unknown Artist", true) && !it.equals("RhythmX", true) }
+    val songStoryTargets = listOfNotNull(
+      if (artistHint.isNotBlank()) "$cleanTitle ($artistHint song)" else null,
+      if (cleanTitle.isNotBlank()) "$cleanTitle (song)" else null,
+    )
+
+    val (artistWiki, songStory) = coroutineScope {
+      val artistDeferred = async {
+        wikiArtistTarget?.let { fetchWikipediaSummary(it) }
+      }
+      val storyDeferred = async {
+        songStoryTargets.firstNotNullOfOrNull { target ->
+          fetchWikipediaSummary(target)?.extract?.takeIf { text ->
+            text.contains("song", ignoreCase = true) ||
+              text.contains("single", ignoreCase = true) ||
+              text.contains("track", ignoreCase = true) ||
+              (artistHint.isNotBlank() && text.contains(artistHint, ignoreCase = true))
           }
         }
       }
+      artistDeferred.await() to storyDeferred.await()
     }
+
+    val performerTokens = buildList {
+      artistName?.split(Regex("\\s*(?:&|,|feat\\.?|ft\\.?|featuring|and)\\s*", RegexOption.IGNORE_CASE))
+        ?.forEach { token -> if (token.isNotBlank()) add(token.trim()) }
+      if (artistHint.isNotBlank()) add(artistHint)
+      addAll(cleaned.featuredArtists)
+    }.distinct()
 
     TrackInsights(
       artistName = artistName,
@@ -633,10 +805,136 @@ class RhythmXApi(
       releaseYear = releaseYear,
       country = country,
       artworkUrl = artworkUrl,
-      artistBio = artistBio,
-      wikiUrl = wikiUrl,
-      artistThumbnail = artistThumb,
+      artistBio = artistWiki?.extract,
+      wikiUrl = artistWiki?.pageUrl,
+      artistThumbnail = artistWiki?.thumbnailUrl,
+      performers = performerTokens,
+      songStory = songStory,
     ).also { insightsCache[cacheKey] = it }
+  }
+
+  private data class WikiSummaryData(
+    val extract: String,
+    val pageUrl: String?,
+    val thumbnailUrl: String?,
+  )
+
+  private fun fetchWikipediaSummary(pageTitle: String): WikiSummaryData? {
+    val raw = executeMetadataRaw(
+      Request.Builder()
+        .url("https://en.wikipedia.org/api/rest_v1/page/summary/${encodeParam(pageTitle).replace("+", "%20")}")
+        .header("Accept", "application/json")
+        .get()
+        .build(),
+    ) ?: return null
+    return runCatching {
+      val obj = json.parseToJsonElement(raw).jsonObject
+      val type = obj["type"]?.jsonPrimitive?.content.orEmpty()
+      if (type == "disambiguation") return@runCatching null
+      val extract = obj["extract"]?.jsonPrimitive?.content?.takeIf { it.isNotBlank() } ?: return@runCatching null
+      val pageUrl = obj["content_urls"]?.jsonObject?.get("desktop")
+        ?.jsonObject?.get("page")?.jsonPrimitive?.content
+      val thumb = obj["thumbnail"]?.jsonObject?.get("source")?.jsonPrimitive?.content
+      WikiSummaryData(extract = extract, pageUrl = pageUrl, thumbnailUrl = thumb)
+    }.getOrNull()
+  }
+
+  /**
+   * Streams remote audio + artwork into private app storage (`filesDir/rhythmx_downloads`) so
+   * downloaded songs play reliably offline across all Android versions without storage permissions.
+   */
+  suspend fun downloadTrackOffline(
+    song: SongDto,
+    onProgress: (Float) -> Unit,
+  ): SongDto = withContext(Dispatchers.IO) {
+    val ctx = context ?: error("Context required for offline download.")
+    val resolved = resolveStreamUrl(song)
+    require(resolved.startsWith("http")) { "Download is unavailable for this track." }
+
+    val dlDir = File(ctx.filesDir, "rhythmx_downloads").apply { mkdirs() }
+    val safeHash = sha1Hex(song.songKey).take(16)
+    val tempFile = File(dlDir, "$safeHash.part")
+    val targetFile = File(dlDir, "$safeHash.mp3")
+
+    try {
+      val req = Request.Builder().url(resolved).get().build()
+      httpClient.newCall(req).execute().use { resp ->
+        if (!resp.isSuccessful) throw IOException("Download failed (HTTP ${resp.code})")
+        val body = resp.body ?: throw IOException("Empty audio response")
+        val total = body.contentLength().coerceAtLeast(1L)
+        body.byteStream().use { input ->
+          tempFile.outputStream().use { output ->
+            val buf = ByteArray(16 * 1024)
+            var copied = 0L
+            var lastEmitMs = 0L
+            while (true) {
+              val read = input.read(buf)
+              if (read < 0) break
+              output.write(buf, 0, read)
+              copied += read
+              val now = System.currentTimeMillis()
+              if (now - lastEmitMs >= 100L && total > 1L) {
+                lastEmitMs = now
+                onProgress((copied.toFloat() / total.toFloat()).coerceIn(0.04f, 0.96f))
+              }
+            }
+          }
+        }
+      }
+      if (targetFile.exists()) targetFile.delete()
+      if (!tempFile.renameTo(targetFile)) {
+        tempFile.copyTo(targetFile, overwrite = true)
+        tempFile.delete()
+      }
+      onProgress(1f)
+
+      val remoteArt = resolveUrl(song.imageUrl).takeIf { it.isNotBlank() }
+        ?: Companion.lookupArtworkCached(song.cleanTitle)
+      var cachedArtUrl: String? = remoteArt
+      if (!remoteArt.isNullOrBlank()) {
+        runCatching {
+          val artFile = File(dlDir, "$safeHash.jpg")
+          val artReq = Request.Builder().url(remoteArt).get().build()
+          artworkHttpClient.newCall(artReq).execute().use { r ->
+            if (r.isSuccessful) {
+              val bytes = r.body?.bytes()
+              if (bytes != null && bytes.isNotEmpty()) {
+                artFile.writeBytes(bytes)
+                cachedArtUrl = Uri.fromFile(artFile).toString()
+              }
+            }
+          }
+        }
+      }
+
+      song.copy(
+        id = "dl-${song.songKey}",
+        title = song.cleanTitle,
+        artist = song.resolvedArtist,
+        mood = song.mood ?: "Downloaded",
+        url = Uri.fromFile(targetFile).toString(),
+        imageUrl = cachedArtUrl,
+        isLocal = true,
+      )
+    } catch (t: Throwable) {
+      tempFile.delete()
+      throw t
+    }
+  }
+
+  fun deleteOfflineDownloadFile(song: SongDto) {
+    val ctx = context ?: return
+    val dlDir = File(ctx.filesDir, "rhythmx_downloads")
+    runCatching {
+      val parsed = Uri.parse(song.url)
+      if (parsed.scheme == "file" && !parsed.path.isNullOrBlank()) {
+        val f = File(parsed.path!!)
+        if (f.parentFile?.absolutePath == dlDir.absolutePath) f.delete()
+      }
+      val rawKey = song.songKey.removePrefix("dl-")
+      val hash = sha1Hex(rawKey).take(16)
+      File(dlDir, "$hash.jpg").takeIf { it.exists() }?.delete()
+    }
   }
 
   /**
@@ -649,13 +947,15 @@ class RhythmXApi(
     if (!resolved.startsWith("http")) return false
     val safeName = song.cleanTitle.replace(Regex("[^a-zA-Z0-9._ -]"), "_").ifBlank { "RhythmX_Track" }
     val dm = ctx.getSystemService(Context.DOWNLOAD_SERVICE) as? DownloadManager ?: return false
-    val request = DownloadManager.Request(Uri.parse(resolved))
-      .setTitle(song.cleanTitle)
-      .setDescription("${song.resolvedArtist} • RhythmX")
-      .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
-      .setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, "RhythmX/$safeName.mp3")
-    dm.enqueue(request)
-    return true
+    return runCatching {
+      val request = DownloadManager.Request(Uri.parse(resolved))
+        .setTitle(song.cleanTitle)
+        .setDescription("${song.resolvedArtist} • RhythmX")
+        .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+        .setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, "RhythmX/$safeName.mp3")
+      dm.enqueue(request)
+      true
+    }.getOrDefault(false)
   }
 
   /**
@@ -783,6 +1083,8 @@ class RhythmXApi(
   companion object {
     private val JSON_MEDIA = "application/json; charset=utf-8".toMediaType()
     private val LRC_TAG_REGEX = Regex("\\[(\\d{1,3}):(\\d{2})(?:\\.(\\d{1,3}))?]")
+    private val TTML_P_REGEX = Regex("""<p\b[^>]*\bbegin=["']([^"']+)["'][^>]*>([\s\S]*?)</p>""", RegexOption.IGNORE_CASE)
+    private val XML_TAG_REGEX = Regex("<[^>]+>")
     private val sharedArtworkCache = ConcurrentHashMap<String, String>()
     private val artworkSemaphore = Semaphore(4)
     private val artworkHttpClient: OkHttpClient by lazy {
@@ -793,23 +1095,31 @@ class RhythmXApi(
     }
     private val artworkJson = Json { ignoreUnknownKeys = true; isLenient = true }
 
+    private fun normalizedArtworkCacheKey(rawTitle: String): String {
+      val cleaned = MetadataCleaner.clean(rawTitle)
+      return cleaned.searchQuery.ifBlank { rawTitle.removePrefix("~/").trim() }
+    }
+
     fun cachedArtworkForTitle(rawTitle: String): String? {
-      val clean = rawTitle.removePrefix("~/").trim()
-      return sharedArtworkCache[clean]?.ifBlank { null }
+      val rawKey = rawTitle.removePrefix("~/").trim()
+      val cleanKey = normalizedArtworkCacheKey(rawTitle)
+      return (sharedArtworkCache[cleanKey] ?: sharedArtworkCache[rawKey])?.ifBlank { null }
     }
 
     /**
-     * Fetches and caches 600x600 iTunes album artwork when DB tracks lack `imageUrl`.
+     * Fetches and caches 600x600 iTunes album artwork when DB tracks lack `imageUrl`,
+     * sanitizing filenames first via MetadataCleaner for high hit rates.
      */
     suspend fun lookupArtworkCached(rawTitle: String): String? = withContext(Dispatchers.IO) {
-      val cleanTitle = rawTitle.removePrefix("~/").trim()
-      if (cleanTitle.isBlank()) return@withContext null
-      sharedArtworkCache[cleanTitle]?.let { return@withContext it.ifBlank { null } }
+      val rawKey = rawTitle.removePrefix("~/").trim()
+      val cleanQuery = normalizedArtworkCacheKey(rawTitle)
+      if (cleanQuery.isBlank() && rawKey.isBlank()) return@withContext null
+      (sharedArtworkCache[cleanQuery] ?: sharedArtworkCache[rawKey])?.let { return@withContext it.ifBlank { null } }
 
       artworkSemaphore.acquire()
       try {
-        sharedArtworkCache[cleanTitle]?.let { return@withContext it.ifBlank { null } }
-        val encoded = URLEncoder.encode(cleanTitle, "UTF-8")
+        (sharedArtworkCache[cleanQuery] ?: sharedArtworkCache[rawKey])?.let { return@withContext it.ifBlank { null } }
+        val encoded = URLEncoder.encode(cleanQuery.ifBlank { rawKey }, "UTF-8")
         val req = Request.Builder()
           .url("https://itunes.apple.com/search?term=$encoded&entity=song&limit=1")
           .get()
@@ -825,11 +1135,57 @@ class RhythmXApi(
               ?.replace("http://", "https://")
           }
         }.getOrNull()
-        sharedArtworkCache[cleanTitle] = artUrl.orEmpty()
+        val finalUrl = artUrl.orEmpty()
+        if (cleanQuery.isNotBlank()) sharedArtworkCache[cleanQuery] = finalUrl
+        if (rawKey.isNotBlank()) sharedArtworkCache[rawKey] = finalUrl
         artUrl
       } finally {
         artworkSemaphore.release()
       }
+    }
+
+    fun formatLrcTimestamp(seconds: Double): String {
+      val safe = seconds.coerceAtLeast(0.0)
+      val mins = (safe / 60.0).toInt()
+      val secs = (safe % 60.0).toInt()
+      val centis = ((safe - kotlin.math.floor(safe)) * 100.0).toInt().coerceIn(0, 99)
+      return String.format(Locale.US, "[%02d:%02d.%02d]", mins, secs, centis)
+    }
+
+    private fun parseTtmlTimestamp(raw: String): Double {
+      val value = raw.trim()
+      if (value.endsWith("s", ignoreCase = true)) {
+        val sec = value.dropLast(1).toDoubleOrNull()
+        if (sec != null) return sec
+      }
+      val parts = value.split(':').mapNotNull { it.toDoubleOrNull() }
+      return when (parts.size) {
+        3 -> parts[0] * 3600.0 + parts[1] * 60.0 + parts[2]
+        2 -> parts[0] * 60.0 + parts[1]
+        1 -> parts[0]
+        else -> 0.0
+      }
+    }
+
+    /**
+     * Converts Apple Music / BetterLyrics TTML timed `<p begin="...">` lyric markup to LRC lines.
+     */
+    fun ttmlToLrc(ttml: String): String? {
+      val lines = TTML_P_REGEX.findAll(ttml).mapNotNull { match ->
+        val startSec = parseTtmlTimestamp(match.groupValues[1])
+        val text = match.groupValues[2]
+          .replace(XML_TAG_REGEX, " ")
+          .replace("&amp;", "&")
+          .replace("&quot;", "\"")
+          .replace("&apos;", "'")
+          .replace("&#39;", "'")
+          .replace("&lt;", "<")
+          .replace("&gt;", ">")
+          .replace(Regex("\\s+"), " ")
+          .trim()
+        if (text.isBlank()) null else "${formatLrcTimestamp(startSec)}$text"
+      }.toList()
+      return if (lines.isNotEmpty()) lines.joinToString("\n") else null
     }
 
     /**

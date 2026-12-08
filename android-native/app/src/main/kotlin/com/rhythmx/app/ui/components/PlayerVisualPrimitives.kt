@@ -1,6 +1,9 @@
 package com.rhythmx.app.ui.components
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloat
@@ -9,9 +12,16 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -28,6 +38,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -41,8 +52,10 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -75,6 +88,7 @@ import com.rhythmx.app.ui.theme.hslToRgb
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
+import kotlin.math.pow
 import kotlin.math.sin
 
 fun formatTimeSec(totalSeconds: Long): String {
@@ -232,6 +246,11 @@ fun WavyScrubber(
  * 10-lobed rotating Material 3 Expressive white scalloped rosette Play/Pause button matching
  * `ScallopedRosetteSvg` in `music-visualizer.tsx` (supports both Mini Player 38dp & Expanded 76dp).
  */
+/**
+ * Morphing Play/Pause button matching the video: rests as a clean crisp circle (`Play`)
+ * when paused/off, and smoothly morphs into the gently rotating 10-lobed scalloped rosette (`Pause`)
+ * with spring bounce and icon cross-scale animation when playing.
+ */
 @Composable
 fun ScallopedRosettePlayButton(
   isPlaying: Boolean,
@@ -245,9 +264,17 @@ fun ScallopedRosettePlayButton(
   var angleDeg by remember { mutableFloatStateOf(0f) }
   var pressed by remember { mutableStateOf(false) }
 
+  val morphT by animateFloatAsState(
+    targetValue = if (isPlaying) 1f else 0f,
+    animationSpec = spring(dampingRatio = 0.72f, stiffness = 360f),
+    label = "rosetteMorph",
+  )
   val scale by animateFloatAsState(
-    targetValue = if (pressed) 0.92f else 1f,
-    animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium),
+    targetValue = when {
+      pressed -> 0.88f
+      else -> 1f
+    },
+    animationSpec = spring(dampingRatio = 0.65f, stiffness = 420f),
     label = "rosetteScale",
   )
 
@@ -267,6 +294,8 @@ fun ScallopedRosettePlayButton(
 
   val path = remember { Path() }
   val haptics = LocalHapticFeedback.current
+  val safeMorph = morphT.coerceIn(0f, 1f)
+  val fillColor = containerColor.copy(alpha = (containerColor.alpha * (0.90f + 0.10f * safeMorph)).coerceIn(0f, 1f))
 
   Box(
     modifier = modifier
@@ -298,18 +327,20 @@ fun ScallopedRosettePlayButton(
       val cx = this.size.width / 2f
       val cy = this.size.height / 2f
       val outerR = minOf(cx, cy) * 0.96f
+      val lobeAmp = 0.115f * safeMorph
+      val baseScale = 0.94f - 0.055f * safeMorph
       val lobes = 10
       val steps = 120
       path.reset()
       for (i in 0..steps) {
         val theta = (i.toFloat() / steps) * (2f * PI.toFloat())
-        val r = outerR * (0.885f + 0.115f * cos(lobes * theta))
+        val r = outerR * (baseScale + lobeAmp * cos(lobes * theta))
         val px = cx + r * cos(theta)
         val py = cy + r * sin(theta)
         if (i == 0) path.moveTo(px, py) else path.lineTo(px, py)
       }
       path.close()
-      drawPath(path = path, color = containerColor)
+      drawPath(path = path, color = fillColor)
     }
 
     if (isBuffering) {
@@ -319,19 +350,29 @@ fun ScallopedRosettePlayButton(
         color = RhythmRose,
       )
     } else {
-      Icon(
-        imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-        contentDescription = if (isPlaying) "Pause" else "Play",
-        tint = iconColor,
-        modifier = Modifier.size(size * 0.42f),
-      )
+      AnimatedContent(
+        targetState = isPlaying,
+        transitionSpec = {
+          (scaleIn(spring(dampingRatio = 0.72f, stiffness = 420f), initialScale = 0.55f) + fadeIn(tween(140)))
+            .togetherWith(scaleOut(targetScale = 0.55f, animationSpec = tween(110)) + fadeOut(tween(110)))
+        },
+        label = "playPauseIcon",
+      ) { playing ->
+        Icon(
+          imageVector = if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+          contentDescription = if (playing) "Pause" else "Play",
+          tint = iconColor,
+          modifier = Modifier.size(size * 0.42f),
+        )
+      }
     }
   }
 }
 
 /**
- * 1:1 port of `TiltedArtwork3D`: rounded-24dp glass sleeve, `1dp white/20%` border,
- * vivid colored drop glow halo, reactive specular highlight glare, and crimson `8D` badge.
+ * 1:1 port of `TiltedArtwork3D` + Echo-Music `Thumbnail`: rounded-24dp glass sleeve, `1dp white/20%` border,
+ * vivid colored drop glow halo, reactive specular highlight glare, horizontal swipe-to-skip,
+ * tap Play/Pause, double-tap HeartBurst, and crimson `8D` badge.
  */
 @Composable
 fun TiltedArtwork3D(
@@ -342,9 +383,23 @@ fun TiltedArtwork3D(
   accentColor: Color,
   shadowColor: Color = accentColor,
   modifier: Modifier = Modifier,
+  onSkipNext: (() -> Unit)? = null,
+  onSkipPrevious: (() -> Unit)? = null,
+  onTogglePlayPause: (() -> Unit)? = null,
+  onDoubleTapLike: (() -> Unit)? = null,
 ) {
+  val scope = rememberCoroutineScope()
   var targetRotX by remember { mutableFloatStateOf(0f) }
   var targetRotY by remember { mutableFloatStateOf(0f) }
+  var swipeDragX by remember { mutableFloatStateOf(0f) }
+  val swipeX by animateFloatAsState(
+    targetValue = swipeDragX,
+    animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMedium),
+    label = "artSwipeX",
+  )
+
+  val heartAlpha = remember { Animatable(0f) }
+  val heartScale = remember { Animatable(0.4f) }
 
   val rotX by animateFloatAsState(
     targetValue = targetRotX,
@@ -366,8 +421,9 @@ fun TiltedArtwork3D(
     modifier = modifier
       .aspectRatio(1f)
       .graphicsLayer {
+        translationX = swipeX
         rotationX = rotX
-        rotationY = rotY
+        rotationY = (rotY + (swipeX * 0.05f)).coerceIn(-22f, 22f)
         scaleX = playScale
         scaleY = playScale
         cameraDistance = 14f * density
@@ -378,31 +434,91 @@ fun TiltedArtwork3D(
         clip = true
       }
       .border(1.dp, Color.White.copy(alpha = 0.2f), RoundedCornerShape(24.dp))
-      .pointerInput(Unit) {
-        detectDragGestures(
-          onDragEnd = {
-            targetRotX = 0f
-            targetRotY = 0f
-          },
-          onDragCancel = {
-            targetRotX = 0f
-            targetRotY = 0f
-          },
-        ) { change, _ ->
-          change.consume()
-          val nx = ((change.position.x / size.width.coerceAtLeast(1)) - 0.5f) * 2f
-          val ny = ((change.position.y / size.height.coerceAtLeast(1)) - 0.5f) * 2f
-          targetRotY = (nx * 16f).coerceIn(-18f, 18f)
-          targetRotX = (-ny * 16f).coerceIn(-18f, 18f)
+      .pointerInput(onTogglePlayPause, onDoubleTapLike) {
+        if (onTogglePlayPause != null || onDoubleTapLike != null) {
+          detectTapGestures(
+            onTap = { onTogglePlayPause?.invoke() },
+            onDoubleTap = {
+              onDoubleTapLike?.invoke()
+              scope.launch {
+                heartScale.snapTo(0.45f)
+                heartAlpha.snapTo(1f)
+                heartScale.animateTo(1.18f, spring(dampingRatio = 0.55f, stiffness = 420f))
+                heartAlpha.animateTo(0f, tween(340))
+              }
+            },
+          )
+        }
+      }
+      .pointerInput(onSkipNext, onSkipPrevious) {
+        awaitEachGesture {
+          val down = awaitFirstDown(requireUnconsumed = false)
+          var decidedMode = 0 // 0 = undecided, 1 = horizontal/3d tilt, 2 = pass to vertical swipe minimize
+          val startX = down.position.x
+          val startY = down.position.y
+          while (true) {
+            val event = awaitPointerEvent()
+            val change = event.changes.firstOrNull { it.id == down.id } ?: break
+            if (!change.pressed) {
+              val dx = change.position.x - startX
+              if (decidedMode == 1) {
+                if (dx <= -95f && onSkipNext != null) {
+                  onSkipNext()
+                } else if (dx >= 95f && onSkipPrevious != null) {
+                  onSkipPrevious()
+                }
+              }
+              swipeDragX = 0f
+              targetRotX = 0f
+              targetRotY = 0f
+              break
+            }
+            val dx = change.position.x - startX
+            val dy = change.position.y - startY
+            if (decidedMode == 0) {
+              if (abs(dx) > 12f || abs(dy) > 12f) {
+                decidedMode = if (abs(dy) > abs(dx) * 1.05f) 2 else 1
+              }
+            }
+            if (decidedMode == 2) {
+              swipeDragX = 0f
+              targetRotX = 0f
+              targetRotY = 0f
+              break
+            }
+            if (decidedMode == 1) {
+              change.consume()
+              if (onSkipNext != null || onSkipPrevious != null) {
+                swipeDragX = dx.coerceIn(-160f, 160f)
+              }
+              val nx = ((change.position.x / size.width.coerceAtLeast(1)) - 0.5f) * 2f
+              val ny = ((change.position.y / size.height.coerceAtLeast(1)) - 0.5f) * 2f
+              targetRotY = (nx * 14f).coerceIn(-16f, 16f)
+              targetRotX = (-ny * 14f).coerceIn(-16f, 16f)
+            }
+          }
+          swipeDragX = 0f
+          targetRotX = 0f
+          targetRotY = 0f
         }
       },
   ) {
-    RhythmArtwork(
-      imageUrl = imageUrl,
-      title = title,
-      accentColor = accentColor,
+    AnimatedContent(
+      targetState = "${imageUrl.orEmpty()}|$title",
+      transitionSpec = {
+        (fadeIn(tween(240)) + scaleIn(initialScale = 0.94f, animationSpec = tween(260))) togetherWith
+          (fadeOut(tween(180)) + scaleOut(targetScale = 0.96f, animationSpec = tween(180)))
+      },
+      label = "tiltedArtCrossfade",
       modifier = Modifier.fillMaxSize(),
-    )
+    ) { _ ->
+      RhythmArtwork(
+        imageUrl = imageUrl,
+        title = title,
+        accentColor = accentColor,
+        modifier = Modifier.fillMaxSize(),
+      )
+    }
 
     Box(
       modifier = Modifier
@@ -434,6 +550,25 @@ fun TiltedArtwork3D(
           fontSize = 10.sp,
           fontWeight = FontWeight.Black,
           letterSpacing = 1.sp,
+        )
+      }
+    }
+
+    if (heartAlpha.value > 0.01f) {
+      Box(
+        modifier = Modifier.fillMaxSize(),
+        contentAlignment = Alignment.Center,
+      ) {
+        Icon(
+          imageVector = Icons.Rounded.Favorite,
+          contentDescription = null,
+          tint = Color(0xFFFF3864).copy(alpha = heartAlpha.value),
+          modifier = Modifier
+            .size(72.dp)
+            .graphicsLayer {
+              scaleX = heartScale.value
+              scaleY = heartScale.value
+            },
         )
       }
     }
@@ -517,21 +652,35 @@ fun SpectrumVisualizerCanvas(
   alphaMultiplier: Float = 1f,
   modifier: Modifier = Modifier,
 ) {
-  val bands = remember { FloatArray(SpectrumAnd8DAudioProcessor.BAND_COUNT) }
+  val bands = remember { FloatArray(SpectrumAnd8DAudioProcessor.BAND_COUNT) { 0.02f } }
+  val targetBands = remember { FloatArray(SpectrumAnd8DAudioProcessor.BAND_COUNT) { 0.02f } }
   var frameTick by remember { mutableIntStateOf(0) }
 
   LaunchedEffect(isPlaying) {
+    var lastFrameNs = 0L
     while (true) {
-      withFrameNanos {
+      withFrameNanos { frameTimeNs ->
+        val dtMs = if (lastFrameNs == 0L) 16.667f else ((frameTimeNs - lastFrameNs) / 1_000_000f).coerceIn(4f, 50f)
+        lastFrameNs = frameTimeNs
+        val dtFactor = (dtMs / 16.667f).coerceIn(0.35f, 2.5f)
+        val attackAlpha = 1f - (1f - 0.76f).pow(dtFactor)
+        val releaseAlpha = 1f - (1f - 0.25f).pow(dtFactor)
+
         if (isPlaying) {
-          PlaybackService.audioProcessor.copyBandsInto(bands)
+          PlaybackService.audioProcessor.readTargetBandsAt(System.nanoTime(), targetBands)
         } else {
           PlaybackService.audioProcessor.decayIdle()
-          PlaybackService.audioProcessor.copyBandsInto(bands)
+          targetBands.fill(0.02f)
+        }
+        for (i in bands.indices) {
+          val cur = bands[i]
+          val tgt = targetBands[i]
+          val alpha = if (tgt > cur) attackAlpha else releaseAlpha
+          bands[i] = (cur + (tgt - cur) * alpha).coerceIn(0.02f, 0.98f)
         }
         frameTick++
       }
-      if (!isPlaying && bands.all { it < 0.004f }) break
+      if (!isPlaying && bands.all { it <= 0.023f }) break
     }
   }
 
@@ -602,24 +751,45 @@ fun SpectrumVisualizerCanvas(
 }
 
 /**
- * 3 tiny crimson equalizer bars animated inside the currently playing track row.
+ * 3 organic asymmetric-speed equalizer bars (ported from Echo-Music `PlayingIndicator`),
+ * smoothly animated inside the currently active track row or hero card.
  */
 @Composable
-fun PulsingEqBars(modifier: Modifier = Modifier) {
+fun PulsingEqBars(
+  modifier: Modifier = Modifier,
+  color: Color = RhythmRose,
+  isPlaying: Boolean = true,
+) {
   val t = rememberInfiniteTransition(label = "rowEq")
-  val p by t.animateFloat(
-    initialValue = 0.25f,
-    targetValue = 1f,
-    animationSpec = infiniteRepeatable(tween(420, easing = FastOutSlowInEasing), RepeatMode.Reverse),
-    label = "eqH",
+  val b1 by t.animateFloat(
+    initialValue = 0.28f,
+    targetValue = 1.0f,
+    animationSpec = infiniteRepeatable(tween(430, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+    label = "eqB1",
   )
+  val b2 by t.animateFloat(
+    initialValue = 0.96f,
+    targetValue = 0.30f,
+    animationSpec = infiniteRepeatable(tween(560, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+    label = "eqB2",
+  )
+  val b3 by t.animateFloat(
+    initialValue = 0.35f,
+    targetValue = 0.92f,
+    animationSpec = infiniteRepeatable(tween(370, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+    label = "eqB3",
+  )
+  val h1 = if (isPlaying) (4f + 8f * b1) else 4f
+  val h2 = if (isPlaying) (4f + 8f * b2) else 6f
+  val h3 = if (isPlaying) (4f + 8f * b3) else 4f
+
   Row(
-    modifier = modifier.height(12.dp),
+    modifier = modifier.height(13.dp),
     horizontalArrangement = Arrangement.spacedBy(2.dp),
     verticalAlignment = Alignment.Bottom,
   ) {
-    Box(Modifier.width(2.dp).height((6f + 6f * p).dp).clip(CircleShape).background(Color(0xFFF87171)))
-    Box(Modifier.width(2.dp).height((12f - 5f * p).dp).clip(CircleShape).background(RhythmRose))
-    Box(Modifier.width(2.dp).height((4f + 7f * p).dp).clip(CircleShape).background(RhythmRed))
+    Box(Modifier.width(2.5.dp).height(h1.dp).clip(CircleShape).background(color.copy(alpha = 0.88f)))
+    Box(Modifier.width(2.5.dp).height(h2.dp).clip(CircleShape).background(color))
+    Box(Modifier.width(2.5.dp).height(h3.dp).clip(CircleShape).background(color.copy(alpha = 0.80f)))
   }
 }
