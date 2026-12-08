@@ -36,6 +36,7 @@ import com.rhythmx.app.model.ChatMessageItem
 import com.rhythmx.app.model.DynamicPaletteMode
 import com.rhythmx.app.model.EqualPowerCurve
 import com.rhythmx.app.model.FloatingReaction
+import com.rhythmx.app.model.FriendlyErrors
 import com.rhythmx.app.model.HomeCategory
 import com.rhythmx.app.model.LibraryFilter
 import com.rhythmx.app.model.LyricLine
@@ -343,7 +344,13 @@ class RhythmXViewModel(application: Application) : AndroidViewModel(application)
 
     override fun onPlayerError(error: PlaybackException) {
       _playback.update { it.copy(isBuffering = false, isPlaying = false) }
-      showToast("Playback error: ${error.errorCodeName}")
+      showToast(
+        FriendlyErrors.fromPlaybackError(
+          errorCode = error.errorCode,
+          errorCodeName = error.errorCodeName,
+          isOnline = _catalog.value.isOnline,
+        ),
+      )
     }
   }
 
@@ -374,6 +381,7 @@ class RhythmXViewModel(application: Application) : AndroidViewModel(application)
       override fun onAvailable(network: Network) {
         _catalog.update { it.copy(isOnline = true) }
         if (_catalog.value.songs.isEmpty()) refreshCatalog()
+        if (_modals.value.availableAppUpdate == null) checkForAppUpdate(manual = false)
       }
 
       override fun onLost(network: Network) {
@@ -434,7 +442,9 @@ class RhythmXViewModel(application: Application) : AndroidViewModel(application)
         _catalog.update { state ->
           state.copy(
             isLoading = false,
-            catalogError = if (state.songs.isEmpty()) (err.message ?: "Unable to connect to RhythmX catalog.") else null,
+            catalogError = if (state.songs.isEmpty()) {
+              FriendlyErrors.fromThrowable(err, "Unable to connect to RhythmX catalog.", state.isOnline)
+            } else null,
           )
         }
       }.getOrElse { emptyList() }
@@ -474,13 +484,34 @@ class RhythmXViewModel(application: Application) : AndroidViewModel(application)
     queueContext: List<SongDto> = allKnownSongs(),
     openExpanded: Boolean = true,
   ) {
-    val ensuredQueue = if (queueContext.any { it.songKey == song.songKey }) {
-      queueContext
+    val offlineCopy = if (FriendlyErrors.isPlayableOffline(song)) {
+      song
     } else {
-      listOf(song) + queueContext
+      val rawKey = song.songKey.removePrefix("dl-")
+      _catalog.value.downloadedSongs.firstOrNull {
+        it.songKey == "dl-$rawKey" || it.songKey == rawKey
+      }
+    }
+    val effectiveSong = offlineCopy ?: song
+
+    if (!_catalog.value.isOnline && !FriendlyErrors.isPlayableOffline(effectiveSong)) {
+      showToast(FriendlyErrors.OFFLINE_PLAYBACK_MSG)
+      return
+    }
+
+    val effectiveQueue = if (offlineCopy != null && offlineCopy.songKey != song.songKey) {
+      queueContext.map { if (it.songKey == song.songKey) effectiveSong else it }
+    } else {
+      queueContext
+    }
+
+    val ensuredQueue = if (effectiveQueue.any { it.songKey == effectiveSong.songKey }) {
+      effectiveQueue
+    } else {
+      listOf(effectiveSong) + effectiveQueue
     }
     val list = ensuredQueue.distinctBy { it.songKey }
-    val targetIdx = list.indexOfFirst { it.songKey == song.songKey }.coerceAtLeast(0)
+    val targetIdx = list.indexOfFirst { it.songKey == effectiveSong.songKey }.coerceAtLeast(0)
     val mc = controller
     if (mc != null) {
       pendingControllerPlay = null
@@ -494,10 +525,10 @@ class RhythmXViewModel(application: Application) : AndroidViewModel(application)
       pendingControllerPlay = true
     }
 
-    onActiveSongUpdated(song)
+    onActiveSongUpdated(effectiveSong)
     _playback.update {
       it.copy(
-        currentSong = song,
+        currentSong = effectiveSong,
         queue = list,
         isMiniDismissed = false,
         isPlayerExpanded = if (openExpanded) true else it.isPlayerExpanded,
@@ -516,7 +547,7 @@ class RhythmXViewModel(application: Application) : AndroidViewModel(application)
         val rate = _playback.value.playbackSpeed
         pusherClient.sendClientSync(
           PartySyncEvent(
-            song = song,
+            song = effectiveSong,
             currentTime = 0.0,
             isPlaying = true,
             playbackRate = rate,
@@ -529,7 +560,7 @@ class RhythmXViewModel(application: Application) : AndroidViewModel(application)
           api.updatePartyRoom(
             roomId = _party.value.roomId ?: return@launch,
             hostKey = _party.value.hostKey ?: return@launch,
-            song = song,
+            song = effectiveSong,
             currentTime = 0.0,
             isPlaying = true,
             playbackRate = rate,
@@ -646,7 +677,16 @@ class RhythmXViewModel(application: Application) : AndroidViewModel(application)
 
   fun togglePlayPause() {
     val mc = controller ?: return
-    if (mc.isPlaying) mc.pause() else mc.play()
+    if (mc.isPlaying) {
+      mc.pause()
+      return
+    }
+    val curSong = _playback.value.currentSong
+    if (!_catalog.value.isOnline && curSong != null && !FriendlyErrors.isPlayableOffline(curSong)) {
+      showToast(FriendlyErrors.OFFLINE_PLAYBACK_MSG)
+      return
+    }
+    mc.play()
   }
 
   fun seekToMs(positionMs: Long) {
@@ -1015,7 +1055,7 @@ class RhythmXViewModel(application: Application) : AndroidViewModel(application)
         }
       }.onFailure { err ->
         _catalog.update { it.copy(savingExternalKeys = it.savingExternalKeys - key) }
-        showToast(err.message ?: "Save failed")
+        showToast(FriendlyErrors.fromThrowable(err, "Unable to save track", _catalog.value.isOnline))
       }
     }
   }
@@ -1076,11 +1116,15 @@ class RhythmXViewModel(application: Application) : AndroidViewModel(application)
         _catalog.update { state ->
           state.copy(downloadingSongKeys = state.downloadingSongKeys - rawKey)
         }
+        if (!_catalog.value.isOnline) {
+          showToast(FriendlyErrors.OFFLINE_ACTION_MSG)
+          return@onFailure
+        }
         val fallbackStarted = api.enqueueSystemDownload(song)
         if (fallbackStarted) {
           showToast("Downloading to system Downloads...")
         } else {
-          showToast(err.message ?: "Unable to download track")
+          showToast(FriendlyErrors.fromThrowable(err, "Unable to download track", _catalog.value.isOnline))
         }
       }
     }
@@ -1183,7 +1227,7 @@ class RhythmXViewModel(application: Application) : AndroidViewModel(application)
         onSuccess()
       }.onFailure { err ->
         _upload.value = StudioUploadSlice()
-        showToast(err.message ?: "Upload failed")
+        showToast(FriendlyErrors.fromThrowable(err, "Upload failed", _catalog.value.isOnline))
       }
     }
   }
@@ -1256,7 +1300,7 @@ class RhythmXViewModel(application: Application) : AndroidViewModel(application)
         onSuccess()
       }.onFailure { err ->
         _upload.value = StudioUploadSlice()
-        showToast(err.message ?: "Batch upload failed")
+        showToast(FriendlyErrors.fromThrowable(err, "Batch upload failed", _catalog.value.isOnline))
       }
     }
   }
@@ -1290,7 +1334,7 @@ class RhythmXViewModel(application: Application) : AndroidViewModel(application)
         _modals.update { it.copy(editingSong = null) }
         showToast("Updated track metadata")
       }.onFailure { err ->
-        showToast(err.message ?: "Failed to update track")
+        showToast(FriendlyErrors.fromThrowable(err, "Failed to update track", _catalog.value.isOnline))
       }
     }
   }
@@ -1316,7 +1360,7 @@ class RhythmXViewModel(application: Application) : AndroidViewModel(application)
         _modals.update { it.copy(deletingSong = null) }
         showToast("Track deleted")
       }.onFailure { err ->
-        showToast(err.message ?: "Could not delete track")
+        showToast(FriendlyErrors.fromThrowable(err, "Could not delete track", _catalog.value.isOnline))
       }
     }
   }
@@ -1373,7 +1417,7 @@ class RhythmXViewModel(application: Application) : AndroidViewModel(application)
         syncHostRoomRestAsync(currentTimeSec = currentPosMs / 1000.0)
         showToast("Room live! Share code ${room.id}")
       }.onFailure { err ->
-        showToast(err.message ?: "Failed to create room")
+        showToast(FriendlyErrors.fromThrowable(err, "Failed to create room", _catalog.value.isOnline))
       }
     }
   }
@@ -1432,7 +1476,7 @@ class RhythmXViewModel(application: Application) : AndroidViewModel(application)
         }
         showToast("Joined Listen Together • Tight Sync active")
       }.onFailure { err ->
-        showToast(err.message ?: "Room not found or ended")
+        showToast(FriendlyErrors.fromThrowable(err, "Room not found or ended", _catalog.value.isOnline))
       }
     }
   }
@@ -2052,8 +2096,10 @@ class RhythmXViewModel(application: Application) : AndroidViewModel(application)
         launchApkInstaller(ctx, apkFile, apkUrl)
       }.onFailure { err ->
         _modals.update { it.copy(appUpdateDownloadProgress = null) }
-        showToast(err.message ?: "Download failed — opening browser fallback")
-        openUpdateInBrowser(ctx, apkUrl)
+        showToast(FriendlyErrors.fromThrowable(err, "Download failed — opening browser fallback", _catalog.value.isOnline))
+        if (_catalog.value.isOnline) {
+          openUpdateInBrowser(ctx, apkUrl)
+        }
       }
     }
   }

@@ -30,6 +30,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -49,6 +50,7 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
@@ -521,16 +523,18 @@ private fun RhythmXRootApp(vm: RhythmXViewModel) {
       ) {
         Box(
           modifier = Modifier
-            .clip(CircleShape)
-            .background(Color(0xF0180207))
-            .border(1.dp, RhythmRose.copy(alpha = 0.55f), CircleShape)
-            .padding(horizontal = 18.dp, vertical = 10.dp),
+            .clip(RoundedCornerShape(22.dp))
+            .background(Color(0xF2180207))
+            .border(1.dp, RhythmRose.copy(alpha = 0.55f), RoundedCornerShape(22.dp))
+            .padding(horizontal = 18.dp, vertical = 11.dp),
         ) {
           Text(
             text = toastMessage.orEmpty(),
             color = Color.White,
             fontSize = 13.sp,
             fontWeight = FontWeight.Bold,
+            textAlign = TextAlign.Center,
+            lineHeight = 18.sp,
           )
         }
       }

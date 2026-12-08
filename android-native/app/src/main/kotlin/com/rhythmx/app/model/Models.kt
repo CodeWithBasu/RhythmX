@@ -870,3 +870,74 @@ object AppUpdateChecker {
     return !sessionDismissed
   }
 }
+
+/**
+ * Translates raw ExoPlayer IO codes, okhttp exceptions, and Java networking stack traces
+ * into concise human-friendly messages so users never see internal error constants.
+ */
+object FriendlyErrors {
+  const val OFFLINE_PLAYBACK_MSG =
+    "You're offline. Please check your internet connection or play Offline Downloads."
+  const val OFFLINE_ACTION_MSG =
+    "You're offline. Please check your internet connection."
+  const val TIMEOUT_MSG =
+    "Connection timed out. Please check your internet and try again."
+
+  fun isPlayableOffline(song: SongDto): Boolean {
+    val u = song.url.trim().lowercase()
+    return song.isLocal || u.startsWith("file://") || u.startsWith("content://")
+  }
+
+  fun fromPlaybackError(
+    errorCode: Int,
+    errorCodeName: String?,
+    isOnline: Boolean,
+  ): String {
+    val codeName = errorCodeName.orEmpty().uppercase()
+    if (!isOnline || errorCode == 2001 || "NETWORK_CONNECTION_FAILED" in codeName) {
+      return OFFLINE_PLAYBACK_MSG
+    }
+    if (errorCode == 2002 || "TIMEOUT" in codeName) {
+      return TIMEOUT_MSG
+    }
+    if (errorCode in listOf(2000, 2004, 2005) || "BAD_HTTP_STATUS" in codeName || "FILE_NOT_FOUND" in codeName || "IO_" in codeName) {
+      return "Unable to play this track right now. Please check your internet or try another song."
+    }
+    if (errorCode in 3000..4999 || "DECOD" in codeName || "PARSING" in codeName) {
+      return "This audio format couldn't be played on your device."
+    }
+    return "Unable to play this track right now. Please try again."
+  }
+
+  fun fromThrowable(
+    err: Throwable?,
+    fallback: String,
+    isOnline: Boolean,
+  ): String {
+    if (!isOnline) return OFFLINE_ACTION_MSG
+    if (err is java.net.UnknownHostException || err is java.net.ConnectException) {
+      return OFFLINE_ACTION_MSG
+    }
+    if (err is java.net.SocketTimeoutException || err is java.io.InterruptedIOException) {
+      return TIMEOUT_MSG
+    }
+    val msg = err?.message.orEmpty().trim()
+    val lower = msg.lowercase()
+    return when {
+      lower.contains("unable to resolve host") ||
+        lower.contains("failed to connect") ||
+        lower.contains("network is unreachable") ||
+        lower.contains("software caused connection abort") ||
+        lower.contains("connection reset") ||
+        lower.contains("econnrefused") ||
+        lower.contains("no address associated") -> OFFLINE_ACTION_MSG
+      lower.contains("timeout") || lower.contains("timed out") -> TIMEOUT_MSG
+      msg.isNotBlank() &&
+        msg.length <= 90 &&
+        !lower.contains("exception") &&
+        !lower.contains("error_code_") &&
+        !lower.contains("http") -> msg
+      else -> fallback
+    }
+  }
+}

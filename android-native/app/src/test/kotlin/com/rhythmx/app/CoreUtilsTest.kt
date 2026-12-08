@@ -12,6 +12,7 @@ import com.rhythmx.app.data.RhythmXApi
 import com.rhythmx.app.model.AppUpdateChecker
 import com.rhythmx.app.model.AppUpdateMetadataDto
 import com.rhythmx.app.model.DynamicPaletteMode
+import com.rhythmx.app.model.FriendlyErrors
 import com.rhythmx.app.model.EqualPowerCurve
 import com.rhythmx.app.model.HomeCategory
 import com.rhythmx.app.model.HomeMixRotation
@@ -345,5 +346,30 @@ class CoreUtilsTest {
 
     val mandatory = release.copy(minRequiredVersionCode = 3)
     assertTrue(AppUpdateChecker.shouldPromptOnStartup(currentVersionCode = 2, info = mandatory, sessionDismissed = true))
+  }
+
+  @Test
+  fun `friendlyErrors hides raw ExoPlayer codes and reports clear offline internet message`() {
+    val offlinePlayback = FriendlyErrors.fromPlaybackError(
+      errorCode = 2001,
+      errorCodeName = "ERROR_CODE_IO_NETWORK_CONNECTION_FAILED",
+      isOnline = false,
+    )
+    assertFalse(offlinePlayback.contains("ERROR_CODE"))
+    assertTrue(offlinePlayback.contains("internet connection", ignoreCase = true))
+
+    val dnsError = FriendlyErrors.fromThrowable(
+      err = java.net.UnknownHostException("Unable to resolve host \"rhythm-x.vercel.app\""),
+      fallback = "Request failed",
+      isOnline = true,
+    )
+    assertTrue(dnsError.contains("internet connection", ignoreCase = true))
+
+    val timeoutError = FriendlyErrors.fromThrowable(
+      err = java.net.SocketTimeoutException("timeout"),
+      fallback = "Request failed",
+      isOnline = true,
+    )
+    assertTrue(timeoutError.contains("timed out", ignoreCase = true))
   }
 }

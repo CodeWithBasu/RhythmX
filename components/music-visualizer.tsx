@@ -3214,20 +3214,23 @@ export default function Component() {
       console.error('Audio error event:', e);
       setIsPlaying(false);
       setIsBuffering(false);
-      let msg = 'An unexpected audio playback error occurred.';
+      let msg = 'Unable to play this track right now. Please try again.';
+      const isOffline = typeof navigator !== 'undefined' && !navigator.onLine;
       const errCode = e?.target?.error?.code;
-      if (errCode) {
+      if (isOffline) {
+        msg = 'You appear to be offline. Please check your internet connection.';
+      } else if (errCode) {
         switch (errCode) {
           case e.target.error.MEDIA_ERR_ABORTED:
             return;
           case e.target.error.MEDIA_ERR_NETWORK:
-            msg = 'Network error caused the audio stream to fail.';
+            msg = 'Please check your internet connection — network interrupted playback.';
             break;
           case e.target.error.MEDIA_ERR_DECODE:
-            msg = 'The audio file appears corrupted or unsupported.';
+            msg = 'This audio file appears corrupted or unsupported.';
             break;
           case e.target.error.MEDIA_ERR_SRC_NOT_SUPPORTED:
-            msg = 'Audio format not supported or stream URL is unavailable.';
+            msg = 'Unable to stream this track right now. Please try another song.';
             break;
         }
       }
