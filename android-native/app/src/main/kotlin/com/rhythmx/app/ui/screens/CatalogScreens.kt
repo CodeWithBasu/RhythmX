@@ -147,6 +147,26 @@ import kotlinx.coroutines.launch
 
 // ---- Shared Glass Pill Track Card (1:1 with music-visualizer.tsx L186 & L3003) ----
 
+private val WORLD_DISCOVER_CATEGORIES = listOf(
+  "trending" to "Trending",
+  "odia" to "Odia",
+  "hindi90s" to "90s Hindi",
+  "punjabi" to "Punjabi",
+  "english" to "English",
+  "instrumental" to "Instrumental",
+)
+
+private fun isDiscoverSongSaved(
+  song: SongDto,
+  savedUrlSet: Set<String>,
+  savedTitleSet: Set<String>,
+): Boolean {
+  if (!song.isExternal) return true
+  val u = song.url.trim().lowercase()
+  val t = song.cleanTitle.trim().lowercase()
+  return (u.isNotBlank() && u in savedUrlSet) || (t.isNotBlank() && t in savedTitleSet)
+}
+
 @Composable
 fun TrackPillRowCard(
   song: SongDto,
@@ -156,10 +176,13 @@ fun TrackPillRowCard(
   likeCount: Int,
   canManage: Boolean,
   showLikePill: Boolean = false,
+  isSavedExternal: Boolean = false,
+  isSavingExternal: Boolean = false,
   accentColor: Color,
   artUrl: String?,
   onPlay: () -> Unit,
   onToggleLike: () -> Unit,
+  onSaveToLibrary: (() -> Unit)? = null,
   onAddToQueue: () -> Unit = {},
   onEdit: (() -> Unit)? = null,
   onDelete: (() -> Unit)? = null,
@@ -225,6 +248,41 @@ fun TrackPillRowCard(
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
       )
+    }
+
+    if (song.isExternal && onSaveToLibrary != null) {
+      Row(
+        modifier = Modifier
+          .clip(CircleShape)
+          .background(if (isSavedExternal) Color(0x2810B981) else Color.White.copy(alpha = 0.08f))
+          .border(
+            1.dp,
+            if (isSavedExternal) Color(0x6634D399) else Color.White.copy(alpha = 0.16f),
+            CircleShape,
+          )
+          .clickable(enabled = !isSavedExternal && !isSavingExternal, onClick = onSaveToLibrary)
+          .padding(horizontal = 9.dp, vertical = 5.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+      ) {
+        Icon(
+          imageVector = if (isSavedExternal) Icons.Rounded.CheckCircle else Icons.Rounded.Add,
+          contentDescription = if (isSavedExternal) "Saved" else "Save",
+          tint = if (isSavedExternal) Color(0xFF6EE7B7) else Color(0xFFFDA4AF),
+          modifier = Modifier.size(13.dp),
+        )
+        Text(
+          text = when {
+            isSavedExternal -> "Saved"
+            isSavingExternal -> "..."
+            else -> "Save"
+          },
+          color = if (isSavedExternal) Color(0xFFA7F3D0) else Color.White,
+          fontSize = 11.sp,
+          fontWeight = FontWeight.Bold,
+        )
+      }
+      Spacer(Modifier.width(6.dp))
     }
 
     if (showLikePill && !song.isLocal) {
@@ -375,6 +433,12 @@ private fun SongSectionBlock(
 @Composable
 fun HomeScreen(
   songs: List<SongDto>,
+  homeWorldMix: List<SongDto> = emptyList(),
+  homeWorldCategory: String = "odia",
+  isHomeWorldLoading: Boolean = false,
+  savedUrlSet: Set<String> = emptySet(),
+  savedTitleSet: Set<String> = emptySet(),
+  savingExternalKeys: Set<String> = emptySet(),
   recentSongs: List<SongDto>,
   likedIds: Set<String>,
   likeCounts: Map<String, Int>,
@@ -390,6 +454,8 @@ fun HomeScreen(
   themeColors: DynamicThemeColors,
   resolveUrl: (String?) -> String,
   onSelectCategory: (HomeCategory) -> Unit,
+  onSelectWorldCategory: (String) -> Unit = {},
+  onSaveExternalTrack: (SongDto) -> Unit = {},
   onRetryCatalog: () -> Unit = {},
   onOpenLibraryTab: () -> Unit = {},
   onOpenRecent: () -> Unit = {},
@@ -672,6 +738,65 @@ fun HomeScreen(
             )
           }
         }
+
+        // Worldwide Unlimited Mixes on Home (`0 KB` storage, 1-tap + Save to Library)
+        item(key = "sec-home-world-header") {
+          Column(modifier = Modifier.fillMaxWidth().padding(top = 20.dp, start = 18.dp, end = 18.dp, bottom = 6.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+              Icon(Icons.Rounded.Radio, contentDescription = null, tint = Color(0xFFFDA4AF), modifier = Modifier.size(16.dp))
+              Text("Worldwide Unlimited Mixes", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+            }
+            Spacer(Modifier.height(8.dp))
+            Row(
+              modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+              horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+              WORLD_DISCOVER_CATEGORIES.forEach { (catId, label) ->
+                val selected = homeWorldCategory == catId
+                Box(
+                  modifier = Modifier
+                    .clip(CircleShape)
+                    .background(if (selected) RhythmRed else Color.White.copy(alpha = 0.08f))
+                    .border(1.dp, if (selected) RhythmRose else Color.White.copy(alpha = 0.14f), CircleShape)
+                    .clickable { onSelectWorldCategory(catId) }
+                    .padding(horizontal = 13.dp, vertical = 7.dp),
+                ) {
+                  Text(label, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                }
+              }
+            }
+          }
+        }
+
+        if (isHomeWorldLoading && homeWorldMix.isEmpty()) {
+          item(key = "sec-home-world-loading") {
+            Text(
+              "Loading worldwide mix...",
+              color = Color.White.copy(alpha = 0.6f),
+              fontSize = 12.sp,
+              modifier = Modifier.padding(horizontal = 18.dp, vertical = 8.dp),
+            )
+          }
+        }
+
+        itemsIndexed(homeWorldMix, key = { idx, it -> "hw-$idx-${it.songKey}" }) { _, song ->
+          TrackPillRowCard(
+            song = song,
+            isActive = currentSongKey == song.songKey,
+            isPlaying = isPlaying,
+            isLiked = false,
+            likeCount = 0,
+            canManage = false,
+            showLikePill = false,
+            isSavedExternal = isDiscoverSongSaved(song, savedUrlSet, savedTitleSet),
+            isSavingExternal = song.songKey in savingExternalKeys,
+            accentColor = themeColors.accent,
+            artUrl = resolveUrl(song.imageUrl).takeIf { it.isNotBlank() },
+            onPlay = { onPlaySong(song, homeWorldMix) },
+            onToggleLike = {},
+            onSaveToLibrary = { onSaveExternalTrack(song) },
+          )
+        }
       } else {
         item(key = "cat-header") {
           Row(
@@ -815,6 +940,9 @@ fun SearchScreen(
   discoverResults: List<SongDto> = emptyList(),
   discoverCategory: String = "trending",
   isDiscoverLoading: Boolean = false,
+  savedUrlSet: Set<String> = emptySet(),
+  savedTitleSet: Set<String> = emptySet(),
+  savingExternalKeys: Set<String> = emptySet(),
   recentSearches: List<String>,
   likedIds: Set<String>,
   likeCounts: Map<String, Int>,
@@ -825,6 +953,7 @@ fun SearchScreen(
   onPlaySong: (SongDto, List<SongDto>) -> Unit,
   onToggleLike: (SongDto) -> Unit,
   onQueryUnlimited: (String, String) -> Unit = { _, _ -> },
+  onSaveExternalTrack: (SongDto) -> Unit = {},
   onRecordSearch: (String) -> Unit,
   onRemoveSearch: (String) -> Unit,
   onClearSearches: () -> Unit,
@@ -833,17 +962,6 @@ fun SearchScreen(
 
   LaunchedEffect(query, discoverCategory) {
     onQueryUnlimited(query, discoverCategory)
-  }
-
-  val discoverCategories = remember {
-    listOf(
-      "trending" to "Trending",
-      "odia" to "Odia",
-      "hindi90s" to "90s Hindi",
-      "punjabi" to "Punjabi",
-      "english" to "English",
-      "instrumental" to "Instrumental",
-    )
   }
 
   val suggestionChips = remember(allSongs) {
@@ -1058,7 +1176,7 @@ fun SearchScreen(
               modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
               horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-              discoverCategories.forEach { (catId, label) ->
+              WORLD_DISCOVER_CATEGORIES.forEach { (catId, label) ->
                 val selected = discoverCategory == catId
                 Box(
                   modifier = Modifier
@@ -1095,10 +1213,13 @@ fun SearchScreen(
             likeCount = 0,
             canManage = false,
             showLikePill = false,
+            isSavedExternal = isDiscoverSongSaved(song, savedUrlSet, savedTitleSet),
+            isSavingExternal = song.songKey in savingExternalKeys,
             accentColor = themeColors.accent,
             artUrl = resolveUrl(song.imageUrl).takeIf { it.isNotBlank() },
             onPlay = { onPlaySong(song, discoverResults) },
             onToggleLike = {},
+            onSaveToLibrary = { onSaveExternalTrack(song) },
           )
         }
       }
@@ -1162,6 +1283,8 @@ fun SearchScreen(
             likeCount = 0,
             canManage = false,
             showLikePill = false,
+            isSavedExternal = isDiscoverSongSaved(song, savedUrlSet, savedTitleSet),
+            isSavingExternal = song.songKey in savingExternalKeys,
             accentColor = themeColors.accent,
             artUrl = resolveUrl(song.imageUrl).takeIf { it.isNotBlank() },
             onPlay = {
@@ -1169,6 +1292,7 @@ fun SearchScreen(
               onPlaySong(song, externalMatches)
             },
             onToggleLike = {},
+            onSaveToLibrary = { onSaveExternalTrack(song) },
           )
         }
       }

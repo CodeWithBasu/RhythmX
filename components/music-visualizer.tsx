@@ -4,7 +4,7 @@ import { SlideTabs } from "@/components/ui/slide-tabs";
 import GlassSurface from "@/components/ui/glass-surface";
 import React, { useState, useEffect, useRef, useMemo, useCallback } from "react"
 import { motion, AnimatePresence, LayoutGroup } from "framer-motion"
-import { Upload, Home, Search, Library, PlusCircle, Database, Share2, Users, SkipBack, SkipForward, Shuffle, Repeat, Headphones, ChevronDown, ChevronUp, User, ChevronLeft, ChevronRight, X, Send, Heart, AlertCircle, RotateCcw, Sparkles, Clock, FolderOpen, ListMusic, Disc3, Play, Pause, FileAudio, ImagePlus, Trash2, Pencil, Volume2, VolumeX, Calendar, Copy, ExternalLink, Gauge, Globe2, Music2, Radio, ArrowDown, Download, Moon, MoreVertical, FileText } from "lucide-react"
+import { Upload, Home, Search, Library, PlusCircle, Database, Share2, Users, SkipBack, SkipForward, Shuffle, Repeat, Headphones, ChevronDown, ChevronUp, User, ChevronLeft, ChevronRight, X, Send, Heart, AlertCircle, RotateCcw, Sparkles, Clock, FolderOpen, ListMusic, Disc3, Play, Pause, FileAudio, ImagePlus, Trash2, Pencil, Volume2, VolumeX, Calendar, Copy, ExternalLink, Gauge, Globe2, Music2, Radio, ArrowDown, Download, Moon, MoreVertical, FileText, BookmarkPlus, BookmarkCheck, Check } from "lucide-react"
 import Link from "next/link"
 import { ProfileDropdown } from "@/components/ui/profile-dropdown";
 import PulseHeart from "@/components/ui/pulse-heart";
@@ -37,6 +37,15 @@ import { getPusherClient } from "@/lib/pusher-client"
 import { toast } from "sonner"
 
 const getSongKey = (song: any): string => String(song?.id || song?._id || song?.title || '');
+
+const WORLD_DISCOVER_CATEGORIES = [
+  { id: 'trending', label: 'Trending Hits' },
+  { id: 'odia', label: 'Odia' },
+  { id: 'hindi90s', label: '90s Hindi' },
+  { id: 'punjabi', label: 'Punjabi' },
+  { id: 'english', label: 'English' },
+  { id: 'instrumental', label: 'Instrumental' },
+] as const;
 
 interface TrackInsights {
   artistName?: string;
@@ -545,6 +554,10 @@ export default function Component() {
   const [discoverTracks, setDiscoverTracks] = useState<any[]>([])
   const [isDiscovering, setIsDiscovering] = useState(false)
   const [discoverCategory, setDiscoverCategory] = useState<string>('trending')
+  const [homeWorldTracks, setHomeWorldTracks] = useState<any[]>([])
+  const [isHomeWorldLoading, setIsHomeWorldLoading] = useState(false)
+  const [homeWorldCategory, setHomeWorldCategory] = useState<string>('odia')
+  const [savingExternalKeys, setSavingExternalKeys] = useState<Record<string, boolean>>({})
   const localFileRef = useRef<HTMLInputElement>(null)
   const [theme, setTheme] = useState("neon")
   const themeRef = useRef(theme)
@@ -2660,6 +2673,106 @@ export default function Component() {
     };
   }, [activeTab, searchQuery, discoverCategory]);
 
+  useEffect(() => {
+    const controller = new AbortController();
+    setIsHomeWorldLoading(true);
+    fetch(`${API_BASE}/api/discover?category=${encodeURIComponent(homeWorldCategory)}&limit=12`, {
+      signal: controller.signal,
+    })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (Array.isArray(data?.tracks)) {
+          setHomeWorldTracks(data.tracks);
+        }
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (!controller.signal.aborted) {
+          setIsHomeWorldLoading(false);
+        }
+      });
+    return () => controller.abort();
+  }, [homeWorldCategory]);
+
+  const savedTrackLookup = useMemo(() => {
+    const urls = new Set<string>();
+    const titles = new Set<string>();
+    songs.forEach((s) => {
+      if (s.url) urls.add(String(s.url).trim().toLowerCase());
+      if (s.title) titles.add(String(s.title).trim().toLowerCase());
+    });
+    return { urls, titles };
+  }, [songs]);
+
+  const isTrackSavedInLibrary = useCallback(
+    (song: any): boolean => {
+      if (!song?.isExternal) return true;
+      const u = String(song.url || '').trim().toLowerCase();
+      const t = String(song.title || '').trim().toLowerCase();
+      return Boolean((u && savedTrackLookup.urls.has(u)) || (t && savedTrackLookup.titles.has(t)));
+    },
+    [savedTrackLookup]
+  );
+
+  const handleSaveDiscoverTrack = useCallback(
+    async (song: any) => {
+      const key = getSongKey(song);
+      if (!song?.isExternal || isTrackSavedInLibrary(song)) {
+        toast.info(`"${song?.title || 'Track'}" is already in your Library.`);
+        return;
+      }
+      if (!user) {
+        toast.info('Please sign in first to save tracks to your RhythmX Library.');
+        return;
+      }
+      if (savingExternalKeys[key]) return;
+
+      setSavingExternalKeys((prev) => ({ ...prev, [key]: true }));
+      try {
+        const token = await user.getIdToken(true);
+        const res = await fetch(`${API_BASE}/api/songs`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify({
+            title: String(song.title || '').trim(),
+            artist: String(song.artist || 'Unknown Artist').trim(),
+            language: String(song.language || 'Unknown').trim(),
+            mood: song.mood || 'Auto',
+            url: song.url,
+            imageUrl: song.imageUrl || null,
+            duration: Number(song.duration) || 0,
+          }),
+        });
+        const data = await res.json().catch(() => null);
+        if (!res.ok || !data?.song) {
+          throw new Error(data?.error || 'Could not save track.');
+        }
+        setSongs((prev) => {
+          const id = data.song.id || data.song._id;
+          if (prev.some((s) => (s.id || s._id) === id)) return prev;
+          return [...prev, data.song];
+        });
+        toast.success(
+          data.alreadyExists
+            ? `"${song.title}" was already in Library.`
+            : `Saved "${song.title}" to RhythmX Library!`
+        );
+      } catch (err: any) {
+        toast.error(err?.message || 'Failed to save track.');
+      } finally {
+        setSavingExternalKeys((prev) => {
+          const next = { ...prev };
+          delete next[key];
+          return next;
+        });
+      }
+    },
+    [user, savingExternalKeys, isTrackSavedInLibrary]
+  );
+
   const resolvedArtistName = useMemo(
     () => resolveSongArtist(currentSongObj, trackInsights?.artistName),
     [currentSongObj, trackInsights?.artistName]
@@ -2794,8 +2907,10 @@ export default function Component() {
     if (currentSongObj?.isLocal && localTracks.length > 0) {
       return localTracks;
     }
-    if (currentSongObj?.isExternal && discoverTracks.length > 0) {
-      return discoverTracks;
+    if (currentSongObj?.isExternal) {
+      if (activeTab === 'home' && homeWorldTracks.length > 0) return homeWorldTracks;
+      if (discoverTracks.length > 0) return discoverTracks;
+      if (homeWorldTracks.length > 0) return homeWorldTracks;
     }
     if (activeTab === 'home') {
       if (activeCategory === 'sad' && sadSongs.length > 0) return sadSongs;
@@ -2807,7 +2922,7 @@ export default function Component() {
       if (liked.length > 0) return liked;
     }
     return songs.length > 0 ? songs : localTracks;
-  }, [currentSongObj, localTracks, discoverTracks, activeTab, activeCategory, sadSongs, flightSongs, romanticSongs, libraryFilter, songs, likedSongs]);
+  }, [currentSongObj, localTracks, discoverTracks, homeWorldTracks, activeTab, activeCategory, sadSongs, flightSongs, romanticSongs, libraryFilter, songs, likedSongs]);
 
   const togglePlayback = useCallback(async () => {
     if (!audioRef.current) return;
@@ -3227,7 +3342,7 @@ export default function Component() {
     song: any,
     idx: number,
     keyPrefix: string,
-    options?: { showLike?: boolean; showOwnerActions?: boolean; onSelect?: (s: any) => void }
+    options?: { showLike?: boolean; showSave?: boolean; showOwnerActions?: boolean; onSelect?: (s: any) => void }
   ) => {
     const songKey = song.id || song._id || song.title;
     const isCurrent = Boolean(activeSongKey && songKey === activeSongKey);
@@ -3317,6 +3432,39 @@ export default function Component() {
             </button>
           </div>
         )}
+
+        {options?.showSave && song.isExternal && (() => {
+          const saved = isTrackSavedInLibrary(song);
+          const saving = Boolean(savingExternalKeys[songKey]);
+          return (
+            <button
+              type="button"
+              disabled={saving || saved}
+              onClick={(e) => {
+                e.stopPropagation();
+                void handleSaveDiscoverTrack(song);
+              }}
+              title={saved ? 'Saved to Library' : 'Save track link to RhythmX Library'}
+              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full border text-[11px] font-semibold transition-all shrink-0 ${
+                saved
+                  ? 'bg-emerald-500/20 border-emerald-400/40 text-emerald-200'
+                  : 'bg-white/[0.08] hover:bg-rose-500/25 border-white/15 hover:border-rose-400/40 text-white'
+              } disabled:opacity-75`}
+            >
+              {saved ? (
+                <>
+                  <BookmarkCheck className="w-3.5 h-3.5 text-emerald-300" />
+                  <span>Saved</span>
+                </>
+              ) : (
+                <>
+                  <BookmarkPlus className="w-3.5 h-3.5 text-rose-300" />
+                  <span>{saving ? '...' : 'Save'}</span>
+                </>
+              )}
+            </button>
+          );
+        })()}
 
         {options?.showLike && (
           <div onClick={(e) => e.stopPropagation()} className="shrink-0">
@@ -3989,6 +4137,51 @@ export default function Component() {
                   activeSongId={currentSongObj ? (currentSongObj.id || currentSongObj._id || currentSongObj.title) : null}
                   isPlaying={isPlaying}
                 />
+
+                {/* Worldwide Unlimited Mixes (Zero Storage Cost, Tap + Save to Library) */}
+                <section className="px-6 mt-6 space-y-3.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h2 className="text-lg font-bold text-white flex items-center gap-2">
+                      <Globe2 className="w-4 h-4 text-rose-300" />
+                      Worldwide Unlimited Mixes
+                    </h2>
+                    <span className="text-[11px] text-white/50">320kbps AAC • Tap Save to keep in Library</span>
+                  </div>
+
+                  <div className="flex flex-wrap gap-2">
+                    {WORLD_DISCOVER_CATEGORIES.map((cat) => {
+                      const isSelected = homeWorldCategory === cat.id;
+                      return (
+                        <button
+                          key={`home-cat-${cat.id}`}
+                          type="button"
+                          onClick={() => setHomeWorldCategory(cat.id)}
+                          className={`px-3.5 py-1.5 rounded-full text-xs font-semibold border transition-all ${
+                            isSelected
+                              ? 'bg-gradient-to-r from-red-600 to-rose-500 border-rose-400/50 text-white shadow'
+                              : 'bg-white/[0.06] hover:bg-white/[0.13] border-white/12 text-white/75'
+                          }`}
+                        >
+                          {cat.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {isHomeWorldLoading && homeWorldTracks.length === 0 ? (
+                    <div className="flex flex-col gap-3">
+                      {Array.from({ length: 4 }).map((_, i) => (
+                        <div key={`hw-skel-${i}`} className="h-16 rounded-[24px] bg-white/[0.06] animate-pulse border border-white/10" />
+                      ))}
+                    </div>
+                  ) : homeWorldTracks.length > 0 ? (
+                    <div className="flex flex-col gap-3">
+                      {homeWorldTracks.map((song, idx) =>
+                        renderTrackRow(song, idx, 'home-world', { showLike: false, showSave: true })
+                      )}
+                    </div>
+                  ) : null}
+                </section>
               </>
             )}
 
@@ -4230,14 +4423,7 @@ export default function Component() {
                       </div>
 
                       <div className="flex flex-wrap gap-2">
-                        {[
-                          { id: 'trending', label: 'Trending Hits' },
-                          { id: 'odia', label: 'Odia' },
-                          { id: 'hindi90s', label: '90s Hindi' },
-                          { id: 'punjabi', label: 'Punjabi' },
-                          { id: 'english', label: 'English' },
-                          { id: 'instrumental', label: 'Instrumental' },
-                        ].map((cat) => {
+                        {WORLD_DISCOVER_CATEGORIES.map((cat) => {
                           const isSelected = discoverCategory === cat.id;
                           return (
                             <button
@@ -4265,7 +4451,7 @@ export default function Component() {
                       ) : discoverTracks.length > 0 ? (
                         <div className="flex flex-col gap-3">
                           {discoverTracks.map((song, idx) =>
-                            renderTrackRow(song, idx, 'discover-mix', { showLike: false })
+                            renderTrackRow(song, idx, 'discover-mix', { showLike: false, showSave: true })
                           )}
                         </div>
                       ) : null}
@@ -4370,6 +4556,7 @@ export default function Component() {
                             {worldMatches.map((song, idx) =>
                               renderTrackRow(song, idx, 'world-search', {
                                 showLike: false,
+                                showSave: true,
                                 onSelect: (picked) => {
                                   addRecentSearch(searchQuery);
                                   handleSelectSong(picked);

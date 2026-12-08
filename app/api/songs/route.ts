@@ -276,6 +276,27 @@ export async function POST(request: Request) {
       );
     }
 
+    const existingSingle = await songsCol.findOne({
+      $or: [
+        { url: singleDoc.url },
+        {
+          title: { $regex: `^${escapeRegex(singleDoc.title)}$`, $options: 'i' },
+          artist: { $regex: `^${escapeRegex(singleDoc.artist)}$`, $options: 'i' },
+        },
+      ],
+    });
+    if (existingSingle) {
+      return withCors(
+        request,
+        NextResponse.json({
+          success: true,
+          alreadyExists: true,
+          id: existingSingle._id.toString(),
+          song: sanitizeSongForClient(existingSingle),
+        })
+      );
+    }
+
     const result = await songsCol.insertOne(singleDoc);
 
     return withCors(

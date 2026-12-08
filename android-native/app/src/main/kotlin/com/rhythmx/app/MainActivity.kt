@@ -201,78 +201,98 @@ private fun RhythmXRootApp(vm: RhythmXViewModel) {
         ) {
           Crossfade(targetState = catalog.activeTab, animationSpec = tween(200), label = "tabCrossfade") { tab ->
         when (tab) {
-          AppTab.HOME -> HomeScreen(
-            songs = catalog.songs,
-            recentSongs = catalog.recentSongs,
-            likedIds = catalog.likedIds,
-            likeCounts = catalog.likeCounts,
-            activeCategory = catalog.homeCategory,
-            currentSongKey = playback.currentSong?.songKey,
-            isPlaying = playback.isPlaying,
-            isMuted = playback.isMuted,
-            downloadedCount = catalog.downloadedSongs.size,
-            currentUserId = authUser?.uid,
-            authUser = authUser,
-            isPartyActive = party.roomId != null,
-            catalogError = catalog.catalogError,
-            themeColors = themeColors,
-            resolveUrl = vm.api::resolveUrl,
-            onSelectCategory = vm::selectHomeCategory,
-            onRetryCatalog = vm::refreshCatalog,
-            onOpenLibraryTab = {
-              isDockCollapsed = false
-              vm.selectTab(AppTab.LIBRARY)
-            },
-            onOpenRecent = {
-              isDockCollapsed = false
-              vm.selectLibraryFilter(LibraryFilter.RECENT)
-              vm.selectTab(AppTab.LIBRARY)
-            },
-            onOpenDownloads = {
-              isDockCollapsed = false
-              vm.selectTab(AppTab.DOWNLOADS)
-            },
-            onToggleMute = vm::toggleMute,
-            onPlaySong = { song, list -> vm.playSong(song, list, openExpanded = true) },
-            onToggleLike = vm::toggleLike,
-            onAddToQueue = vm::addToQueue,
-            onEditSong = { s -> vm.updateModals { it.copy(editingSong = s) } },
-            onDeleteSong = { s -> vm.updateModals { it.copy(deletingSong = s) } },
-            onOpenLikedTab = {
-              isDockCollapsed = false
-              vm.selectTab(AppTab.LIKED)
-            },
-            onOpenParty = {
-              isDockCollapsed = false
-              vm.selectTab(AppTab.LISTEN_TOGETHER)
-            },
-            onOpenSettings = { vm.updateModals { it.copy(showSettingsSheet = true) } },
-            onOpenAuth = { vm.updateModals { it.copy(showAuthSheet = true) } },
-            onOpenFlow = {
-              isDockCollapsed = false
-              vm.selectTab(AppTab.MUSIC_FLOW)
-            },
-          )
+          AppTab.HOME -> {
+            val savedUrlSet = remember(catalog.songs) { catalog.songs.map { it.url.trim().lowercase() }.toSet() }
+            val savedTitleSet = remember(catalog.songs) { catalog.songs.map { it.cleanTitle.trim().lowercase() }.toSet() }
+            HomeScreen(
+              songs = catalog.songs,
+              homeWorldMix = catalog.homeWorldMix,
+              homeWorldCategory = catalog.homeWorldCategory,
+              isHomeWorldLoading = catalog.isHomeWorldLoading,
+              savedUrlSet = savedUrlSet,
+              savedTitleSet = savedTitleSet,
+              savingExternalKeys = catalog.savingExternalKeys,
+              recentSongs = catalog.recentSongs,
+              likedIds = catalog.likedIds,
+              likeCounts = catalog.likeCounts,
+              activeCategory = catalog.homeCategory,
+              currentSongKey = playback.currentSong?.songKey,
+              isPlaying = playback.isPlaying,
+              isMuted = playback.isMuted,
+              downloadedCount = catalog.downloadedSongs.size,
+              currentUserId = authUser?.uid,
+              authUser = authUser,
+              isPartyActive = party.roomId != null,
+              catalogError = catalog.catalogError,
+              themeColors = themeColors,
+              resolveUrl = vm.api::resolveUrl,
+              onSelectCategory = vm::selectHomeCategory,
+              onSelectWorldCategory = vm::loadHomeWorldMix,
+              onSaveExternalTrack = vm::saveDiscoverTrackToLibrary,
+              onRetryCatalog = vm::refreshCatalog,
+              onOpenLibraryTab = {
+                isDockCollapsed = false
+                vm.selectTab(AppTab.LIBRARY)
+              },
+              onOpenRecent = {
+                isDockCollapsed = false
+                vm.selectLibraryFilter(LibraryFilter.RECENT)
+                vm.selectTab(AppTab.LIBRARY)
+              },
+              onOpenDownloads = {
+                isDockCollapsed = false
+                vm.selectTab(AppTab.DOWNLOADS)
+              },
+              onToggleMute = vm::toggleMute,
+              onPlaySong = { song, list -> vm.playSong(song, list, openExpanded = true) },
+              onToggleLike = vm::toggleLike,
+              onAddToQueue = vm::addToQueue,
+              onEditSong = { s -> vm.updateModals { it.copy(editingSong = s) } },
+              onDeleteSong = { s -> vm.updateModals { it.copy(deletingSong = s) } },
+              onOpenLikedTab = {
+                isDockCollapsed = false
+                vm.selectTab(AppTab.LIKED)
+              },
+              onOpenParty = {
+                isDockCollapsed = false
+                vm.selectTab(AppTab.LISTEN_TOGETHER)
+              },
+              onOpenSettings = { vm.updateModals { it.copy(showSettingsSheet = true) } },
+              onOpenAuth = { vm.updateModals { it.copy(showAuthSheet = true) } },
+              onOpenFlow = {
+                isDockCollapsed = false
+                vm.selectTab(AppTab.MUSIC_FLOW)
+              },
+            )
+          }
 
-          AppTab.SEARCH -> SearchScreen(
-            allSongs = vm.allKnownSongs(),
-            discoverResults = catalog.discoverResults,
-            discoverCategory = catalog.discoverCategory,
-            isDiscoverLoading = catalog.isDiscoverLoading,
-            recentSearches = catalog.recentSearches,
-            likedIds = catalog.likedIds,
-            likeCounts = catalog.likeCounts,
-            currentSongKey = playback.currentSong?.songKey,
-            isPlaying = playback.isPlaying,
-            themeColors = themeColors,
-            resolveUrl = vm.api::resolveUrl,
-            onPlaySong = { song, list -> vm.playSong(song, list, openExpanded = true) },
-            onToggleLike = vm::toggleLike,
-            onQueryUnlimited = vm::searchUnlimitedCatalog,
-            onRecordSearch = vm::recordRecentSearch,
-            onRemoveSearch = vm::removeRecentSearch,
-            onClearSearches = vm::clearRecentSearches,
-          )
+          AppTab.SEARCH -> {
+            val savedUrlSet = remember(catalog.songs) { catalog.songs.map { it.url.trim().lowercase() }.toSet() }
+            val savedTitleSet = remember(catalog.songs) { catalog.songs.map { it.cleanTitle.trim().lowercase() }.toSet() }
+            SearchScreen(
+              allSongs = vm.allKnownSongs(),
+              discoverResults = catalog.discoverResults,
+              discoverCategory = catalog.discoverCategory,
+              isDiscoverLoading = catalog.isDiscoverLoading,
+              savedUrlSet = savedUrlSet,
+              savedTitleSet = savedTitleSet,
+              savingExternalKeys = catalog.savingExternalKeys,
+              recentSearches = catalog.recentSearches,
+              likedIds = catalog.likedIds,
+              likeCounts = catalog.likeCounts,
+              currentSongKey = playback.currentSong?.songKey,
+              isPlaying = playback.isPlaying,
+              themeColors = themeColors,
+              resolveUrl = vm.api::resolveUrl,
+              onPlaySong = { song, list -> vm.playSong(song, list, openExpanded = true) },
+              onToggleLike = vm::toggleLike,
+              onQueryUnlimited = vm::searchUnlimitedCatalog,
+              onSaveExternalTrack = vm::saveDiscoverTrackToLibrary,
+              onRecordSearch = vm::recordRecentSearch,
+              onRemoveSearch = vm::removeRecentSearch,
+              onClearSearches = vm::clearRecentSearches,
+            )
+          }
 
           AppTab.LIBRARY -> LibraryScreen(
             songs = catalog.songs,
@@ -374,8 +394,12 @@ private fun RhythmXRootApp(vm: RhythmXViewModel) {
             onShowToast = vm::showToast,
           )
 
-          AppTab.MUSIC_FLOW -> MusicFlowScreen(
-            songs = catalog.songs,
+          AppTab.MUSIC_FLOW -> {
+            val flowSongs = remember(catalog.songs, catalog.homeWorldMix) {
+              (catalog.songs + catalog.homeWorldMix).distinctBy { it.songKey }
+            }
+            MusicFlowScreen(
+              songs = flowSongs,
             currentSongKey = playback.currentSong?.songKey,
             isPlaying = playback.isPlaying,
             lyricsInsights = lyricsInsights,
@@ -389,9 +413,10 @@ private fun RhythmXRootApp(vm: RhythmXViewModel) {
             },
             onSelectTrack = { song, list -> vm.playSong(song, list, openExpanded = false) },
             onTogglePlayPause = vm::togglePlayPause,
-            onToggleLike = vm::toggleLike,
-            onOpenExpanded = vm::expandPlayer,
-          )
+              onToggleLike = vm::toggleLike,
+              onOpenExpanded = vm::expandPlayer,
+            )
+          }
         }
         }
         }

@@ -101,6 +101,10 @@ data class CatalogSlice(
   val discoverResults: List<SongDto> = emptyList(),
   val discoverCategory: String = "trending",
   val isDiscoverLoading: Boolean = false,
+  val homeWorldMix: List<SongDto> = emptyList(),
+  val homeWorldCategory: String = "odia",
+  val isHomeWorldLoading: Boolean = false,
+  val savingExternalKeys: Set<String> = emptySet(),
 )
 
 data class LyricsInsightsSlice(
@@ -311,6 +315,7 @@ class RhythmXViewModel(application: Application) : AndroidViewModel(application)
     observeConnectivity()
     connectMediaController()
     refreshCatalog()
+    loadHomeWorldMix("odia")
     startProgressTicker()
   }
 
@@ -800,6 +805,83 @@ class RhythmXViewModel(application: Application) : AndroidViewModel(application)
           discoverResults = tracks,
           isDiscoverLoading = false,
         )
+      }
+    }
+  }
+
+  private var homeWorldJob: Job? = null
+
+  fun loadHomeWorldMix(category: String = _catalog.value.homeWorldCategory) {
+    val safeCat = category.ifBlank { "odia" }
+    homeWorldJob?.cancel()
+    _catalog.update { it.copy(homeWorldCategory = safeCat, isHomeWorldLoading = true) }
+    homeWorldJob = viewModelScope.launch {
+      val tracks = runCatching {
+        api.searchUnlimitedCatalog(query = "", category = safeCat, limit = 14)
+      }.getOrDefault(emptyList())
+      _catalog.update { state ->
+        state.copy(
+          homeWorldMix = if (tracks.isNotEmpty()) tracks else state.homeWorldMix,
+          isHomeWorldLoading = false,
+        )
+      }
+    }
+  }
+
+  fun isSavedInLibrary(song: SongDto): Boolean {
+    if (!song.isExternal) return true
+    val u = song.url.trim().lowercase()
+    val t = song.cleanTitle.trim().lowercase()
+    return _catalog.value.songs.any {
+      (u.isNotBlank() && it.url.trim().lowercase() == u) ||
+        (t.isNotBlank() && it.cleanTitle.trim().lowercase() == t)
+    }
+  }
+
+  fun saveDiscoverTrackToLibrary(song: SongDto) {
+    val key = song.songKey
+    if (!song.isExternal || isSavedInLibrary(song)) {
+      showToast("\"${song.cleanTitle}\" is already in Library")
+      return
+    }
+    if (key in _catalog.value.savingExternalKeys) return
+    viewModelScope.launch {
+      val token = authManager.getIdToken(forceRefresh = true)
+      if (token.isNullOrBlank()) {
+        _modals.update { it.copy(showAuthSheet = true) }
+        showToast("Sign in to save tracks to your Library")
+        return@launch
+      }
+      _catalog.update { it.copy(savingExternalKeys = it.savingExternalKeys + key) }
+      runCatching {
+        api.createSong(
+          token = token,
+          title = song.cleanTitle,
+          artist = song.resolvedArtist,
+          language = song.language.ifBlank { "Unknown" },
+          mood = song.mood ?: "Auto",
+          url = song.url,
+          imageUrl = song.imageUrl,
+          duration = song.duration,
+        )
+      }.onSuccess { saved ->
+        if (saved != null) {
+          val nextSongs = (_catalog.value.songs + saved).distinctBy { it.songKey }
+          prefs.saveCachedCatalog(nextSongs)
+          _catalog.update {
+            it.copy(
+              songs = nextSongs,
+              savingExternalKeys = it.savingExternalKeys - key,
+            )
+          }
+          showToast("Saved \"${song.cleanTitle}\" to Library!")
+        } else {
+          _catalog.update { it.copy(savingExternalKeys = it.savingExternalKeys - key) }
+          showToast("Could not save track")
+        }
+      }.onFailure { err ->
+        _catalog.update { it.copy(savingExternalKeys = it.savingExternalKeys - key) }
+        showToast(err.message ?: "Save failed")
       }
     }
   }
@@ -1616,7 +1698,8 @@ class RhythmXViewModel(application: Application) : AndroidViewModel(application)
     (_catalog.value.songs + _catalog.value.downloadedSongs + _catalog.value.localSongs).distinctBy { it.songKey }
 
   fun findSongByKey(key: String): SongDto? =
-    allKnownSongs().firstOrNull { it.songKey == key || it.id == key }
+    (_playback.value.queue + allKnownSongs() + _catalog.value.homeWorldMix + _catalog.value.discoverResults)
+      .firstOrNull { it.songKey == key || it.id == key }
 
   private fun SongDto.toMediaItem(): MediaItem {
     val metaBuilder = MediaMetadata.Builder()
