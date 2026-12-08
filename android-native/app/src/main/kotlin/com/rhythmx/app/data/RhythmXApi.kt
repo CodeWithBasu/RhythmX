@@ -297,12 +297,12 @@ class RhythmXApi(
 
     val effectiveQuery = cleanQuery.ifBlank {
       when (category.lowercase(Locale.US)) {
-        "odia" -> "Odia Sambalpuri Romantic Hits Humane Sagar"
-        "hindi90s" -> "90s Bollywood Kumar Sanu Udit Narayan"
-        "punjabi" -> "Diljit Dosanjh AP Dhillon Punjabi"
-        "english" -> "The Weeknd Dua Lipa Pop Hits"
-        "instrumental" -> "Lofi Piano Instrumental Relaxing"
-        else -> "Arijit Singh Pritam Anirudh Hits"
+        "odia" -> "Humane Sagar"
+        "hindi90s" -> "Kumar Sanu"
+        "punjabi" -> "Diljit Dosanjh"
+        "english" -> "The Weeknd"
+        "instrumental" -> "Lofi Piano"
+        else -> "Arijit Singh"
       }
     }
     fetchSaavnDirectFallback(effectiveQuery, safeLimit)

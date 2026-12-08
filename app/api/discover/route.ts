@@ -26,13 +26,13 @@ const discoverCache = new LRUCache<string, DiscoverTrack[]>({
   ttl: 1000 * 60 * 10,
 });
 
-const CATEGORY_QUERIES: Record<string, string> = {
-  trending: 'Arijit Singh Pritam Anirudh Top Hits',
-  odia: 'Odia Sambalpuri Romantic Hits Humane Sagar',
-  hindi90s: '90s Bollywood Kumar Sanu Udit Narayan Alka Yagnik',
-  punjabi: 'Diljit Dosanjh AP Dhillon Karan Aujla Punjabi',
-  english: 'The Weeknd Dua Lipa Billlie Eilish Pop Hits',
-  instrumental: 'Lofi Piano Instrumental Acoustic Relaxing',
+const CATEGORY_QUERY_LISTS: Record<string, string[]> = {
+  trending: ['Arijit Singh', 'Pritam'],
+  odia: ['Humane Sagar', 'Rangabati'],
+  hindi90s: ['Kumar Sanu', 'Udit Narayan'],
+  punjabi: ['Diljit Dosanjh', 'AP Dhillon'],
+  english: ['The Weeknd', 'Dua Lipa'],
+  instrumental: ['Lofi Piano', 'Acoustic Instrumental'],
 };
 
 const SAAVN_KEY = '38346591';
@@ -206,8 +206,9 @@ export async function GET(request: Request) {
     const limitParam = Number(searchParams.get('limit'));
     const limit = Number.isInteger(limitParam) && limitParam > 0 ? Math.min(limitParam, 30) : 20;
 
-    const resolvedQuery = rawQuery || CATEGORY_QUERIES[category] || CATEGORY_QUERIES.trending;
-    const cacheKey = `${resolvedQuery.toLowerCase()}::${limit}`;
+    const categoryQueries = CATEGORY_QUERY_LISTS[category] || CATEGORY_QUERY_LISTS.trending;
+    const resolvedQuery = rawQuery || categoryQueries.join(' • ');
+    const cacheKey = `${(rawQuery || `cat:${category || 'trending'}`).toLowerCase()}::${limit}`;
 
     const cached = discoverCache.get(cacheKey);
     if (cached) {
@@ -215,25 +216,37 @@ export async function GET(request: Request) {
       return withCors(request, res);
     }
 
-    const saavnLimit = Math.min(24, limit);
+    const queryList = rawQuery ? [rawQuery] : categoryQueries;
+    const perQuerySaavnLimit = Math.min(20, Math.ceil(limit / queryList.length) + 4);
     const includeAudius =
-      !resolvedQuery ||
-      /english|lofi|chill|edm|remix|pop|rock|rap|hip|indie|instrumental|piano|acoustic|sleep|focus/i.test(
-        resolvedQuery
-      );
+      !rawQuery && category === 'instrumental'
+        ? true
+        : /english|lofi|chill|edm|remix|pop|rock|rap|hip|indie|instrumental|piano|acoustic|sleep|focus/i.test(
+            resolvedQuery
+          );
 
-    const [saavnRes, audiusRes] = await Promise.allSettled([
-      querySaavnTracks(resolvedQuery, saavnLimit),
-      includeAudius ? queryAudiusTracks(resolvedQuery, 8) : Promise.resolve([] as DiscoverTrack[]),
-    ]);
+    const saavnSettled = await Promise.allSettled(
+      queryList.map((qItem) => querySaavnTracks(qItem, perQuerySaavnLimit))
+    );
+    let saavnTracks = saavnSettled.flatMap((r) => (r.status === 'fulfilled' ? r.value : []));
 
-    const saavnTracks = saavnRes.status === 'fulfilled' ? saavnRes.value : [];
-    const audiusTracks = audiusRes.status === 'fulfilled' ? audiusRes.value : [];
+    // If a long natural-language user query returns 0 hits, retry the core 2 words
+    if (rawQuery && saavnTracks.length === 0) {
+      const words = rawQuery.split(/\s+/).filter((w) => w.length > 2);
+      if (words.length > 2) {
+        saavnTracks = await querySaavnTracks(words.slice(0, 2).join(' '), perQuerySaavnLimit).catch(
+          () => []
+        );
+      }
+    }
 
-    // Fallback to Audius even on non-English queries if Saavn returned fewer than 4 hits
+    const audiusTracks = includeAudius
+      ? await queryAudiusTracks(queryList[0], 8).catch(() => [])
+      : [];
+
     let fallbackAudius = audiusTracks;
     if (saavnTracks.length < 4 && !includeAudius) {
-      fallbackAudius = await queryAudiusTracks(resolvedQuery, 8).catch(() => []);
+      fallbackAudius = await queryAudiusTracks(queryList[0], 8).catch(() => []);
     }
 
     const seenKeys = new Set<string>();
