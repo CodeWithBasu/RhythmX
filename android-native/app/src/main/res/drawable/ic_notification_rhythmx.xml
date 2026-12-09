@@ -3,14 +3,22 @@
     android:height="24dp"
     android:viewportWidth="24"
     android:viewportHeight="24">
-    <!-- Pure white monochrome vector silhouette for notification status bar and Now Bar pill -->
+    <!-- Pure white hollow outline Aura Fold silhouette for notification shade, lock screen & status bar pill -->
     <path
-        android:fillColor="#FFFFFF"
-        android:pathData="M12,3v10.55c-0.59,-0.34 -1.27,-0.55 -2,-0.55c-2.21,0 -4,1.79 -4,4s1.79,4 4,4s4,-1.79 4,-4V7h4V3h-6z" />
+        android:fillColor="#00000000"
+        android:pathData="M5.5,7.2C8.2,5.2 11.2,8.2 12.4,11.5C13.6,14.8 15.2,18.2 18.4,16.9"
+        android:strokeColor="#FFFFFF"
+        android:strokeLineCap="round"
+        android:strokeWidth="1.9" />
     <path
-        android:fillColor="#FFFFFF"
-        android:pathData="M4.2,9.2c-0.4,0.4 -0.4,1.0 0,1.4c0.4,0.4 1.0,0.4 1.4,0c0.8,-0.8 0.8,-2.0 0,-2.8c-0.4,-0.4 -1.0,-0.4 -1.4,0c-0.4,0.4 -0.4,1.0 0,1.4z" />
+        android:fillColor="#00000000"
+        android:pathData="M5.8,17.4C9.2,17.2 11.1,13.5 13.3,10.1C14.7,7.8 16.3,6.7 18.3,6.7"
+        android:strokeColor="#FFFFFF"
+        android:strokeLineCap="round"
+        android:strokeWidth="1.9" />
     <path
-        android:fillColor="#FFFFFF"
-        android:pathData="M18.4,10.6c0.4,0.4 1.0,0.4 1.4,0c1.4,-1.4 1.4,-3.8 0,-5.2c-0.4,-0.4 -1.0,-0.4 -1.4,0c-0.4,0.4 -0.4,1.0 0,1.4c0.6,0.6 0.6,1.8 0,2.4c-0.4,0.4 -0.4,1.0 0,1.4z" />
+        android:fillColor="#00000000"
+        android:pathData="M18.6,10.3A1.7,1.7 0 1,1 18.59,10.3Z"
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="1.65" />
 </vector>

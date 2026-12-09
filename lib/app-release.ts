@@ -20,8 +20,8 @@ const BASE_PUBLIC_URL = (process.env.NEXT_PUBLIC_BASE_URL || 'https://rhythm-x.v
   .replace(/\/+$/, '');
 
 export const LATEST_ANDROID_RELEASE: AppReleaseMetadata = {
-  latestVersionCode: 6,
-  latestVersionName: '2.1.3',
+  latestVersionCode: 7,
+  latestVersionName: '2.1.4',
   minRequiredVersionCode: 1,
   releasedAt: '2026-12-09',
   apkSizeLabel: '~27 MB',
@@ -33,11 +33,10 @@ export const LATEST_ANDROID_RELEASE: AppReleaseMetadata = {
     {
       title: 'Highlights',
       items: [
-        'Smart Notifications & Mood Boosts: Added friendly pre-permission consent popup, background WorkManager "Update available" shade alerts, and time-to-time Hindi + English Trending Hits & Mood-Boost notifications.',
-        'Listen Together Cloud Recovery: Hosting with offline/downloaded/local tracks like Alfaaz or Dil Na Diya now automatically resolves live cloud streams + artwork so friends never hit false offline errors.',
+        'New Signature Identity ("Aura Fold"): Brand-new minimalist Crimson Obsidian interlocking app icon across Home Screen, Adaptive & Themed Icons, iPhone PWA, plus matching crisp hollow-outline notification & status-bar pill icon.',
+        'Smart Notifications & Mood Boosts: Pre-permission consent popup, background WorkManager "Update available" alerts, and time-to-time Hindi + English Trending Hits & Mood-Boost notifications.',
+        'Listen Together Cloud Recovery: Hosting with offline/downloaded/local tracks like Alfaaz or Dil Na Diya automatically resolves live cloud streams + artwork so friends never hit false offline errors.',
         'Playback & Cross-Device Pills: Hardened ExoPlayer HTTP cross-protocol redirects + browser headers and upgraded Safari/iOS Web MediaSession metadata for iPhone Dynamic Island & Samsung S25 Ultra Now Bar.',
-        'One UI Now Bar & Status Bar Pill: Upgraded PlaybackService with setSessionActivity, public IMPORTANCE_DEFAULT playback channel (silent), monochrome notification icon, and live artwork metadata sync.',
-        'Smart Offline Messages: Clean human-readable offline messages and automatic fallback to Offline Downloads when disconnected.',
       ],
     },
     {
