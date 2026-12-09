@@ -291,6 +291,7 @@ data class RhythmBackupPayload(
 
 fun formatCompactCount(raw: String?): String {
   val n = raw?.trim()?.replace(",", "")?.toLongOrNull() ?: return raw.orEmpty().trim()
+  if (n <= 0L) return ""
   return when {
     n >= 1_000_000_000L -> String.format(java.util.Locale.US, "%.1fB", n / 1_000_000_000.0)
     n >= 1_000_000L -> String.format(java.util.Locale.US, "%.1fM", n / 1_000_000.0)
@@ -872,6 +873,40 @@ object HomeMixRotation {
     return out
   }
 
+  fun matchesSavedArtists(song: SongDto, followedArtists: Set<String>): Boolean {
+    if (followedArtists.isEmpty()) return false
+    val artistTokens = TrackRanking.artistTokenSet(song.title, song.resolvedArtist)
+    val hayArtist = song.resolvedArtist.lowercase(java.util.Locale.US)
+    val hayTitle = song.title.lowercase(java.util.Locale.US)
+    return followedArtists.any { saved ->
+      val needle = saved.trim().lowercase(java.util.Locale.US)
+      needle.isNotBlank() && (
+        hayArtist.contains(needle) ||
+          hayTitle.contains(needle) ||
+          artistTokens.any { tok -> tok.contains(needle) || needle.contains(tok) }
+        )
+    }
+  }
+
+  /**
+   * Keeps saved artists' tracks at the very front of Home shelves/feeds while still rotating
+   * song order deterministically across time seeds (`homeMixSeed`)!
+   */
+  fun buildSavedArtistFirstMix(
+    songs: List<SongDto>,
+    savedArtistTracks: List<SongDto>,
+    followedArtists: Set<String>,
+    seed: Long,
+    salt: String = "",
+  ): List<SongDto> {
+    val combined = (savedArtistTracks + songs).distinctBy { it.songKey }
+    if (followedArtists.isEmpty()) return buildRotatingShelf(combined, seed, salt)
+    val (preferred, rest) = combined.partition { matchesSavedArtists(it, followedArtists) }
+    val mixedPref = buildRotatingShelf(preferred, seed, "$salt:saved")
+    val mixedRest = buildRotatingShelf(rest, seed, "$salt:rest")
+    return (mixedPref + mixedRest).distinctBy { it.songKey }
+  }
+
   fun buildRotatingShelf(
     songs: List<SongDto>,
     seed: Long,
@@ -887,12 +922,26 @@ object HomeMixRotation {
     songs: List<SongDto>,
     seed: Long,
     targetCount: Int = 18,
+    followedArtists: Set<String> = emptySet(),
+    savedArtistTracks: List<SongDto> = emptyList(),
   ): List<SongDto> {
-    val unique = songs.distinctBy { it.songKey }
+    val unique = (savedArtistTracks + songs).distinctBy { it.songKey }
     if (unique.isEmpty()) return emptyList()
     val safeTarget = minOf(unique.size, targetCount.coerceIn(15, 20))
+    val savedPicks = if (followedArtists.isNotEmpty()) {
+      buildRotatingShelf(
+        unique.filter { matchesSavedArtists(it, followedArtists) },
+        seed,
+        "carousel-saved",
+      ).take(minOf(6, safeTarget))
+    } else {
+      emptyList()
+    }
+    val savedKeys = savedPicks.mapTo(HashSet()) { it.songKey }
+    val remainingPool = unique.filterNot { it.songKey in savedKeys }
+
     // Keep artwork-backed + higher-liked + newer catalog entries in the trending carousel tier
-    val prioritized = unique.sortedWith(
+    val prioritized = remainingPool.sortedWith(
       compareByDescending<SongDto> { if (!it.imageUrl.isNullOrBlank()) 1 else 0 }
         .thenByDescending { it.likesCount },
     )
@@ -903,12 +952,18 @@ object HomeMixRotation {
     val mainMixed = seededShuffle(trendingTier, seed xor 0x9E3779B9L)
     val surprises = seededShuffle(discoveryTail, seed xor 0x517CC1B7L).take(minOf(5, maxOf(0, safeTarget / 4)))
     val combined = buildList {
-      addAll(mainMixed.take(maxOf(0, safeTarget - surprises.size)))
+      addAll(savedPicks)
+      addAll(mainMixed.take(maxOf(0, safeTarget - savedPicks.size - surprises.size)))
       addAll(surprises)
-      addAll(mainMixed.drop(maxOf(0, safeTarget - surprises.size)))
+      addAll(mainMixed.drop(maxOf(0, safeTarget - savedPicks.size - surprises.size)))
     }.distinctBy { it.songKey }
 
-    return spreadConsecutiveArtists(combined).take(safeTarget)
+    val spreadHead = if (savedPicks.isNotEmpty()) {
+      savedPicks + spreadConsecutiveArtists(combined.drop(savedPicks.size))
+    } else {
+      spreadConsecutiveArtists(combined)
+    }
+    return spreadHead.take(safeTarget)
   }
 }
 

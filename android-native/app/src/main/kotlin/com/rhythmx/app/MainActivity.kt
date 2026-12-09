@@ -279,6 +279,8 @@ private fun RhythmXRootApp(vm: RhythmXViewModel) {
               recentSongs = catalog.recentSongs,
               likedIds = catalog.likedIds,
               likeCounts = catalog.likeCounts,
+              followedArtists = catalog.followedArtists,
+              savedArtistTracks = catalog.savedArtistTracks,
               activeCategory = catalog.homeCategory,
               currentSongKey = playback.currentSong?.songKey,
               isPlaying = playback.isPlaying,
@@ -506,6 +508,8 @@ private fun RhythmXRootApp(vm: RhythmXViewModel) {
             artistState = artistState,
             followedArtists = catalog.followedArtists,
             likedIds = catalog.likedIds,
+            downloadingSongKeys = catalog.downloadingSongKeys,
+            downloadedSongs = catalog.downloadedSongs,
             currentSongKey = playback.currentSong?.songKey,
             isPlaying = playback.isPlaying,
             fallbackTheme = themeColors,
@@ -516,9 +520,12 @@ private fun RhythmXRootApp(vm: RhythmXViewModel) {
             onPlayAll = vm::playArtistAll,
             onToggleLike = vm::toggleLike,
             onAddToQueue = vm::addToQueue,
+            onDownloadSong = vm::downloadTrack,
+            onOpenCoArtist = { coName -> vm.openArtistProfile(coName, fromTab = artistState.previousTab) },
             onOpenAlbum = vm::openArtistAlbum,
             onCloseAlbum = vm::closeArtistAlbum,
             onLoadMoreSongs = vm::loadMoreArtistSongs,
+            onShowToast = vm::showToast,
           )
 
           AppTab.SETTINGS -> EchoSettingsHostScreen(

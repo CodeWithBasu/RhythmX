@@ -1,5 +1,8 @@
 package com.rhythmx.app.ui.screens
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.content.Intent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
@@ -9,6 +12,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -26,18 +30,22 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
-import androidx.compose.material.icons.rounded.Album
+import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Clear
+import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PersonAddAlt1
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Podcasts
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.Verified
@@ -48,8 +56,11 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -63,10 +74,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.painter.ColorPainter
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -92,12 +108,12 @@ import com.rhythmx.app.ui.theme.extractArtworkPalette
 import com.rhythmx.app.ui.theme.generateDynamicThemeColors
 
 /**
- * Full-bleed Artist Profile screen styled after Echo-Music / uploaded reference (`Jennie` layout):
- * - Portrait-extracted shadow & atmospheric backdrop (unique per searched artist)
- * - Circular back & share buttons over full-bleed artwork fade
- * - Bold overlaid artist title + subscriber & listener stats
+ * Full-bleed Artist Profile screen matching reference (`Jennie` layout):
+ * - Portrait-extracted shadow palette with seamless `BlendMode.DstIn` alpha dissolution mask (zero horizontal seam)
+ * - Bold glowing theme-colored Artist Name shadow typography
  * - Centered 3-circle action cluster: Play All / Radio | Larger Accent Shuffle | Follow
- * - Artist Bio & Details card -> Latest Releases -> Popular (+ More) -> Albums & Singles -> All Songs
+ * - In-page Search Bar across artist's catalog + full toast-confirmed track actions (Play, Like, Download, Queue)
+ * - Artist Bio & Details card -> Collaborators -> Latest Releases -> Popular (+ More) -> Albums & Singles -> All Songs
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -105,6 +121,8 @@ fun ArtistProfileScreen(
   artistState: ArtistSlice,
   followedArtists: Set<String>,
   likedIds: Set<String>,
+  downloadingSongKeys: Map<String, Float> = emptyMap(),
+  downloadedSongs: List<SongDto> = emptyList(),
   currentSongKey: String?,
   isPlaying: Boolean,
   fallbackTheme: DynamicThemeColors,
@@ -115,9 +133,12 @@ fun ArtistProfileScreen(
   onPlayAll: (Boolean) -> Unit,
   onToggleLike: (SongDto) -> Unit,
   onAddToQueue: (SongDto) -> Unit,
+  onDownloadSong: (SongDto) -> Unit = {},
+  onOpenCoArtist: (String) -> Unit = {},
   onOpenAlbum: (ArtistAlbumDto) -> Unit,
   onCloseAlbum: () -> Unit,
   onLoadMoreSongs: () -> Unit,
+  onShowToast: (String) -> Unit = {},
 ) {
   val ctx = LocalContext.current
   val profile = artistState.profile
@@ -141,18 +162,40 @@ fun ArtistProfileScreen(
     rawArtistTheme = generateDynamicThemeColors(primary, DynamicPaletteMode.EXPRESSIVE, palette)
   }
 
-  val accent by animateColorAsState(rawArtistTheme.accent, tween(450), label = "artistAccent")
-  val heroTop by animateColorAsState(rawArtistTheme.heroTop, tween(450), label = "artistHeroTop")
-  val heroMid by animateColorAsState(rawArtistTheme.heroMid, tween(450), label = "artistHeroMid")
-  val heroBottom by animateColorAsState(rawArtistTheme.heroBottom, tween(450), label = "artistHeroBot")
-  val shadowCol by animateColorAsState(rawArtistTheme.shadowColor, tween(450), label = "artistShadow")
+  val accent by animateColorAsState(rawArtistTheme.accent, tween(420), label = "artistAccent")
+  val heroTop by animateColorAsState(rawArtistTheme.heroTop, tween(420), label = "artistHeroTop")
+  val heroMid by animateColorAsState(rawArtistTheme.heroMid, tween(420), label = "artistHeroMid")
+  val heroBottom by animateColorAsState(rawArtistTheme.heroBottom, tween(420), label = "artistHeroBot")
+  val shadowCol by animateColorAsState(rawArtistTheme.shadowColor, tween(420), label = "artistShadow")
+
+  // Unified obsidian-blended shadow backdrop so the dissolved portrait never meets a hard cutoff line
+  val backdropTop = remember(heroMid, heroBottom) { lerp(heroMid, Color(0xFF060306), 0.70f) }
+  val backdropDeep = remember(heroBottom) { lerp(heroBottom, Color(0xFF040204), 0.80f) }
 
   val isFollowed = remember(displayName, followedArtists) {
     followedArtists.any { it.equals(displayName, ignoreCase = true) }
   }
+  val downloadedKeySet = remember(downloadedSongs) {
+    downloadedSongs.flatMap { listOf(it.songKey, it.songKey.removePrefix("dl-")) }.toSet()
+  }
+
   var showAllPopular by rememberSaveable(displayName) { mutableStateOf(false) }
   var bioExpanded by rememberSaveable(displayName) { mutableStateOf(false) }
+  var artistSongQuery by rememberSaveable(displayName) { mutableStateOf("") }
 
+  val filteredSongs = remember(artistState.allSongs, artistSongQuery) {
+    val q = artistSongQuery.trim().lowercase()
+    if (q.isBlank()) {
+      artistState.allSongs
+    } else {
+      artistState.allSongs.filter { s ->
+        s.cleanTitle.lowercase().contains(q) ||
+          s.resolvedArtist.lowercase().contains(q) ||
+          s.language.lowercase().contains(q) ||
+          (s.mood?.lowercase()?.contains(q) == true)
+      }
+    }
+  }
   val popularSongs = remember(artistState.allSongs, showAllPopular) {
     if (showAllPopular) artistState.allSongs.take(15) else artistState.allSongs.take(5)
   }
@@ -163,20 +206,31 @@ fun ArtistProfileScreen(
   Box(
     modifier = Modifier
       .fillMaxSize()
-      .background(heroBottom),
+      .background(backdropDeep),
   ) {
-    // Portrait-derived atmospheric radial & vertical glow backdrop matching shadow reference
+    // Seamless smoky shadow backdrop across entire screen (no banding / hard horizontal transitions)
     Canvas(modifier = Modifier.fillMaxSize()) {
       drawRect(
         brush = Brush.verticalGradient(
-          colors = listOf(heroTop.copy(alpha = 0.85f), heroMid.copy(alpha = 0.65f), heroBottom),
+          colorStops = arrayOf(
+            0.0f to backdropTop,
+            0.42f to lerp(backdropTop, backdropDeep, 0.5f),
+            1.0f to backdropDeep,
+          ),
         ),
       )
       drawRect(
         brush = Brush.radialGradient(
-          colors = listOf(shadowCol.copy(alpha = 0.34f), Color.Transparent),
-          center = Offset(size.width * 0.5f, size.height * 0.28f),
-          radius = size.width * 0.92f,
+          colors = listOf(shadowCol.copy(alpha = 0.28f), accent.copy(alpha = 0.08f), Color.Transparent),
+          center = Offset(size.width * 0.5f, size.height * 0.30f),
+          radius = size.width * 0.95f,
+        ),
+      )
+      drawRect(
+        brush = Brush.radialGradient(
+          colors = listOf(heroTop.copy(alpha = 0.16f), Color.Transparent),
+          center = Offset(size.width * 0.2f, size.height * 0.72f),
+          radius = size.width * 0.85f,
         ),
       )
     }
@@ -185,72 +239,97 @@ fun ArtistProfileScreen(
       modifier = Modifier.fillMaxSize(),
       contentPadding = PaddingValues(bottom = 176.dp),
     ) {
-      // Full-bleed Artist Portrait Hero with Shadow Fade + Back/Share + Title & Stats
+      // Full-bleed Artist Portrait Hero with true DstIn alpha fade + blended theme shadow title
       item(key = "artist-hero") {
         Box(
           modifier = Modifier
             .fillMaxWidth()
-            .height(418.dp),
+            .height(446.dp),
         ) {
-          if (!portraitUrl.isNullOrBlank()) {
-            val heroRequest = remember(portraitUrl) {
-              ImageRequest.Builder(ctx)
-                .data(portraitUrl)
-                .size(CoilSize(900, 900))
-                .crossfade(true)
-                .build()
-            }
-            val heroPlaceholder = remember(heroTop) { ColorPainter(heroTop) }
-            AsyncImage(
-              model = heroRequest,
-              contentDescription = displayName,
-              placeholder = heroPlaceholder,
-              error = heroPlaceholder,
-              contentScale = ContentScale.Crop,
-              alignment = Alignment.TopCenter,
-              modifier = Modifier.fillMaxSize(),
-            )
-          } else {
-            Box(
-              modifier = Modifier
-                .fillMaxSize()
-                .background(Brush.verticalGradient(listOf(heroTop, heroMid, heroBottom))),
-              contentAlignment = Alignment.Center,
-            ) {
-              Icon(Icons.Rounded.Person, contentDescription = null, tint = Color.White.copy(alpha = 0.35f), modifier = Modifier.size(96.dp))
-            }
-          }
-
-          // Top status-bar scrim for clean visibility of back/share buttons
+          // 1. Portrait dissolved seamlessly into transparency at bottom + edges via BlendMode.DstIn
           Box(
             modifier = Modifier
               .fillMaxWidth()
-              .height(120.dp)
-              .background(
-                Brush.verticalGradient(
-                  listOf(Color.Black.copy(alpha = 0.55f), Color.Transparent),
-                ),
-              ),
-          )
+              .height(424.dp)
+              .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+              .drawWithContent {
+                drawContent()
+                // Vertical seamless melt into backdrop
+                drawRect(
+                  brush = Brush.verticalGradient(
+                    colorStops = arrayOf(
+                      0.0f to Color.White.copy(alpha = 0.96f),
+                      0.46f to Color.White,
+                      0.70f to Color.White.copy(alpha = 0.62f),
+                      0.87f to Color.White.copy(alpha = 0.16f),
+                      1.0f to Color.Transparent,
+                    ),
+                  ),
+                  blendMode = BlendMode.DstIn,
+                )
+              },
+          ) {
+            if (!portraitUrl.isNullOrBlank()) {
+              val heroRequest = remember(portraitUrl) {
+                ImageRequest.Builder(ctx)
+                  .data(portraitUrl)
+                  .size(CoilSize(900, 900))
+                  .crossfade(true)
+                  .build()
+              }
+              val heroPlaceholder = remember(backdropTop) { ColorPainter(backdropTop) }
+              AsyncImage(
+                model = heroRequest,
+                contentDescription = displayName,
+                placeholder = heroPlaceholder,
+                error = heroPlaceholder,
+                contentScale = ContentScale.Crop,
+                alignment = Alignment.TopCenter,
+                modifier = Modifier.fillMaxSize(),
+              )
+            } else {
+              Box(
+                modifier = Modifier
+                  .fillMaxSize()
+                  .background(Brush.radialGradient(listOf(accent.copy(alpha = 0.35f), backdropTop))),
+                contentAlignment = Alignment.Center,
+              ) {
+                Icon(Icons.Rounded.Person, contentDescription = null, tint = Color.White.copy(alpha = 0.35f), modifier = Modifier.size(96.dp))
+              }
+            }
 
-          // Deep atmospheric shadow fade into artist backdrop
-          Box(
-            modifier = Modifier
-              .fillMaxSize()
-              .background(
-                Brush.verticalGradient(
-                  colorStops = arrayOf(
-                    0.0f to Color.Transparent,
-                    0.38f to heroMid.copy(alpha = 0.16f),
-                    0.68f to heroMid.copy(alpha = 0.72f),
-                    0.88f to heroBottom.copy(alpha = 0.94f),
-                    1.0f to heroBottom,
+            // Atmospheric shadow vignette softening studio backgrounds at top + sides
+            Box(
+              modifier = Modifier
+                .fillMaxSize()
+                .background(
+                  Brush.verticalGradient(
+                    colorStops = arrayOf(
+                      0.0f to Color.Black.copy(alpha = 0.52f),
+                      0.26f to Color.Transparent,
+                      0.65f to lerp(shadowCol, Color.Black, 0.55f).copy(alpha = 0.42f),
+                      1.0f to Color.Black.copy(alpha = 0.72f),
+                    ),
                   ),
                 ),
-              ),
-          )
+            )
+            Box(
+              modifier = Modifier
+                .fillMaxSize()
+                .background(
+                  Brush.horizontalGradient(
+                    colorStops = arrayOf(
+                      0.0f to backdropTop.copy(alpha = 0.58f),
+                      0.18f to Color.Transparent,
+                      0.82f to Color.Transparent,
+                      1.0f to backdropTop.copy(alpha = 0.58f),
+                    ),
+                  ),
+                ),
+            )
+          }
 
-          // Floating Back + Share circular buttons
+          // 2. Floating Back + Share circular buttons
           Row(
             modifier = Modifier
               .fillMaxWidth()
@@ -263,8 +342,8 @@ fun ArtistProfileScreen(
               modifier = Modifier
                 .size(42.dp)
                 .clip(CircleShape)
-                .background(accent.copy(alpha = 0.85f))
-                .border(1.dp, Color.White.copy(alpha = 0.25f), CircleShape)
+                .background(accent.copy(alpha = 0.88f))
+                .border(1.dp, Color.White.copy(alpha = 0.28f), CircleShape)
                 .clickable(onClick = onBack),
               contentAlignment = Alignment.Center,
             ) {
@@ -280,16 +359,18 @@ fun ArtistProfileScreen(
               modifier = Modifier
                 .size(42.dp)
                 .clip(CircleShape)
-                .background(Color.Black.copy(alpha = 0.42f))
-                .border(1.dp, Color.White.copy(alpha = 0.2f), CircleShape)
+                .background(Color.Black.copy(alpha = 0.44f))
+                .border(1.dp, accent.copy(alpha = 0.32f), CircleShape)
                 .clickable {
-                  val url = profile?.shareUrl?.takeIf { it.isNotBlank() }
-                    ?: "https://rhythm-x.vercel.app"
+                  val url = profile?.shareUrl?.takeIf { it.isNotBlank() } ?: "https://rhythm-x.vercel.app"
+                  val clip = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                  clip?.setPrimaryClip(ClipData.newPlainText("Artist", "$displayName • $url"))
                   val intent = Intent(Intent.ACTION_SEND).apply {
                     type = "text/plain"
                     putExtra(Intent.EXTRA_TEXT, "Listen to $displayName on RhythmX!\n$url")
                   }
                   runCatching { ctx.startActivity(Intent.createChooser(intent, "Share $displayName")) }
+                  onShowToast("Artist link copied & ready to share!")
                 },
               contentAlignment = Alignment.Center,
             ) {
@@ -297,12 +378,12 @@ fun ArtistProfileScreen(
             }
           }
 
-          // Overlaid Artist Name + Subscriber / Listener Stats
+          // 3. Soft theme glow aura + Bold Blended-Shadow Artist Title + Verified & Stats
           Column(
             modifier = Modifier
               .align(Alignment.BottomCenter)
               .fillMaxWidth()
-              .padding(horizontal = 22.dp, vertical = 12.dp),
+              .padding(horizontal = 20.dp, vertical = 12.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
           ) {
             if (profile?.isVerified == true) {
@@ -312,7 +393,7 @@ fun ArtistProfileScreen(
                 modifier = Modifier
                   .clip(CircleShape)
                   .background(accent.copy(alpha = 0.22f))
-                  .border(0.75.dp, accent.copy(alpha = 0.45f), CircleShape)
+                  .border(0.75.dp, accent.copy(alpha = 0.52f), CircleShape)
                   .padding(horizontal = 10.dp, vertical = 3.dp),
               ) {
                 Icon(Icons.Rounded.Verified, contentDescription = null, tint = accent, modifier = Modifier.size(13.dp))
@@ -321,31 +402,55 @@ fun ArtistProfileScreen(
               Spacer(Modifier.height(6.dp))
             }
 
-            Text(
-              text = displayName,
-              color = Color.White,
-              fontSize = 34.sp,
-              fontWeight = FontWeight.Black,
-              textAlign = TextAlign.Center,
-              lineHeight = 38.sp,
-              maxLines = 2,
-              overflow = TextOverflow.Ellipsis,
-              style = TextStyle(
-                shadow = Shadow(
-                  color = accent.copy(alpha = 0.55f),
-                  offset = Offset(0f, 3f),
-                  blurRadius = 18f,
+            Box(contentAlignment = Alignment.Center) {
+              // Theme-colored shadow bloom halo directly behind the bold artist title
+              Box(
+                modifier = Modifier
+                  .fillMaxWidth(0.84f)
+                  .height(48.dp)
+                  .background(
+                    Brush.radialGradient(
+                      colors = listOf(accent.copy(alpha = 0.36f), shadowCol.copy(alpha = 0.18f), Color.Transparent),
+                    ),
+                  ),
+              )
+
+              val titleBrush = remember(accent, shadowCol) {
+                Brush.verticalGradient(
+                  colors = listOf(
+                    Color.White,
+                    lerp(Color.White, accent, 0.34f),
+                    lerp(accent, Color.White, 0.48f),
+                  ),
+                )
+              }
+              Text(
+                text = displayName,
+                fontSize = 37.sp,
+                fontWeight = FontWeight.Black,
+                textAlign = TextAlign.Center,
+                lineHeight = 41.sp,
+                letterSpacing = (-0.8).sp,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                style = TextStyle(
+                  brush = titleBrush,
+                  shadow = Shadow(
+                    color = accent.copy(alpha = 0.92f),
+                    offset = Offset(0f, 5f),
+                    blurRadius = 30f,
+                  ),
                 ),
-              ),
-            )
+              )
+            }
 
             Spacer(Modifier.height(6.dp))
 
             val statLine = buildList {
               val followers = formatCompactCount(profile?.followerCount)
-              if (followers.isNotBlank()) add("$followers followers")
+              if (followers.isNotBlank() && followers != "0") add("$followers followers")
               val listeners = formatCompactCount(profile?.monthlyListeners)
-              if (listeners.isNotBlank()) add("$listeners listeners")
+              if (listeners.isNotBlank() && listeners != "0") add("$listeners listeners")
               val tracksLoaded = artistState.allSongs.size
               if (isEmpty() && tracksLoaded > 0) add("$tracksLoaded songs ready")
               val langs = profile?.availableLanguages?.take(2).orEmpty()
@@ -355,7 +460,7 @@ fun ArtistProfileScreen(
             if (statLine.isNotBlank()) {
               Text(
                 text = statLine,
-                color = Color.White.copy(alpha = 0.78f),
+                color = Color.White.copy(alpha = 0.80f),
                 fontSize = 13.sp,
                 fontWeight = FontWeight.Medium,
                 textAlign = TextAlign.Center,
@@ -365,12 +470,12 @@ fun ArtistProfileScreen(
         }
       }
 
-      // Centered 3-Circle Action Cluster (Radio Play | Larger Accent Shuffle | Follow)
+      // Centered 3-Circle Action Cluster (Radio Play | Larger Accent Shuffle | Follow / Save)
       item(key = "artist-actions") {
         Row(
           modifier = Modifier
             .fillMaxWidth()
-            .padding(top = 12.dp, bottom = 18.dp),
+            .padding(top = 8.dp, bottom = 18.dp),
           horizontalArrangement = Arrangement.spacedBy(20.dp, Alignment.CenterHorizontally),
           verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -400,19 +505,19 @@ fun ArtistProfileScreen(
             Icon(Icons.Rounded.Shuffle, contentDescription = "Shuffle Artist", tint = rawArtistTheme.onAccent, modifier = Modifier.size(28.dp))
           }
 
-          // Follow / Following toggle
+          // Follow / Save Artist toggle (boosts saved artist first on Home feed + toast!)
           Box(
             modifier = Modifier
               .size(52.dp)
               .clip(CircleShape)
-              .background(if (isFollowed) accent.copy(alpha = 0.24f) else Color.White.copy(alpha = 0.08f))
+              .background(if (isFollowed) accent.copy(alpha = 0.28f) else Color.White.copy(alpha = 0.08f))
               .border(1.25.dp, if (isFollowed) accent else Color.White.copy(alpha = 0.24f), CircleShape)
               .clickable { onToggleFollow(displayName) },
             contentAlignment = Alignment.Center,
           ) {
             Icon(
               imageVector = if (isFollowed) Icons.Rounded.Check else Icons.Rounded.PersonAddAlt1,
-              contentDescription = if (isFollowed) "Following" else "Follow Artist",
+              contentDescription = if (isFollowed) "Saved Artist" else "Save Artist",
               tint = if (isFollowed) accent else Color.White.copy(alpha = 0.9f),
               modifier = Modifier.size(22.dp),
             )
@@ -430,6 +535,40 @@ fun ArtistProfileScreen(
             CircularProgressIndicator(modifier = Modifier.size(24.dp), strokeWidth = 2.5.dp, color = accent)
             Spacer(Modifier.width(12.dp))
             Text("Loading $displayName's discography...", color = Color.White.copy(alpha = 0.72f), fontSize = 13.sp)
+          }
+        }
+      }
+
+      // Multi-Artist Collaborator Quick Switcher (when opened from duet / film credit)
+      if (artistState.coArtists.size > 1) {
+        item(key = "co-artists-row") {
+          Row(
+            modifier = Modifier
+              .fillMaxWidth()
+              .horizontalScroll(rememberScrollState())
+              .padding(horizontal = 16.dp, vertical = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
+            Text("Artists:", color = Color.White.copy(alpha = 0.56f), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+            artistState.coArtists.forEach { coName ->
+              val currentMatch = coName.equals(displayName, ignoreCase = true)
+              Box(
+                modifier = Modifier
+                  .clip(CircleShape)
+                  .background(if (currentMatch) accent.copy(alpha = 0.24f) else Color.White.copy(alpha = 0.08f))
+                  .border(1.dp, if (currentMatch) accent else Color.White.copy(alpha = 0.16f), CircleShape)
+                  .clickable(enabled = !currentMatch) { onOpenCoArtist(coName) }
+                  .padding(horizontal = 12.dp, vertical = 6.dp),
+              ) {
+                Text(
+                  text = coName,
+                  color = if (currentMatch) Color.White else Color.White.copy(alpha = 0.86f),
+                  fontSize = 12.sp,
+                  fontWeight = FontWeight.SemiBold,
+                )
+              }
+            }
           }
         }
       }
@@ -478,125 +617,230 @@ fun ArtistProfileScreen(
         }
       }
 
-      // Latest Releases Carousel
-      val latest = profile?.latestReleases.orEmpty()
-      if (latest.isNotEmpty()) {
-        item(key = "latest-releases-header") {
-          ArtistSectionTitle(title = "Latest Releases", modifier = Modifier.padding(top = 14.dp))
-        }
-        item(key = "latest-releases-row") {
-          LazyRow(
-            contentPadding = PaddingValues(horizontal = 16.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-          ) {
-            items(latest, key = { "lr-${it.id}-${it.title}" }) { album ->
-              ArtistAlbumCard(album = album, accentColor = accent, onClick = { onOpenAlbum(album) })
-            }
-          }
-        }
-      }
-
-      // Popular Section + "More" action
-      if (popularSongs.isNotEmpty()) {
-        item(key = "popular-header") {
-          Row(
+      // In-Page Search Bar inside Artist's Songs
+      if (artistState.allSongs.isNotEmpty()) {
+        item(key = "artist-song-search") {
+          OutlinedTextField(
+            value = artistSongQuery,
+            onValueChange = { artistSongQuery = it },
+            placeholder = {
+              Text(
+                "Search in $displayName's songs...",
+                color = Color.White.copy(alpha = 0.54f),
+                fontSize = 13.sp,
+              )
+            },
+            leadingIcon = {
+              Icon(Icons.Rounded.Search, contentDescription = null, tint = accent, modifier = Modifier.size(20.dp))
+            },
+            trailingIcon = {
+              if (artistSongQuery.isNotEmpty()) {
+                IconButton(onClick = { artistSongQuery = "" }) {
+                  Icon(Icons.Rounded.Clear, contentDescription = "Clear", tint = Color.White.copy(alpha = 0.8f), modifier = Modifier.size(18.dp))
+                }
+              }
+            },
+            singleLine = true,
+            shape = CircleShape,
+            colors = OutlinedTextFieldDefaults.colors(
+              focusedBorderColor = accent,
+              unfocusedBorderColor = accent.copy(alpha = 0.28f),
+              focusedContainerColor = Color.White.copy(alpha = 0.08f),
+              unfocusedContainerColor = Color.White.copy(alpha = 0.05f),
+              focusedTextColor = Color.White,
+              unfocusedTextColor = Color.White,
+              cursorColor = accent,
+            ),
             modifier = Modifier
               .fillMaxWidth()
-              .padding(start = 18.dp, end = 18.dp, top = 20.dp, bottom = 8.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-          ) {
-            Text("Popular", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-            if (artistState.allSongs.size > 5) {
-              Text(
-                text = if (showAllPopular) "Less" else "More",
-                color = accent,
-                fontSize = 13.sp,
-                fontWeight = FontWeight.SemiBold,
-                modifier = Modifier
-                  .clip(CircleShape)
-                  .clickable { showAllPopular = !showAllPopular }
-                  .padding(horizontal = 8.dp, vertical = 4.dp),
-              )
-            }
-          }
-        }
-
-        itemsIndexed(popularSongs, key = { idx, it -> "pop-$idx-${it.songKey}" }) { idx, song ->
-          ArtistTrackRow(
-            index = idx + 1,
-            song = song,
-            isActive = currentSongKey == song.songKey,
-            isPlaying = isPlaying,
-            isLiked = song.songKey in likedIds,
-            accentColor = accent,
-            artUrl = resolveUrl(song.imageUrl).takeIf { it.isNotBlank() },
-            onPlay = { onPlaySong(song, artistState.allSongs) },
-            onToggleLike = { onToggleLike(song) },
-            onAddToQueue = { onAddToQueue(song) },
+              .padding(horizontal = 16.dp, vertical = 10.dp),
           )
         }
       }
 
-      // Albums & Singles
-      if (combinedReleases.isNotEmpty()) {
-        item(key = "albums-header") {
-          ArtistSectionTitle(title = "Albums & Singles", modifier = Modifier.padding(top = 20.dp))
-        }
-        item(key = "albums-row") {
-          LazyRow(
-            contentPadding = PaddingValues(horizontal = 16.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-          ) {
-            items(combinedReleases, key = { "alb-${it.id}-${it.title}" }) { album ->
-              ArtistAlbumCard(album = album, accentColor = accent, onClick = { onOpenAlbum(album) })
-            }
-          }
-        }
-      }
-
-      // Complete Catalog / All Songs
-      if (artistState.allSongs.isNotEmpty()) {
-        item(key = "all-songs-header") {
+      // When user is filtering songs via the Artist search bar, highlight matching tracks cleanly at top
+      if (artistSongQuery.isNotBlank()) {
+        item(key = "artist-filtered-header") {
           ArtistSectionTitle(
-            title = "All Songs (${artistState.allSongs.size})",
-            modifier = Modifier.padding(top = 22.dp),
+            title = "Matching Songs (${filteredSongs.size})",
+            modifier = Modifier.padding(top = 6.dp),
           )
         }
 
-        itemsIndexed(artistState.allSongs, key = { idx, it -> "all-$idx-${it.songKey}" }) { idx, song ->
-          ArtistTrackRow(
-            index = idx + 1,
-            song = song,
-            isActive = currentSongKey == song.songKey,
-            isPlaying = isPlaying,
-            isLiked = song.songKey in likedIds,
-            accentColor = accent,
-            artUrl = resolveUrl(song.imageUrl).takeIf { it.isNotBlank() },
-            onPlay = { onPlaySong(song, artistState.allSongs) },
-            onToggleLike = { onToggleLike(song) },
-            onAddToQueue = { onAddToQueue(song) },
-          )
-        }
-
-        if (profile?.hasMoreSongs == true) {
-          item(key = "load-more-songs") {
-            Box(
-              modifier = Modifier.fillMaxWidth().padding(vertical = 16.dp),
-              contentAlignment = Alignment.Center,
+        if (filteredSongs.isEmpty()) {
+          item(key = "artist-filtered-empty") {
+            Column(
+              modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 18.dp, vertical = 16.dp),
+              horizontalAlignment = Alignment.CenterHorizontally,
+              verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-              OutlinedButton(
-                onClick = onLoadMoreSongs,
-                enabled = !artistState.isLoadingMore,
-                shape = CircleShape,
-                border = BorderStroke(1.dp, accent.copy(alpha = 0.6f)),
+              Text(
+                text = "No loaded songs matched \"$artistSongQuery\".",
+                color = Color.White.copy(alpha = 0.68f),
+                fontSize = 13.sp,
+              )
+              if (profile?.hasMoreSongs == true) {
+                OutlinedButton(
+                  onClick = onLoadMoreSongs,
+                  shape = CircleShape,
+                  border = BorderStroke(1.dp, accent.copy(alpha = 0.6f)),
+                ) {
+                  Text("Load More $displayName Songs", color = accent, fontWeight = FontWeight.Bold)
+                }
+              }
+            }
+          }
+        } else {
+          itemsIndexed(filteredSongs, key = { idx, it -> "flt-$idx-${it.songKey}" }, contentType = { _, _ -> "artist-song" }) { idx, song ->
+            val rawKey = song.songKey.removePrefix("dl-")
+            ArtistTrackRow(
+              index = idx + 1,
+              song = song,
+              isActive = currentSongKey == song.songKey,
+              isPlaying = isPlaying,
+              isLiked = song.songKey in likedIds,
+              isDownloaded = song.songKey in downloadedKeySet || rawKey in downloadedKeySet,
+              downloadProgress = downloadingSongKeys[rawKey],
+              accentColor = accent,
+              artUrl = resolveUrl(song.imageUrl).takeIf { it.isNotBlank() },
+              onPlay = { onPlaySong(song, filteredSongs) },
+              onToggleLike = { onToggleLike(song) },
+              onDownload = { onDownloadSong(song) },
+              onAddToQueue = { onAddToQueue(song) },
+            )
+          }
+        }
+      } else {
+        // Latest Releases Carousel
+        val latest = profile?.latestReleases.orEmpty()
+        if (latest.isNotEmpty()) {
+          item(key = "latest-releases-header") {
+            ArtistSectionTitle(title = "Latest Releases", modifier = Modifier.padding(top = 10.dp))
+          }
+          item(key = "latest-releases-row") {
+            LazyRow(
+              contentPadding = PaddingValues(horizontal = 16.dp),
+              horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+              items(latest, key = { "lr-${it.id}-${it.title}" }) { album ->
+                ArtistAlbumCard(album = album, accentColor = accent, onClick = { onOpenAlbum(album) })
+              }
+            }
+          }
+        }
+
+        // Popular Section + "More" action
+        if (popularSongs.isNotEmpty()) {
+          item(key = "popular-header") {
+            Row(
+              modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 18.dp, end = 18.dp, top = 20.dp, bottom = 8.dp),
+              horizontalArrangement = Arrangement.SpaceBetween,
+              verticalAlignment = Alignment.CenterVertically,
+            ) {
+              Text("Popular", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+              if (artistState.allSongs.size > 5) {
+                Text(
+                  text = if (showAllPopular) "Less" else "More",
+                  color = accent,
+                  fontSize = 13.sp,
+                  fontWeight = FontWeight.SemiBold,
+                  modifier = Modifier
+                    .clip(CircleShape)
+                    .clickable { showAllPopular = !showAllPopular }
+                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                )
+              }
+            }
+          }
+
+          itemsIndexed(popularSongs, key = { idx, it -> "pop-$idx-${it.songKey}" }, contentType = { _, _ -> "artist-song" }) { idx, song ->
+            val rawKey = song.songKey.removePrefix("dl-")
+            ArtistTrackRow(
+              index = idx + 1,
+              song = song,
+              isActive = currentSongKey == song.songKey,
+              isPlaying = isPlaying,
+              isLiked = song.songKey in likedIds,
+              isDownloaded = song.songKey in downloadedKeySet || rawKey in downloadedKeySet,
+              downloadProgress = downloadingSongKeys[rawKey],
+              accentColor = accent,
+              artUrl = resolveUrl(song.imageUrl).takeIf { it.isNotBlank() },
+              onPlay = { onPlaySong(song, artistState.allSongs) },
+              onToggleLike = { onToggleLike(song) },
+              onDownload = { onDownloadSong(song) },
+              onAddToQueue = { onAddToQueue(song) },
+            )
+          }
+        }
+
+        // Albums & Singles
+        if (combinedReleases.isNotEmpty()) {
+          item(key = "albums-header") {
+            ArtistSectionTitle(title = "Albums & Singles", modifier = Modifier.padding(top = 20.dp))
+          }
+          item(key = "albums-row") {
+            LazyRow(
+              contentPadding = PaddingValues(horizontal = 16.dp),
+              horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+              items(combinedReleases, key = { "alb-${it.id}-${it.title}" }) { album ->
+                ArtistAlbumCard(album = album, accentColor = accent, onClick = { onOpenAlbum(album) })
+              }
+            }
+          }
+        }
+
+        // Complete Catalog / All Songs
+        if (artistState.allSongs.isNotEmpty()) {
+          item(key = "all-songs-header") {
+            ArtistSectionTitle(
+              title = "All Songs (${artistState.allSongs.size})",
+              modifier = Modifier.padding(top = 22.dp),
+            )
+          }
+
+          itemsIndexed(artistState.allSongs, key = { idx, it -> "all-$idx-${it.songKey}" }, contentType = { _, _ -> "artist-song" }) { idx, song ->
+            val rawKey = song.songKey.removePrefix("dl-")
+            ArtistTrackRow(
+              index = idx + 1,
+              song = song,
+              isActive = currentSongKey == song.songKey,
+              isPlaying = isPlaying,
+              isLiked = song.songKey in likedIds,
+              isDownloaded = song.songKey in downloadedKeySet || rawKey in downloadedKeySet,
+              downloadProgress = downloadingSongKeys[rawKey],
+              accentColor = accent,
+              artUrl = resolveUrl(song.imageUrl).takeIf { it.isNotBlank() },
+              onPlay = { onPlaySong(song, artistState.allSongs) },
+              onToggleLike = { onToggleLike(song) },
+              onDownload = { onDownloadSong(song) },
+              onAddToQueue = { onAddToQueue(song) },
+            )
+          }
+
+          if (profile?.hasMoreSongs == true) {
+            item(key = "load-more-songs") {
+              Box(
+                modifier = Modifier.fillMaxWidth().padding(vertical = 16.dp),
+                contentAlignment = Alignment.Center,
               ) {
-                if (artistState.isLoadingMore) {
-                  CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = accent)
-                  Spacer(Modifier.width(8.dp))
-                  Text("Loading more...", color = Color.White)
-                } else {
-                  Text("Load All More Songs", color = accent, fontWeight = FontWeight.Bold)
+                OutlinedButton(
+                  onClick = onLoadMoreSongs,
+                  enabled = !artistState.isLoadingMore,
+                  shape = CircleShape,
+                  border = BorderStroke(1.dp, accent.copy(alpha = 0.6f)),
+                ) {
+                  if (artistState.isLoadingMore) {
+                    CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = accent)
+                    Spacer(Modifier.width(8.dp))
+                    Text("Loading more...", color = Color.White)
+                  } else {
+                    Text("Load All More Songs", color = accent, fontWeight = FontWeight.Bold)
+                  }
                 }
               }
             }
@@ -638,7 +882,10 @@ fun ArtistProfileScreen(
             }
             if (artistState.selectedAlbumSongs.isNotEmpty()) {
               Button(
-                onClick = { onPlaySong(artistState.selectedAlbumSongs.first(), artistState.selectedAlbumSongs) },
+                onClick = {
+                  onPlaySong(artistState.selectedAlbumSongs.first(), artistState.selectedAlbumSongs)
+                  onShowToast("Playing ${artistState.selectedAlbumTitle}")
+                },
                 colors = ButtonDefaults.buttonColors(containerColor = accent, contentColor = rawArtistTheme.onAccent),
                 shape = CircleShape,
               ) {
@@ -665,16 +912,20 @@ fun ArtistProfileScreen(
               verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
               itemsIndexed(artistState.selectedAlbumSongs, key = { i, s -> "as-$i-${s.songKey}" }) { i, s ->
+                val rawKey = s.songKey.removePrefix("dl-")
                 ArtistTrackRow(
                   index = i + 1,
                   song = s,
                   isActive = currentSongKey == s.songKey,
                   isPlaying = isPlaying,
                   isLiked = s.songKey in likedIds,
+                  isDownloaded = s.songKey in downloadedKeySet || rawKey in downloadedKeySet,
+                  downloadProgress = downloadingSongKeys[rawKey],
                   accentColor = accent,
                   artUrl = resolveUrl(s.imageUrl).takeIf { it.isNotBlank() },
                   onPlay = { onPlaySong(s, artistState.selectedAlbumSongs) },
                   onToggleLike = { onToggleLike(s) },
+                  onDownload = { onDownloadSong(s) },
                   onAddToQueue = { onAddToQueue(s) },
                 )
               }
@@ -755,10 +1006,13 @@ private fun ArtistTrackRow(
   isActive: Boolean,
   isPlaying: Boolean,
   isLiked: Boolean,
+  isDownloaded: Boolean,
+  downloadProgress: Float?,
   accentColor: Color,
   artUrl: String?,
   onPlay: () -> Unit,
   onToggleLike: () -> Unit,
+  onDownload: () -> Unit,
   onAddToQueue: () -> Unit,
 ) {
   Row(
@@ -770,7 +1024,7 @@ private fun ArtistTrackRow(
       .clickable(onClick = onPlay)
       .padding(horizontal = 8.dp, vertical = 7.dp),
     verticalAlignment = Alignment.CenterVertically,
-    horizontalArrangement = Arrangement.spacedBy(12.dp),
+    horizontalArrangement = Arrangement.spacedBy(10.dp),
   ) {
     RhythmArtwork(
       imageUrl = artUrl,
@@ -813,22 +1067,53 @@ private fun ArtistTrackRow(
     Icon(
       imageVector = if (isLiked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
       contentDescription = "Like",
-      tint = if (isLiked) Color(0xFFE11D48) else Color.White.copy(alpha = 0.5f),
+      tint = if (isLiked) Color(0xFFE11D48) else Color.White.copy(alpha = 0.55f),
       modifier = Modifier
         .clip(CircleShape)
         .clickable(onClick = onToggleLike)
-        .padding(6.dp)
+        .padding(5.dp)
         .size(18.dp),
     )
 
+    when {
+      downloadProgress != null -> Box(modifier = Modifier.padding(5.dp), contentAlignment = Alignment.Center) {
+        CircularProgressIndicator(
+          progress = { downloadProgress.coerceIn(0.05f, 1f) },
+          modifier = Modifier.size(17.dp),
+          strokeWidth = 2.dp,
+          color = accentColor,
+        )
+      }
+      isDownloaded -> Icon(
+        imageVector = Icons.Rounded.Check,
+        contentDescription = "Downloaded",
+        tint = Color(0xFF34D399),
+        modifier = Modifier
+          .clip(CircleShape)
+          .clickable(onClick = onDownload)
+          .padding(5.dp)
+          .size(18.dp),
+      )
+      else -> Icon(
+        imageVector = Icons.Rounded.Download,
+        contentDescription = "Download",
+        tint = Color.White.copy(alpha = 0.55f),
+        modifier = Modifier
+          .clip(CircleShape)
+          .clickable(onClick = onDownload)
+          .padding(5.dp)
+          .size(18.dp),
+      )
+    }
+
     Icon(
-      imageVector = Icons.Rounded.Album,
+      imageVector = Icons.AutoMirrored.Rounded.QueueMusic,
       contentDescription = "Add to queue",
       tint = Color.White.copy(alpha = 0.55f),
       modifier = Modifier
         .clip(CircleShape)
         .clickable(onClick = onAddToQueue)
-        .padding(6.dp)
+        .padding(5.dp)
         .size(18.dp),
     )
   }

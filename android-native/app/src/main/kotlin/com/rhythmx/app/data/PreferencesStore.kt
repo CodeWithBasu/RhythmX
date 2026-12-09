@@ -52,6 +52,9 @@ class PreferencesStore(context: Context) {
   fun loadFollowedArtists(): Set<String> = readStringSet(KEY_FOLLOWED_ARTISTS)
   fun saveFollowedArtists(artists: Set<String>) = writeStringSet(KEY_FOLLOWED_ARTISTS, artists)
 
+  fun loadSavedArtistTracks(): List<SongDto> = readSongList(KEY_SAVED_ARTIST_TRACKS)
+  fun saveSavedArtistTracks(tracks: List<SongDto>) = writeSongList(KEY_SAVED_ARTIST_TRACKS, tracks.take(80))
+
   fun loadRecentSearches(): List<String> = readStringList(KEY_RECENT_SEARCHES)
   fun saveRecentSearches(items: List<String>) = writeStringList(KEY_RECENT_SEARCHES, items.take(8))
 
@@ -302,6 +305,7 @@ class PreferencesStore(context: Context) {
     private const val KEY_GUEST_ID = "guest_id"
     private const val KEY_LIKED_IDS = "liked_ids"
     private const val KEY_FOLLOWED_ARTISTS = "followed_artists"
+    private const val KEY_SAVED_ARTIST_TRACKS = "saved_artist_tracks_v1"
     private const val KEY_RECENT_SEARCHES = "recent_searches"
     private const val KEY_RECENT_TRACKS = "recent_tracks"
     private const val KEY_LOCAL_TRACKS = "local_tracks"

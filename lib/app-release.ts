@@ -20,11 +20,11 @@ const BASE_PUBLIC_URL = (process.env.NEXT_PUBLIC_BASE_URL || 'https://rhythm-x.v
   .replace(/\/+$/, '');
 
 export const LATEST_ANDROID_RELEASE: AppReleaseMetadata = {
-  latestVersionCode: 11,
-  latestVersionName: '2.1.8',
+  latestVersionCode: 12,
+  latestVersionName: '2.1.9',
   minRequiredVersionCode: 1,
   releasedAt: '2026-12-09',
-  apkSizeLabel: '~27 MB',
+  apkSizeLabel: '27.1 MB',
   apkUrl: `${BASE_PUBLIC_URL}/downloads/RhythmX.apk`,
   downloadPageUrl: `${BASE_PUBLIC_URL}/listen`,
   summary:
@@ -38,6 +38,14 @@ export const LATEST_ANDROID_RELEASE: AppReleaseMetadata = {
         'Smart Notifications & Mood Boosts: Pre-permission consent popup, background WorkManager "Update available" alerts, and time-to-time Hindi + English Trending Hits & Mood-Boost notifications.',
         'Listen Together Cloud Recovery: Hosting with offline/downloaded/local tracks like Alfaaz or Dil Na Diya automatically resolves live cloud streams + artwork so friends never hit false offline errors.',
         'Playback & Cross-Device Pills: Hardened ExoPlayer HTTP cross-protocol redirects + browser headers and upgraded Safari/iOS Web MediaSession metadata for iPhone Dynamic Island & Samsung S25 Ultra Now Bar.',
+      ],
+    },
+    {
+      title: 'v2.1.9 Artist Shadow Blend, Song Search & Home Priority',
+      items: [
+        'Seamless Portrait Shadow Blend & Glowing Theme Name: Artist photos melt seamlessly into their extracted shadow palette with zero horizontal seam, crowned by bold theme-tinted glowing title typography.',
+        'In-Artist Song Search & Full Action Buttons: Filter all songs inside any artist page live, plus working Radio, Shuffle, Follow, Share, Like, Offline Download, and Queue buttons with clear notification toasts.',
+        'Saved Artist Home Lead & Multi-Artist Fix: Saving/following any artist puts their tracks at the very top of your Home Carousel & Mixes (rotating time by time), and tapping duet/multi-artist credits always opens a verified portrait profile.',
       ],
     },
     {

@@ -450,6 +450,8 @@ fun HomeScreen(
   recentSongs: List<SongDto>,
   likedIds: Set<String>,
   likeCounts: Map<String, Int>,
+  followedArtists: Set<String> = emptySet(),
+  savedArtistTracks: List<SongDto> = emptyList(),
   activeCategory: HomeCategory,
   currentSongKey: String?,
   isPlaying: Boolean,
@@ -481,14 +483,34 @@ fun HomeScreen(
   onOpenAuth: () -> Unit,
   onOpenFlow: () -> Unit = {},
 ) {
-  val activePool = remember(songs, activeCategory, homeMixSeed) {
-    HomeMixRotation.buildRotatingShelf(categorizeSongs(songs, activeCategory), homeMixSeed, "pool:${activeCategory.id}")
+  val mergedHomeCatalog = remember(songs, savedArtistTracks, followedArtists) {
+    if (followedArtists.isEmpty()) songs else (savedArtistTracks + songs).distinctBy { it.songKey }
   }
-  val heroCarouselSongs = remember(activePool, homeMixSeed) {
-    HomeMixRotation.buildTrendingCarousel(activePool, homeMixSeed, targetCount = 18)
+  val activePool = remember(mergedHomeCatalog, activeCategory, homeMixSeed, followedArtists) {
+    val categorized = categorizeSongs(mergedHomeCatalog, activeCategory)
+    HomeMixRotation.buildSavedArtistFirstMix(categorized, emptyList(), followedArtists, homeMixSeed, "pool:${activeCategory.id}")
   }
-  val todaysHits = remember(songs, homeMixSeed) {
-    HomeMixRotation.buildRotatingShelf(songs, homeMixSeed, "todays-hits")
+  val heroCarouselSongs = remember(activePool, homeMixSeed, followedArtists, savedArtistTracks) {
+    HomeMixRotation.buildTrendingCarousel(
+      songs = activePool,
+      seed = homeMixSeed,
+      targetCount = 18,
+      followedArtists = followedArtists,
+      savedArtistTracks = savedArtistTracks,
+    )
+  }
+  val savedArtistsMix = remember(mergedHomeCatalog, savedArtistTracks, followedArtists, homeMixSeed) {
+    if (followedArtists.isEmpty()) {
+      emptyList()
+    } else {
+      val matching = (savedArtistTracks + mergedHomeCatalog)
+        .distinctBy { it.songKey }
+        .filter { HomeMixRotation.matchesSavedArtists(it, followedArtists) }
+      HomeMixRotation.buildRotatingShelf(matching, homeMixSeed, "saved-artists")
+    }
+  }
+  val todaysHits = remember(songs, savedArtistTracks, followedArtists, homeMixSeed) {
+    HomeMixRotation.buildSavedArtistFirstMix(songs, savedArtistTracks, followedArtists, homeMixSeed, "todays-hits")
   }
   val workoutEnergized = remember(songs, homeMixSeed) {
     HomeMixRotation.buildRotatingShelf(
@@ -546,6 +568,7 @@ fun HomeScreen(
     )
   }
   val homeShelves = remember(
+    savedArtistsMix,
     todaysHits,
     recentSongs,
     feelGoodRelax,
@@ -557,18 +580,21 @@ fun HomeScreen(
     hindiSongs,
     englishSongs,
   ) {
-    listOf(
-      Triple("sec-biggest-hits", "Today's biggest hits", todaysHits),
-      Triple("sec-recent", "Recently Played", recentSongs),
-      Triple("sec-feelgood-relax", "Feel Good & Relax", feelGoodRelax),
-      Triple("sec-romance-relief", "Romance & Relief", romanceRelief),
-      Triple("sec-workout-energized", "Workout & Energized", workoutEnergized),
-      Triple("sec-party-commute", "Party & Commute", partyCommute),
-      Triple("sec-focus-sleep", "Focus & Sleep", focusSleep),
-      Triple("sec-sad", "Sad Songs", sadSongs),
-      Triple("sec-hindi", "India's Best", hindiSongs),
-      Triple("sec-english", "International Hits", englishSongs),
-    )
+    buildList {
+      if (savedArtistsMix.isNotEmpty()) {
+        add(Triple("sec-saved-artists", "Your Saved Artists Mix", savedArtistsMix))
+      }
+      add(Triple("sec-biggest-hits", "Today's biggest hits", todaysHits))
+      add(Triple("sec-recent", "Recently Played", recentSongs))
+      add(Triple("sec-feelgood-relax", "Feel Good & Relax", feelGoodRelax))
+      add(Triple("sec-romance-relief", "Romance & Relief", romanceRelief))
+      add(Triple("sec-workout-energized", "Workout & Energized", workoutEnergized))
+      add(Triple("sec-party-commute", "Party & Commute", partyCommute))
+      add(Triple("sec-focus-sleep", "Focus & Sleep", focusSleep))
+      add(Triple("sec-sad", "Sad Songs", sadSongs))
+      add(Triple("sec-hindi", "India's Best", hindiSongs))
+      add(Triple("sec-english", "International Hits", englishSongs))
+    }
   }
 
   RhythmCrimsonBackdrop {

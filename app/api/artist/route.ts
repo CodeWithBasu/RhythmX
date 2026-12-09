@@ -31,8 +31,24 @@ function toHdImage(raw: unknown): string | null {
   if (typeof raw !== 'string' || !raw.trim()) return null;
   let url = raw.trim().replace(/^http:\/\//i, 'https://');
   url = url.replace(/_\d+x\d+\./i, '_500x500.').replace(/-\d+x\d+\./i, '-500x500.');
-  if (url.includes('artist-default-music.png')) return null;
+  const lower = url.toLowerCase();
+  if (
+    lower.includes('artist-default') ||
+    lower.includes('default-film') ||
+    lower.includes('share-image') ||
+    lower.includes('placeholder')
+  ) {
+    return null;
+  }
   return url;
+}
+
+function splitArtistCandidates(raw: string): string[] {
+  const parts = raw
+    .split(/\s*(?:,|&|\bfeat\.?\b|\bft\.?\b|\bfeaturing\b|\band\b|\bx\b|\/|\+)\s*/i)
+    .map((p) => p.trim())
+    .filter((p) => p.length >= 2 && !/^(unknown|various|rhythmx)$/i.test(p));
+  return Array.from(new Set(parts));
 }
 
 function decryptStreamUrl(enc: unknown, is320: unknown): string | null {
@@ -189,6 +205,17 @@ export async function OPTIONS(request: Request) {
   return handleCorsPreflight(request);
 }
 
+async function fetchSaavnArtistRawById(targetId: string, page: number) {
+  const nSong = page === 0 ? 28 : 40;
+  const res = await fetch(
+    `https://www.jiosaavn.com/api.php?__call=artist.getArtistPageDetails&_format=json&_marker=0&api_version=4&ctx=web6dot0&artistId=${encodeURIComponent(
+      targetId
+    )}&n_song=${nSong}&n_album=16&page=${page}`,
+    { headers: SAAVN_HEADERS, signal: AbortSignal.timeout(4000) }
+  );
+  return res.ok ? await res.json().catch(() => null) : null;
+}
+
 export async function GET(request: Request) {
   try {
     const { searchParams } = new URL(request.url);
@@ -228,13 +255,27 @@ export async function GET(request: Request) {
       return withEdgeCache(request, payload);
     }
 
-    // 3. Full Artist Profile mode
+    // 3. Full Artist Profile mode (smart resolution for multi-artist credits like "Composer, Singer")
     let targetId = artistId;
-    if (!targetId && artistName) {
-      const matched = await searchSaavnArtists(artistName);
-      if (matched.length > 0) {
-        const exact = matched.find((m) => m.name.toLowerCase() === artistName.toLowerCase());
-        targetId = (exact || matched[0]).id;
+    let resolvedSearchName = artistName;
+    const splitTokens = artistName ? splitArtistCandidates(artistName) : [];
+    const lookupQueries = splitTokens.length > 1
+      ? [artistName, ...splitTokens.slice(0, 3)]
+      : artistName
+        ? [artistName]
+        : [];
+
+    if (!targetId && lookupQueries.length > 0) {
+      const searchBatches = await Promise.all(lookupQueries.map((q) => searchSaavnArtists(q)));
+      const allCandidates = searchBatches.flat().filter((c) => c?.id);
+      const preferred =
+        allCandidates.find((c) => Boolean(c.imageUrl) && c.isVerified) ||
+        allCandidates.find((c) => Boolean(c.imageUrl) && !c.name.includes(',') && !c.name.includes('&')) ||
+        allCandidates.find((c) => Boolean(c.imageUrl)) ||
+        allCandidates[0];
+      if (preferred) {
+        targetId = preferred.id;
+        resolvedSearchName = preferred.name;
       }
     }
 
@@ -246,18 +287,33 @@ export async function GET(request: Request) {
     const cached = artistCache.get(cacheKey);
     if (cached) return withEdgeCache(request, cached);
 
-    const nSong = page === 0 ? 28 : 40;
-    const wikiPrefetchPromise = page === 0 && artistName ? fetchWikiArtistBio(artistName) : Promise.resolve(null);
-    const [detailRes, prefetchedWiki] = await Promise.all([
-      fetch(
-        `https://www.jiosaavn.com/api.php?__call=artist.getArtistPageDetails&_format=json&_marker=0&api_version=4&ctx=web6dot0&artistId=${encodeURIComponent(
-          targetId
-        )}&n_song=${nSong}&n_album=16&page=${page}`,
-        { headers: SAAVN_HEADERS, signal: AbortSignal.timeout(4000) }
-      ),
+    const wikiNameHint = resolvedSearchName || artistName;
+    const wikiPrefetchPromise = page === 0 && wikiNameHint ? fetchWikiArtistBio(wikiNameHint) : Promise.resolve(null);
+    let [data, prefetchedWiki] = await Promise.all([
+      fetchSaavnArtistRawById(targetId, page),
       wikiPrefetchPromise,
     ]);
-    const data = detailRes.ok ? await detailRes.json().catch(() => null) : null;
+
+    // If direct ID returned an empty collaboration shell (0 songs & placeholder logo), recover solo lead artist
+    if (
+      page === 0 &&
+      splitTokens.length > 1 &&
+      (!data || !Array.isArray(data.topSongs) || data.topSongs.length === 0)
+    ) {
+      const soloBatches = await Promise.all(splitTokens.slice(0, 3).map((q) => searchSaavnArtists(q)));
+      const soloCand =
+        soloBatches.flat().find((c) => Boolean(c.imageUrl) && c.id !== targetId && c.isVerified) ||
+        soloBatches.flat().find((c) => Boolean(c.imageUrl) && c.id !== targetId);
+      if (soloCand) {
+        const soloData = await fetchSaavnArtistRawById(soloCand.id, 0);
+        if (soloData?.name) {
+          targetId = soloCand.id;
+          data = soloData;
+          prefetchedWiki = await fetchWikiArtistBio(decodeEntities(soloData.name));
+        }
+      }
+    }
+
     if (!data || !data.name) {
       return withCors(request, NextResponse.json({ profile: null }, { status: 404 }));
     }

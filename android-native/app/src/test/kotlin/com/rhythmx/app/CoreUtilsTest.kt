@@ -403,6 +403,7 @@ class CoreUtilsTest {
     assertEquals("2.7M", formatCompactCount("2,740,000"))
     assertEquals("942.0K", formatCompactCount("942000"))
     assertEquals("720", formatCompactCount("720"))
+    assertEquals("", formatCompactCount("0"))
 
     assertTrue(RhythmEqPresets.ALL.size >= 15)
     assertTrue(RhythmEqPresets.ALL.all { it.gains10.size == 10 })
@@ -410,5 +411,27 @@ class CoreUtilsTest {
     assertEquals("Dolby", dolby.group)
     assertEquals(ProgenitorReverbPreset.ARENA, ProgenitorReverbPreset.fromName("ARENA"))
     assertEquals(ProgenitorReverbPreset.OFF, ProgenitorReverbPreset.fromName("nonexistent"))
+  }
+
+  @Test
+  fun `buildSavedArtistFirstMix prioritizes followed artists first and rotates by time seed`() {
+    val catalog = listOf(
+      SongDto(id = "c1", title = "Pop Track 1", artist = "Artist A", url = "https://a/1"),
+      SongDto(id = "c2", title = "Pop Track 2", artist = "Artist B", url = "https://a/2"),
+      SongDto(id = "c3", title = "Pop Track 3", artist = "Artist C", url = "https://a/3"),
+    )
+    val savedTracks = listOf(
+      SongDto(id = "s1", title = "Namo Namo", artist = "Shreya Ghoshal", url = "https://s/1"),
+      SongDto(id = "s2", title = "Deewani Mastani", artist = "Shreya Ghoshal", url = "https://s/2"),
+      SongDto(id = "s3", title = "Sun Raha Hai", artist = "Shreya Ghoshal", url = "https://s/3"),
+      SongDto(id = "s4", title = "Ghar More Pardesiya", artist = "Shreya Ghoshal", url = "https://s/4"),
+    )
+    val mixA = HomeMixRotation.buildSavedArtistFirstMix(catalog, savedTracks, setOf("Shreya Ghoshal"), seed = 101L, salt = "todays")
+    val mixB = HomeMixRotation.buildSavedArtistFirstMix(catalog, savedTracks, setOf("Shreya Ghoshal"), seed = 202L, salt = "todays")
+
+    assertEquals(7, mixA.size)
+    assertTrue(mixA.take(4).all { it.resolvedArtist.contains("Shreya", ignoreCase = true) })
+    assertTrue(mixB.take(4).all { it.resolvedArtist.contains("Shreya", ignoreCase = true) })
+    assertNotEquals(mixA.take(4).map { it.id }, mixB.take(4).map { it.id })
   }
 }

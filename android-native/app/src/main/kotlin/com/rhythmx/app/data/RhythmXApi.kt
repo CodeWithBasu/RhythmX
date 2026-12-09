@@ -396,7 +396,16 @@ class RhythmXApi(
 
   private fun upgradeSaavnImage(raw: String?): String? {
     val clean = raw?.trim().orEmpty()
-    if (clean.isBlank() || clean.contains("artist-default-music.png")) return null
+    val lower = clean.lowercase(Locale.US)
+    if (
+      clean.isBlank() ||
+      lower.contains("artist-default") ||
+      lower.contains("default-film") ||
+      lower.contains("share-image") ||
+      lower.contains("placeholder")
+    ) {
+      return null
+    }
     return clean
       .replace("http://", "https://")
       .replace(Regex("_\\d+x\\d+\\."), "_500x500.")
@@ -519,7 +528,23 @@ class RhythmXApi(
 
     // Direct JioSaavn fallback
     runCatching {
-      val targetId = cleanId.ifBlank { searchArtists(cleanName).firstOrNull()?.id.orEmpty() }
+      val splitCredits = cleanName
+        .split(Regex("\\s*(?:,|&|\\bfeat\\.?\\b|\\bft\\.?\\b|\\bfeaturing\\b|\\band\\b|\\bx\\b|/|\\+)\\s*", RegexOption.IGNORE_CASE))
+        .map { it.trim() }
+        .filter { it.length >= 2 }
+      val resolvedCand = if (cleanId.isNotBlank()) {
+        null
+      } else {
+        val candidates = if (splitCredits.size > 1) {
+          splitCredits.take(3).flatMap { searchArtists(it) }
+        } else {
+          searchArtists(cleanName)
+        }
+        candidates.firstOrNull { !it.imageUrl.isNullOrBlank() && it.isVerified }
+          ?: candidates.firstOrNull { !it.imageUrl.isNullOrBlank() }
+          ?: candidates.firstOrNull()
+      }
+      val targetId = cleanId.ifBlank { resolvedCand?.id.orEmpty() }
       if (targetId.isBlank()) return@runCatching null
       val ua = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"
       val req = Request.Builder()

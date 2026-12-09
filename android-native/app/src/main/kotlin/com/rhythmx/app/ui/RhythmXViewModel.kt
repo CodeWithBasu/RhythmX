@@ -135,6 +135,7 @@ data class CatalogSlice(
   val isPullRefreshing: Boolean = false,
   val artistSearchResults: List<ArtistSummaryDto> = emptyList(),
   val isSearchingArtists: Boolean = false,
+  val savedArtistTracks: List<SongDto> = emptyList(),
 )
 
 data class LyricsInsightsSlice(
@@ -228,6 +229,7 @@ data class AudioSettingsSlice(
 data class ArtistSlice(
   val artistId: String = "",
   val artistName: String = "",
+  val coArtists: List<String> = emptyList(),
   val avatarHint: String? = null,
   val isLoading: Boolean = false,
   val isLoadingMore: Boolean = false,
@@ -265,6 +267,7 @@ class RhythmXViewModel(application: Application) : AndroidViewModel(application)
       recentSongs = prefs.loadRecentTracks().distinctBy { it.songKey },
       likedIds = prefs.loadLikedIds(),
       followedArtists = prefs.loadFollowedArtists(),
+      savedArtistTracks = prefs.loadSavedArtistTracks().distinctBy { it.songKey },
       recentSearches = prefs.loadRecentSearches(),
       isLoading = initialCachedSongs.isEmpty(),
       paletteMode = prefs.paletteMode,
@@ -1183,6 +1186,7 @@ class RhythmXViewModel(application: Application) : AndroidViewModel(application)
 
     prefs.saveLikedIds(optimisticIds)
     _catalog.update { it.copy(likedIds = optimisticIds, likeCounts = optimisticCounts) }
+    showToast(if (nextLiked) "Liked \"${song.cleanTitle}\"" else "Removed \"${song.cleanTitle}\" from Liked")
 
     if (song.isLocal) return
     viewModelScope.launch {
@@ -1199,9 +1203,56 @@ class RhythmXViewModel(application: Application) : AndroidViewModel(application)
     val clean = artistName.trim()
     if (clean.isBlank()) return
     val current = _catalog.value.followedArtists
-    val next = if (clean in current) current - clean else current + clean
+    val existingKey = current.firstOrNull { it.equals(clean, ignoreCase = true) }
+    val adding = existingKey == null
+    val next = if (adding) current + clean else current - existingKey
+
+    val nextSavedTracks = if (adding) {
+      val artistSongs = (_artistState.value.allSongs + allKnownSongs() + _catalog.value.discoverResults)
+        .filter { com.rhythmx.app.model.HomeMixRotation.matchesSavedArtists(it, setOf(clean)) }
+        .take(15)
+      (artistSongs + _catalog.value.savedArtistTracks).distinctBy { it.songKey }.take(80)
+    } else {
+      _catalog.value.savedArtistTracks.filter {
+        com.rhythmx.app.model.HomeMixRotation.matchesSavedArtists(it, next)
+      }
+    }
+
     prefs.saveFollowedArtists(next)
-    _catalog.update { it.copy(followedArtists = next) }
+    prefs.saveSavedArtistTracks(nextSavedTracks)
+    val rotatedSeed = _catalog.value.homeMixSeed + 17L
+    _catalog.update {
+      it.copy(
+        followedArtists = next,
+        savedArtistTracks = nextSavedTracks,
+        homeMixSeed = rotatedSeed,
+      )
+    }
+
+    if (adding) {
+      showToast("Saved $clean — their songs will lead your Home feed!")
+      val matchedCount = nextSavedTracks.count {
+        com.rhythmx.app.model.HomeMixRotation.matchesSavedArtists(it, setOf(clean))
+      }
+      if (matchedCount < 5) {
+        viewModelScope.launch {
+          val fetched = runCatching { api.fetchArtistProfile(artistName = clean, page = 0) }.getOrNull()
+          val extra = fetched?.topSongs.orEmpty().take(15)
+          if (extra.isNotEmpty() && _catalog.value.followedArtists.any { it.equals(clean, true) }) {
+            val merged = (extra + _catalog.value.savedArtistTracks).distinctBy { it.songKey }.take(80)
+            prefs.saveSavedArtistTracks(merged)
+            _catalog.update {
+              it.copy(
+                savedArtistTracks = merged,
+                homeMixSeed = it.homeMixSeed + 1L,
+              )
+            }
+          }
+        }
+      }
+    } else {
+      showToast("Removed $clean from saved artists")
+    }
   }
 
   fun recordRecentSearch(query: String) {
@@ -1328,8 +1379,8 @@ class RhythmXViewModel(application: Application) : AndroidViewModel(application)
     homeRotationJob?.cancel()
     homeRotationJob = viewModelScope.launch {
       while (isActive) {
-        delay(150_000L)
-        if (_catalog.value.activeTab == AppTab.HOME && _catalog.value.songs.isNotEmpty()) {
+        delay(75_000L)
+        if (_catalog.value.activeTab == AppTab.HOME && (_catalog.value.songs.isNotEmpty() || _catalog.value.savedArtistTracks.isNotEmpty())) {
           val nextSeed = _catalog.value.homeMixSeed + 1L
           _catalog.update { it.copy(homeMixSeed = nextSeed) }
         }
@@ -2366,7 +2417,8 @@ class RhythmXViewModel(application: Application) : AndroidViewModel(application)
   }
 
   fun allKnownSongs(): List<SongDto> =
-    (_catalog.value.songs + _catalog.value.downloadedSongs + _catalog.value.localSongs).distinctBy { it.songKey }
+    (_catalog.value.songs + _catalog.value.savedArtistTracks + _catalog.value.downloadedSongs + _catalog.value.localSongs)
+      .distinctBy { it.songKey }
 
   fun findSongByKey(key: String): SongDto? =
     (
@@ -2974,19 +3026,30 @@ class RhythmXViewModel(application: Application) : AndroidViewModel(application)
     artistProfileJob?.cancel()
     _catalog.update { it.copy(activeTab = AppTab.ARTIST) }
 
+    val splitCoArtists = cleanName
+      .split(Regex("\\s*(?:,|&|\\bfeat\\.?\\b|\\bft\\.?\\b|\\bfeaturing\\b|\\band\\b|\\bx\\b|/|\\+)\\s*", RegexOption.IGNORE_CASE))
+      .map { it.trim() }
+      .filter { it.length >= 2 && !it.equals("Unknown Artist", true) && !it.equals("RhythmX", true) }
+      .distinct()
+    val displayFallbackName = splitCoArtists.firstOrNull() ?: cleanName
+
     val localMatching = allKnownSongs().filter { song ->
-      cleanName.isNotBlank() && (
-        song.resolvedArtist.contains(cleanName, ignoreCase = true) ||
-          song.title.contains(cleanName, ignoreCase = true)
-        )
+      (splitCoArtists + cleanName).any { candidate ->
+        candidate.isNotBlank() && (
+          song.resolvedArtist.contains(candidate, ignoreCase = true) ||
+            song.title.contains(candidate, ignoreCase = true)
+          )
+      }
     }
 
     val cachedProfile = api.cachedArtistProfile(cleanId.ifBlank { null }, cleanName)
+      ?.takeIf { it.topSongs.isNotEmpty() || !it.imageUrl.isNullOrBlank() }
     if (cachedProfile != null) {
       val resolvedSongs = (cachedProfile.topSongs + localMatching).distinctBy { it.songKey }
       _artistState.value = ArtistSlice(
         artistId = cachedProfile.id.ifBlank { cleanId },
-        artistName = cachedProfile.name.ifBlank { cleanName },
+        artistName = cachedProfile.name.ifBlank { displayFallbackName },
+        coArtists = splitCoArtists,
         avatarHint = cachedProfile.imageUrl ?: avatarHint,
         isLoading = false,
         profile = cachedProfile,
@@ -2999,7 +3062,8 @@ class RhythmXViewModel(application: Application) : AndroidViewModel(application)
 
     _artistState.value = ArtistSlice(
       artistId = cleanId,
-      artistName = cleanName,
+      artistName = displayFallbackName,
+      coArtists = splitCoArtists,
       avatarHint = avatarHint,
       isLoading = true,
       allSongs = localMatching,
@@ -3104,13 +3168,16 @@ class RhythmXViewModel(application: Application) : AndroidViewModel(application)
   }
 
   fun playArtistAll(shuffle: Boolean = false) {
-    val songs = _artistState.value.allSongs
+    val st = _artistState.value
+    val songs = st.allSongs
+    val label = st.profile?.name?.takeIf { it.isNotBlank() } ?: st.artistName
     if (songs.isEmpty()) {
-      showToast("Loading tracks for ${_artistState.value.artistName}...")
+      showToast("Loading tracks for $label...")
       return
     }
     val queue = if (shuffle) songs.shuffled() else songs
     playSong(queue.first(), queue, openExpanded = true)
+    showToast(if (shuffle) "Shuffling ${songs.size} tracks by $label" else "Playing $label Radio (${songs.size} tracks)")
   }
 
   fun backFromArtist() {
