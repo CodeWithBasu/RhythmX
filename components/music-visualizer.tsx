@@ -1635,7 +1635,7 @@ export default function Component() {
         fetchSongs({ silent: true, timeoutMs: 2800 }),
         new Promise<void>((resolve) => setTimeout(resolve, 2800)),
       ]),
-      new Promise<void>((resolve) => setTimeout(resolve, 1300)),
+      new Promise<void>((resolve) => setTimeout(resolve, 1650)),
     ]).finally(() => {
       window.clearTimeout(safetyTimer);
       finish();
@@ -3791,7 +3791,7 @@ export default function Component() {
       <FloatingMenu
         items={floatingMenuItems}
         title={activeCategory === 'all' ? 'Menu' : activeCategory.charAt(0).toUpperCase() + activeCategory.slice(1)}
-        hidden={isPlayerExpanded}
+        hidden={isPlayerExpanded || isRefreshing || pullDistance > 12}
         nowPlaying={
           hasAudio && currentSongObj
             ? {
@@ -3883,7 +3883,7 @@ export default function Component() {
         <main
           style={{
             transform: isRefreshing
-              ? 'translate3d(0, 44px, 0)'
+              ? 'translate3d(0, 74px, 0)'
               : pullDistance > 0
                 ? `translate3d(0, ${Math.round(pullDistance * 0.45)}px, 0)`
                 : undefined,

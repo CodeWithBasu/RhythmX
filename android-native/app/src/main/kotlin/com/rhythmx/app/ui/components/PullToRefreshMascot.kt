@@ -1,8 +1,7 @@
 package com.rhythmx.app.ui.components
 
-import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloat
@@ -16,14 +15,12 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -31,9 +28,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -55,7 +50,6 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
@@ -68,13 +62,16 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlin.math.PI
 import kotlin.math.exp
 import kotlin.math.roundToInt
+import kotlin.math.sin
 
 /**
- * Elastic swipe-down Pull-to-Refresh container that pulls back cleanly from top overscroll,
- * previews an animated RhythmX headphone mascot during drag, and launches a spotlight
- * blinking-mascot refresh stage when released past threshold.
+ * Elastic inline Pull-to-Refresh container:
+ * - While pulling down: shifts content down cleanly and reveals status text ABOVE the mascot logo (no pill bar).
+ * - On release (`isRefreshing = true`): holds a clean top header slot showing ONLY the animated blinking
+ *   RhythmX headphone mascot (no text, no pill box, and no full-screen "Refreshing your vibe..." overlay page).
  */
 @Composable
 fun RhythmPullToRefreshBox(
@@ -87,31 +84,33 @@ fun RhythmPullToRefreshBox(
 ) {
   val density = LocalDensity.current
   val haptic = LocalHapticFeedback.current
-  val thresholdPx = with(density) { 104.dp.toPx() }
+  val thresholdPx = with(density) { 114.dp.toPx() }
+  val refreshingHoldPx = with(density) { 148.dp.toPx() }
   var rawDragPx by remember { mutableFloatStateOf(0f) }
   var crossedThreshold by remember { mutableStateOf(false) }
 
   val targetRubberPx = remember(rawDragPx, isRefreshing, enabled) {
-    if (!enabled || isRefreshing || rawDragPx <= 0f) {
-      0f
-    } else {
-      (thresholdPx * 1.45f) * (1f - exp(-rawDragPx / (thresholdPx * 1.25f)))
+    when {
+      !enabled -> 0f
+      isRefreshing -> refreshingHoldPx
+      rawDragPx <= 0f -> 0f
+      else -> (thresholdPx * 1.48f) * (1f - exp(-rawDragPx / (thresholdPx * 1.22f)))
     }
   }
 
   val animatedPullPx by animateFloatAsState(
     targetValue = targetRubberPx,
     animationSpec = spring(
-      dampingRatio = Spring.DampingRatioNoBouncy,
-      stiffness = if (rawDragPx > 0f) Spring.StiffnessHigh else Spring.StiffnessMediumLow,
+      dampingRatio = if (isRefreshing) Spring.DampingRatioLowBouncy else Spring.DampingRatioNoBouncy,
+      stiffness = if (rawDragPx > 0f && !isRefreshing) Spring.StiffnessHigh else Spring.StiffnessMediumLow,
     ),
     label = "pullOffset",
   )
 
-  val pullProgress = (targetRubberPx / thresholdPx).coerceIn(0f, 1.35f)
+  val pullProgress = if (isRefreshing) 1f else (targetRubberPx / thresholdPx).coerceIn(0f, 1.35f)
 
   LaunchedEffect(pullProgress, enabled, isRefreshing) {
-    val nowCrossed = enabled && !isRefreshing && pullProgress >= 0.96f
+    val nowCrossed = enabled && !isRefreshing && pullProgress >= 0.95f
     if (nowCrossed && !crossedThreshold) {
       crossedThreshold = true
       haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -155,7 +154,7 @@ fun RhythmPullToRefreshBox(
           rawDragPx = 0f
           return Velocity.Zero
         }
-        val currentRubber = (thresholdPx * 1.45f) * (1f - exp(-rawDragPx / (thresholdPx * 1.25f)))
+        val currentRubber = (thresholdPx * 1.48f) * (1f - exp(-rawDragPx / (thresholdPx * 1.22f)))
         if (currentRubber >= thresholdPx * 0.94f) {
           haptic.performHapticFeedback(HapticFeedbackType.LongPress)
           rawDragPx = 0f
@@ -169,6 +168,13 @@ fun RhythmPullToRefreshBox(
         }
         return Velocity.Zero
       }
+
+      override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
+        if (!isRefreshing && rawDragPx > 0f) {
+          rawDragPx = 0f
+        }
+        return Velocity.Zero
+      }
     }
   }
 
@@ -177,7 +183,28 @@ fun RhythmPullToRefreshBox(
       .fillMaxSize()
       .nestedScroll(pullConnection),
   ) {
-    // Main screen content glides down cleanly when pulling
+    val showHeader = enabled && (isRefreshing || animatedPullPx > 4f)
+    val headerHeightDp = with(density) { animatedPullPx.toDp() }.coerceAtLeast(if (isRefreshing) 148.dp else 0.dp)
+
+    // Seamless crimson-obsidian backdrop strictly behind the shifted screen
+    if (showHeader) {
+      Box(
+        modifier = Modifier
+          .fillMaxWidth()
+          .height(headerHeightDp + 28.dp)
+          .background(
+            Brush.verticalGradient(
+              colors = listOf(
+                Color(0xFF0A060B),
+                accentColor.copy(alpha = 0.24f),
+                Color(0xFF0D080D),
+              ),
+            ),
+          ),
+      )
+    }
+
+    // Main screen content stays visible and slides smoothly downward when pulled/refreshing
     Box(
       modifier = Modifier
         .fillMaxSize()
@@ -186,216 +213,112 @@ fun RhythmPullToRefreshBox(
       content()
     }
 
-    // Top rubber-band pull header tray while dragging down
-    if (animatedPullPx > 4f && !isRefreshing) {
-      val revealAlpha = (animatedPullPx / (thresholdPx * 0.48f)).coerceIn(0f, 1f)
-      val ready = pullProgress >= 0.96f
+    // Inline top refresh slot (zero pill bar during pull, zero full-screen page on release)
+    if (showHeader) {
+      val revealAlpha = if (isRefreshing) 1f else ((animatedPullPx - 36f) / (thresholdPx * 0.44f)).coerceIn(0f, 1f)
+      val pullScale = if (isRefreshing) 1f else (0.58f + pullProgress * 0.42f).coerceIn(0.58f, 1.06f)
+      val ready = pullProgress >= 0.95f
+
       Box(
         modifier = Modifier
           .fillMaxWidth()
-          .height(with(density) { animatedPullPx.toDp() }.coerceAtLeast(52.dp))
+          .height(if (isRefreshing) 148.dp else headerHeightDp.coerceAtLeast(88.dp))
           .statusBarsPadding()
+          .padding(bottom = if (isRefreshing) 6.dp else 10.dp)
           .alpha(revealAlpha),
-        contentAlignment = Alignment.Center,
+        contentAlignment = if (isRefreshing) Alignment.Center else Alignment.BottomCenter,
       ) {
-        Row(
-          verticalAlignment = Alignment.CenterVertically,
-          horizontalArrangement = Arrangement.spacedBy(12.dp),
-          modifier = Modifier
-            .clip(RoundedCornerShape(26.dp))
-            .background(Color(0xEB140912))
-            .border(
-              1.dp,
-              if (ready) accentColor.copy(alpha = 0.72f) else Color.White.copy(alpha = 0.14f),
-              RoundedCornerShape(26.dp),
-            )
-            .padding(horizontal = 14.dp, vertical = 8.dp),
-        ) {
-          RhythmHeadphoneBuddy(
-            sizeDp = 42,
-            accentColor = accentColor,
-            isAwake = ready,
-            animateLoop = ready,
-            tiltDegrees = ((pullProgress - 0.5f) * 8f).coerceIn(-6f, 6f),
-          )
-          Column {
-            Text(
-              text = if (ready) "Release to refresh ✨" else "Pull down to refresh",
-              color = Color.White,
-              fontSize = 12.sp,
-              fontWeight = FontWeight.Bold,
-            )
-            Text(
-              text = if (ready) "Syncing catalog & fresh mix" else "Swipe for new hits & vibe",
-              color = if (ready) accentColor else Color.White.copy(alpha = 0.56f),
-              fontSize = 10.sp,
-            )
+        AnimatedContent(
+          targetState = isRefreshing,
+          transitionSpec = {
+            (fadeIn(tween(180)) + scaleIn(initialScale = 0.88f, animationSpec = tween(220))) togetherWith
+              (fadeOut(tween(140)) + scaleOut(targetScale = 0.9f, animationSpec = tween(160)))
+          },
+          label = "pullToRefreshingLogoSwitch",
+        ) { refreshing ->
+          if (refreshing) {
+            // RELEASED: ONLY the animated headphone mascot logo (open/close eyes + dance/tilt + soft glow)
+            Box(
+              modifier = Modifier.padding(bottom = 4.dp),
+              contentAlignment = Alignment.Center,
+            ) {
+              RefreshingMascotAura(accentColor = accentColor)
+              RhythmHeadphoneBuddy(
+                sizeDp = 76,
+                accentColor = accentColor,
+                isAwake = true,
+                animateLoop = true,
+              )
+            }
+          } else {
+            // PULLING DOWN: Status text cleanly stacked ABOVE the buddy logo (NO pill bar / box)
+            Column(
+              horizontalAlignment = Alignment.CenterHorizontally,
+              verticalArrangement = Arrangement.spacedBy(3.dp),
+              modifier = Modifier.graphicsLayer {
+                scaleX = pullScale
+                scaleY = pullScale
+              },
+            ) {
+              Text(
+                text = if (ready) "Release to refresh ✨" else "Pull down to refresh",
+                color = if (ready) Color.White else Color.White.copy(alpha = 0.82f),
+                fontSize = 11.5.sp,
+                fontWeight = if (ready) FontWeight.Bold else FontWeight.Medium,
+                letterSpacing = 0.2.sp,
+              )
+              val pullEyeOpen = ((pullProgress - 0.35f) / 0.60f).coerceIn(0f, 1f)
+              RhythmHeadphoneBuddy(
+                sizeDp = 48,
+                accentColor = accentColor,
+                isAwake = ready,
+                animateLoop = false,
+                tiltDegrees = ((pullProgress - 0.5f) * 10f).coerceIn(-7f, 7f),
+                openOverride = pullEyeOpen,
+              )
+            }
           }
         }
       }
-    }
-
-    // Full-screen spotlight animated mascot loader after releasing swipe-down
-    AnimatedVisibility(
-      visible = isRefreshing,
-      enter = fadeIn(tween(240)) + scaleIn(initialScale = 0.94f, animationSpec = tween(260)),
-      exit = fadeOut(tween(260)) + scaleOut(targetScale = 0.96f, animationSpec = tween(240)),
-      modifier = Modifier.fillMaxSize(),
-    ) {
-      RhythmFullScreenMascotLoader(accentColor = accentColor)
     }
   }
 }
 
 @Composable
-fun RhythmFullScreenMascotLoader(accentColor: Color) {
-  val inf = rememberInfiniteTransition(label = "mascotLoaderStage")
-  val lightShift by inf.animateFloat(
-    initialValue = -0.3f,
-    targetValue = 1.3f,
+private fun RefreshingMascotAura(accentColor: Color) {
+  val inf = rememberInfiniteTransition(label = "auraPulse")
+  val pulse by inf.animateFloat(
+    initialValue = 0.88f,
+    targetValue = 1.24f,
     animationSpec = infiniteRepeatable(
-      animation = tween(3800, easing = LinearEasing),
-      repeatMode = RepeatMode.Restart,
-    ),
-    label = "shadowSweep",
-  )
-  val pulseScale by inf.animateFloat(
-    initialValue = 0.92f,
-    targetValue = 1.18f,
-    animationSpec = infiniteRepeatable(
-      animation = tween(1500, easing = FastOutSlowInEasing),
+      animation = tween(820, easing = FastOutSlowInEasing),
       repeatMode = RepeatMode.Reverse,
     ),
-    label = "auraRing",
-  )
-  val wavePhase by inf.animateFloat(
-    initialValue = 0f,
-    targetValue = 1f,
-    animationSpec = infiniteRepeatable(
-      animation = tween(950, easing = FastOutSlowInEasing),
-      repeatMode = RepeatMode.Reverse,
-    ),
-    label = "miniWave",
+    label = "glowScale",
   )
 
   Box(
     modifier = Modifier
-      .fillMaxSize()
+      .size(104.dp)
+      .graphicsLayer {
+        scaleX = pulse
+        scaleY = pulse
+      }
+      .clip(CircleShape)
       .background(
-        Brush.verticalGradient(
-          colors = listOf(
-            Color(0xF214060E),
-            Color(0xF50A060B),
-            Color(0xF7050407),
-          ),
+        Brush.radialGradient(
+          listOf(accentColor.copy(alpha = 0.28f), Color.Transparent),
         ),
       ),
-    contentAlignment = Alignment.Center,
-  ) {
-    // Atmospheric soft diagonal window-light backdrop matching the video's mood
-    Canvas(modifier = Modifier.fillMaxSize()) {
-      val stripeW = size.width * 0.22f
-      val offsetX = lightShift * size.width
-      rotate(degrees = -28f, pivot = center) {
-        drawRect(
-          brush = Brush.horizontalGradient(
-            listOf(Color.Transparent, Color.White.copy(alpha = 0.035f), Color.Transparent),
-          ),
-          topLeft = Offset(offsetX - size.width * 0.5f, -size.height * 0.4f),
-          size = Size(stripeW, size.height * 1.8f),
-        )
-        drawRect(
-          brush = Brush.horizontalGradient(
-            listOf(Color.Transparent, accentColor.copy(alpha = 0.045f), Color.Transparent),
-          ),
-          topLeft = Offset(offsetX - size.width * 0.12f, -size.height * 0.4f),
-          size = Size(stripeW * 1.25f, size.height * 1.8f),
-        )
-      }
-    }
-
-    Column(
-      horizontalAlignment = Alignment.CenterHorizontally,
-      verticalArrangement = Arrangement.Center,
-      modifier = Modifier.padding(horizontal = 32.dp),
-    ) {
-      Box(contentAlignment = Alignment.Center) {
-        // Pulsing acoustic ring around the cute headphone mascot
-        Box(
-          modifier = Modifier
-            .size(164.dp)
-            .graphicsLayer {
-              scaleX = pulseScale
-              scaleY = pulseScale
-            }
-            .clip(CircleShape)
-            .background(
-              Brush.radialGradient(
-                listOf(accentColor.copy(alpha = 0.22f), Color.Transparent),
-              ),
-            ),
-        )
-
-        RhythmHeadphoneBuddy(
-          sizeDp = 136,
-          accentColor = accentColor,
-          isAwake = true,
-          animateLoop = true,
-        )
-      }
-
-      Spacer(Modifier.height(22.dp))
-
-      Text(
-        text = "Refreshing your vibe...",
-        color = Color.White,
-        fontSize = 18.sp,
-        fontWeight = FontWeight.Black,
-        letterSpacing = (-0.2).sp,
-      )
-      Spacer(Modifier.height(6.dp))
-      Text(
-        text = "Updating Trending hits, mixes & Sync room ready",
-        color = Color.White.copy(alpha = 0.62f),
-        fontSize = 12.sp,
-      )
-
-      Spacer(Modifier.height(16.dp))
-
-      // Crisp 5-bar rhythm wave pill
-      Row(
-        horizontalArrangement = Arrangement.spacedBy(5.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier
-          .clip(CircleShape)
-          .background(Color.White.copy(alpha = 0.07f))
-          .border(1.dp, accentColor.copy(alpha = 0.35f), CircleShape)
-          .padding(horizontal = 14.dp, vertical = 8.dp),
-      ) {
-        listOf(10f, 18f, 14f, 20f, 11f).forEachIndexed { idx, h ->
-          val t = ((wavePhase + idx * 0.21f) % 1f).let { p ->
-            val tri = if (p < 0.5f) p * 2f else (1f - p) * 2f
-            0.42f + 0.58f * tri
-          }
-          Box(
-            modifier = Modifier
-              .width(3.5.dp)
-              .height((h * t).dp)
-              .clip(CircleShape)
-              .background(Brush.verticalGradient(listOf(Color.White, accentColor))),
-          )
-        }
-      }
-    }
-  }
+  )
 }
 
 /**
  * Custom RhythmX cute headphone mascot painted in pure vector Compose Canvas:
- * - Soft rounded white spirit/orb body with crisp dark ink outline
- * - Lavender-to-Rose glowing rounded headphone band + cushioned earcups
- * - Expressive eyes that switch from relaxed curved arcs (`︶ ︶`) to bright oval eyes
- *   with white sparkles + rhythmic blinking + head bobbing when refreshing.
+ * - Crisp rounded white spirit body with dark ink outline + cushioned white earcups
+ * - Glowing rose-lavender acoustic headband
+ * - Expressive animated eyelids that smoothly transition from cozy closed arcs (`︶ ︶`)
+ *   to wide bright oval eyes with sparkles and rhythmic open <-> close blinks while jamming.
  */
 @Composable
 fun RhythmHeadphoneBuddy(
@@ -404,44 +327,56 @@ fun RhythmHeadphoneBuddy(
   isAwake: Boolean,
   animateLoop: Boolean,
   tiltDegrees: Float = 0f,
+  openOverride: Float? = null,
 ) {
   val inf = rememberInfiniteTransition(label = "buddyMotion")
-  val bobFraction by inf.animateFloat(
+  val groovePhase by inf.animateFloat(
+    initialValue = 0f,
+    targetValue = (2.0 * PI).toFloat(),
+    animationSpec = infiniteRepeatable(
+      animation = tween(1350, easing = FastOutSlowInEasing),
+      repeatMode = RepeatMode.Restart,
+    ),
+    label = "groovePhase",
+  )
+
+  // Lively multi-blink cycle within 1500ms so eyes unmistakably open & close smoothly on release
+  val eyeOpenProgress by inf.animateFloat(
     initialValue = 0f,
     targetValue = 1f,
     animationSpec = infiniteRepeatable(
-      animation = tween(720, easing = FastOutSlowInEasing),
-      repeatMode = RepeatMode.Reverse,
-    ),
-    label = "bob",
-  )
-
-  // Periodic natural eye blink: open -> crisp blink close -> open again
-  val eyeOpenProgress by inf.animateFloat(
-    initialValue = 1f,
-    targetValue = 1f,
-    animationSpec = infiniteRepeatable(
       animation = keyframes {
-        durationMillis = 2200
+        durationMillis = 1500
         0f at 0
-        1f at 260
-        1f at 1380
-        0f at 1520
-        1f at 1660
-        0f at 1800
-        1f at 1960
-        1f at 2200
+        1.08f at 210
+        1.0f at 330
+        1.0f at 540
+        0f at 670
+        0f at 830
+        1.06f at 1010
+        1.0f at 1170
+        0f at 1280
+        0f at 1380
+        0.55f at 1500
       },
       repeatMode = RepeatMode.Restart,
     ),
-    label = "blink",
+    label = "blinkOpenClose",
   )
 
-  val bobOffsetY = if (animateLoop) (bobFraction - 0.5f) * 8f else 0f
-  val squashX = if (animateLoop) 1f + (0.5f - bobFraction) * 0.045f else 1f
-  val squashY = if (animateLoop) 1f - (0.5f - bobFraction) * 0.045f else 1f
-  val rockTilt = if (animateLoop) (bobFraction - 0.5f) * 5f else tiltDegrees
-  val openAmt = if (!isAwake) 0f else if (animateLoop) eyeOpenProgress else 1f
+  val bounceSin = if (animateLoop) sin(groovePhase.toDouble()).toFloat() else 0f
+  val rockSin = if (animateLoop) sin((groovePhase / 2f).toDouble()).toFloat() else 0f
+
+  val bobOffsetY = if (animateLoop) bounceSin * 7.5f else 0f
+  val squashX = if (animateLoop) 1f - bounceSin * 0.055f else 1f
+  val squashY = if (animateLoop) 1f + bounceSin * 0.055f else 1f
+  val rockTilt = if (animateLoop) rockSin * 7.5f else tiltDegrees
+  val openAmt = when {
+    animateLoop -> eyeOpenProgress
+    openOverride != null -> openOverride
+    isAwake -> 1f
+    else -> 0f
+  }
 
   Canvas(
     modifier = Modifier
@@ -457,36 +392,36 @@ fun RhythmHeadphoneBuddy(
     val h = size.height
     val ink = Color(0xFF0A090F)
     val bandGlow = Color(0xFFC4B5FD)
-    val blushColor = Color(0xFFA78BFA).copy(alpha = 0.62f)
+    val blushColor = Color(0xFFA78BFA).copy(alpha = if (openAmt > 0.35f) 0.68f else 0.45f)
     val outlineW = w * 0.048f
 
-    // 1. Soft drop shadow beneath mascot
+    // 1. Soft drop shadow beneath buddy
     drawOval(
-      color = Color.Black.copy(alpha = 0.35f),
-      topLeft = Offset(w * 0.22f, h * 0.87f),
-      size = Size(w * 0.56f, h * 0.09f),
+      color = Color.Black.copy(alpha = 0.36f),
+      topLeft = Offset(w * 0.22f, h * 0.875f),
+      size = Size(w * 0.56f, h * 0.085f),
     )
 
-    // 2. Curved over-ear headphone band
+    // 2. Curved over-ear headphone headband
     val bandPath = Path().apply {
-      moveTo(w * 0.16f, h * 0.52f)
-      cubicTo(w * 0.15f, h * 0.10f, w * 0.85f, h * 0.10f, w * 0.84f, h * 0.52f)
+      moveTo(w * 0.16f, h * 0.51f)
+      cubicTo(w * 0.15f, h * 0.09f, w * 0.85f, h * 0.09f, w * 0.84f, h * 0.51f)
     }
     drawPath(
       path = bandPath,
       color = ink,
-      style = Stroke(width = w * 0.095f, cap = StrokeCap.Round, join = StrokeJoin.Round),
+      style = Stroke(width = w * 0.096f, cap = StrokeCap.Round, join = StrokeJoin.Round),
     )
     drawPath(
       path = bandPath,
       brush = Brush.horizontalGradient(listOf(bandGlow, accentColor, bandGlow)),
-      style = Stroke(width = w * 0.042f, cap = StrokeCap.Round, join = StrokeJoin.Round),
+      style = Stroke(width = w * 0.044f, cap = StrokeCap.Round, join = StrokeJoin.Round),
     )
 
-    // 3. Cute rounded spirit/orb body with subtle bottom-left corner flip
+    // 3. Cute rounded spirit/orb body with crisp dark ink stroke
     val bodyPath = Path().apply {
-      moveTo(w * 0.20f, h * 0.52f)
-      cubicTo(w * 0.20f, h * 0.18f, w * 0.80f, h * 0.18f, w * 0.80f, h * 0.52f)
+      moveTo(w * 0.20f, h * 0.51f)
+      cubicTo(w * 0.20f, h * 0.17f, w * 0.80f, h * 0.17f, w * 0.80f, h * 0.51f)
       lineTo(w * 0.80f, h * 0.72f)
       cubicTo(w * 0.80f, h * 0.83f, w * 0.70f, h * 0.85f, w * 0.52f, h * 0.85f)
       lineTo(w * 0.25f, h * 0.85f)
@@ -500,85 +435,105 @@ fun RhythmHeadphoneBuddy(
       style = Stroke(width = outlineW, cap = StrokeCap.Round, join = StrokeJoin.Round),
     )
 
-    // 4. Left & right cushioned white earcups
-    drawRoundRect(
-      color = Color.White,
-      topLeft = Offset(w * 0.10f, h * 0.44f),
-      size = Size(w * 0.125f, h * 0.22f),
-      cornerRadius = CornerRadius(w * 0.06f, w * 0.06f),
-    )
-    drawRoundRect(
-      color = ink,
-      topLeft = Offset(w * 0.10f, h * 0.44f),
-      size = Size(w * 0.125f, h * 0.22f),
-      cornerRadius = CornerRadius(w * 0.06f, w * 0.06f),
-      style = Stroke(width = outlineW * 0.85f),
-    )
+    // 4. Cushioned white earcups with rose inner rim accent
+    val earBounce = if (animateLoop) bounceSin * (h * 0.014f) else 0f
+    listOf(w * 0.10f, w * 0.775f).forEachIndexed { idx, xPos ->
+      val cupY = h * 0.435f + earBounce
+      val padX = if (idx == 0) xPos + w * 0.095f else xPos
+      drawRoundRect(
+        color = accentColor.copy(alpha = 0.9f),
+        topLeft = Offset(padX, cupY + h * 0.025f),
+        size = Size(w * 0.035f, h * 0.17f),
+        cornerRadius = CornerRadius(w * 0.02f, w * 0.02f),
+      )
+      drawRoundRect(
+        color = Color.White,
+        topLeft = Offset(xPos, cupY),
+        size = Size(w * 0.125f, h * 0.22f),
+        cornerRadius = CornerRadius(w * 0.06f, w * 0.06f),
+      )
+      drawRoundRect(
+        color = ink,
+        topLeft = Offset(xPos, cupY),
+        size = Size(w * 0.125f, h * 0.22f),
+        cornerRadius = CornerRadius(w * 0.06f, w * 0.06f),
+        style = Stroke(width = outlineW * 0.85f),
+      )
+    }
 
-    drawRoundRect(
-      color = Color.White,
-      topLeft = Offset(w * 0.775f, h * 0.44f),
-      size = Size(w * 0.125f, h * 0.22f),
-      cornerRadius = CornerRadius(w * 0.06f, w * 0.06f),
-    )
-    drawRoundRect(
-      color = ink,
-      topLeft = Offset(w * 0.775f, h * 0.44f),
-      size = Size(w * 0.125f, h * 0.22f),
-      cornerRadius = CornerRadius(w * 0.06f, w * 0.06f),
-      style = Stroke(width = outlineW * 0.85f),
-    )
+    // 5. Pastel lavender-pink blush cheeks
+    drawCircle(color = blushColor, radius = w * 0.056f, center = Offset(w * 0.295f, h * 0.645f))
+    drawCircle(color = blushColor, radius = w * 0.056f, center = Offset(w * 0.705f, h * 0.645f))
 
-    // 5. Rosy pastel cheeks
-    drawCircle(color = blushColor, radius = w * 0.055f, center = Offset(w * 0.30f, h * 0.65f))
-    drawCircle(color = blushColor, radius = w * 0.055f, center = Offset(w * 0.70f, h * 0.65f))
-
-    // 6. Tiny cute center nose ^
+    // 6. Tiny delicate center cat-nose `^` tucked cleanly below eye tops (never frowning)
     val nosePath = Path().apply {
-      moveTo(w * 0.465f, h * 0.605f)
-      quadraticTo(w * 0.50f, h * 0.545f, w * 0.535f, h * 0.605f)
+      moveTo(w * 0.483f, h * 0.592f)
+      lineTo(w * 0.500f, h * 0.568f)
+      lineTo(w * 0.517f, h * 0.592f)
     }
     drawPath(
       path = nosePath,
       color = ink,
-      style = Stroke(width = outlineW * 0.72f, cap = StrokeCap.Round, join = StrokeJoin.Round),
+      style = Stroke(width = outlineW * 0.58f, cap = StrokeCap.Round, join = StrokeJoin.Round),
     )
 
-    // 7. Expressive blinking eyes (closed happy curve `︶ ︶` <-> wide bright oval eyes)
+    // 7. Smoothly animated opening & closing eyes
     val leftEyeCx = w * 0.37f
     val rightEyeCx = w * 0.63f
-    val eyeCy = h * 0.555f
-    if (openAmt < 0.28f) {
-      val arcW = w * 0.072f
-      val drop = h * 0.036f
+    val eyeCy = h * 0.545f
+    if (openAmt < 0.30f) {
+      val squeeze = 1f - (openAmt / 0.30f)
+      val arcW = w * 0.074f
+      val drop = h * (0.018f + 0.024f * squeeze)
       listOf(leftEyeCx, rightEyeCx).forEach { cx ->
         val closedEye = Path().apply {
-          moveTo(cx - arcW, eyeCy - drop * 0.2f)
-          quadraticTo(cx, eyeCy + drop * 1.15f, cx + arcW, eyeCy - drop * 0.2f)
+          moveTo(cx - arcW, eyeCy - drop * 0.18f)
+          quadraticTo(cx, eyeCy + drop * 1.15f, cx + arcW, eyeCy - drop * 0.18f)
         }
         drawPath(
           path = closedEye,
           color = ink,
-          style = Stroke(width = outlineW * 0.75f, cap = StrokeCap.Round),
+          style = Stroke(width = outlineW * 0.72f, cap = StrokeCap.Round),
         )
       }
     } else {
-      val ew = w * 0.095f
-      val eh = (h * 0.135f * openAmt).coerceAtLeast(h * 0.025f)
+      val normalizedOpen = ((openAmt - 0.30f) / 0.70f).coerceIn(0f, 1.12f)
+      val ew = w * 0.098f
+      val eh = (h * (0.028f + 0.118f * normalizedOpen)).coerceAtLeast(h * 0.028f)
       listOf(leftEyeCx, rightEyeCx).forEach { cx ->
         drawOval(
           color = ink,
           topLeft = Offset(cx - ew / 2f, eyeCy - eh / 2f),
           size = Size(ew, eh),
         )
-        if (openAmt > 0.6f) {
+        if (normalizedOpen > 0.52f) {
           drawCircle(
             color = Color.White,
-            radius = ew * 0.24f,
-            center = Offset(cx - ew * 0.14f, eyeCy - eh * 0.2f),
+            radius = ew * 0.25f,
+            center = Offset(cx - ew * 0.14f, eyeCy - eh * 0.19f),
+          )
+          drawCircle(
+            color = bandGlow,
+            radius = ew * 0.12f,
+            center = Offset(cx + ew * 0.17f, eyeCy + eh * 0.20f),
           )
         }
       }
+    }
+
+    // 8. Playful mini sound sparkles beside earcups while actively refreshing
+    if (animateLoop) {
+      val sparkleAlpha = (0.35f + 0.55f * ((bounceSin + 1f) / 2f)).coerceIn(0.25f, 0.9f)
+      drawCircle(
+        color = bandGlow.copy(alpha = sparkleAlpha),
+        radius = w * 0.022f,
+        center = Offset(w * 0.07f, h * 0.31f - earBounce * 1.4f),
+      )
+      drawCircle(
+        color = accentColor.copy(alpha = sparkleAlpha),
+        radius = w * 0.020f,
+        center = Offset(w * 0.93f, h * 0.31f + earBounce * 1.4f),
+      )
     }
   }
 }

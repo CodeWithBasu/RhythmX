@@ -20,8 +20,8 @@ const BASE_PUBLIC_URL = (process.env.NEXT_PUBLIC_BASE_URL || 'https://rhythm-x.v
   .replace(/\/+$/, '');
 
 export const LATEST_ANDROID_RELEASE: AppReleaseMetadata = {
-  latestVersionCode: 8,
-  latestVersionName: '2.1.5',
+  latestVersionCode: 9,
+  latestVersionName: '2.1.6',
   minRequiredVersionCode: 1,
   releasedAt: '2026-12-09',
   apkSizeLabel: '~27 MB',
@@ -33,7 +33,7 @@ export const LATEST_ANDROID_RELEASE: AppReleaseMetadata = {
     {
       title: 'Highlights',
       items: [
-        'Swipe-Down Animated Refresh: Pull down from the top on Android screens or the Web/iPhone player to wake our playful RhythmX headphone buddy and trigger a full-stage animated spotlight refresh across Home mixes, catalog, likes, and update checks.',
+        'Clean Swipe-Down Animated Logo Refresh: Pull down from the top (no pill bar!) with status text above our RhythmX headphone buddy, then release to watch the animated mascot blink and groove cleanly in place while Home mixes, catalog, likes, and update checks refresh.',
         'New Signature Identity ("Aura Fold"): Brand-new minimalist Crimson Obsidian interlocking app icon across Home Screen, Adaptive & Themed Icons, iPhone PWA, plus matching crisp hollow-outline notification & status-bar pill icon.',
         'Smart Notifications & Mood Boosts: Pre-permission consent popup, background WorkManager "Update available" alerts, and time-to-time Hindi + English Trending Hits & Mood-Boost notifications.',
         'Listen Together Cloud Recovery: Hosting with offline/downloaded/local tracks like Alfaaz or Dil Na Diya automatically resolves live cloud streams + artwork so friends never hit false offline errors.',

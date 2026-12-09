@@ -484,7 +484,7 @@ class RhythmXViewModel(application: Application) : AndroidViewModel(application)
         }
 
         val elapsed = System.currentTimeMillis() - startedAt
-        if (elapsed < 1350L) delay(1350L - elapsed)
+        if (elapsed < 1700L) delay(1700L - elapsed)
       } finally {
         _catalog.update { it.copy(isPullRefreshing = false) }
       }

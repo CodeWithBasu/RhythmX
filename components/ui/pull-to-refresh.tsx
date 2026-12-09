@@ -156,11 +156,18 @@ export function PullToRefreshBadge({
       setIsBlinking(false);
       return;
     }
-    const id = window.setInterval(() => {
+    let blinkTimeout: number | undefined;
+    const triggerBlink = () => {
       setIsBlinking(true);
-      window.setTimeout(() => setIsBlinking(false), 140);
-    }, 1150);
-    return () => window.clearInterval(id);
+      blinkTimeout = window.setTimeout(() => setIsBlinking(false), 160);
+    };
+    const startDelay = window.setTimeout(triggerBlink, 180);
+    const id = window.setInterval(triggerBlink, 640);
+    return () => {
+      window.clearTimeout(startDelay);
+      window.clearInterval(id);
+      if (blinkTimeout !== undefined) window.clearTimeout(blinkTimeout);
+    };
   }, [isRefreshing]);
 
   const progress = Math.min(1, Math.max(0, pullDistance / threshold));
@@ -171,51 +178,31 @@ export function PullToRefreshBadge({
         role="status"
         aria-live="polite"
         aria-label="Refreshing RhythmX library and mixes"
-        className="fixed inset-0 z-[90] flex flex-col items-center justify-center overflow-hidden bg-[#0E1015]/94 backdrop-blur-2xl pointer-events-auto"
+        className="fixed top-4 left-1/2 -translate-x-1/2 z-[75] pointer-events-none flex items-center justify-center"
       >
-        {/* Diagonal window light & studio shadows inspired by the buddy animation */}
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute -top-24 -left-16 h-[130%] w-64 rotate-[24deg] bg-gradient-to-b from-white/[0.06] via-white/[0.02] to-transparent"
+          className="absolute h-24 w-24 rounded-full bg-rose-600/25 blur-2xl animate-pulse"
         />
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute -top-24 right-4 h-[130%] w-48 rotate-[24deg] bg-gradient-to-b from-rose-500/[0.11] via-transparent to-transparent"
-        />
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute h-72 w-72 rounded-full bg-rose-600/20 blur-3xl"
-        />
-
         <motion.div
           animate={{
-            y: [0, -10, 0, -5, 0],
-            rotate: [-2.5, 2.5, -1.5, 2, -2.5],
-            scale: [0.96, 1.03, 1, 1.02, 0.96],
+            y: [0, -6, 0, -4, 0],
+            rotate: [-5, 5, -4, 5, -5],
+            scale: [0.96, 1.05, 0.99, 1.04, 0.96],
           }}
-          transition={{ duration: 1.45, repeat: Infinity, ease: 'easeInOut' }}
+          transition={{ duration: 1.25, repeat: Infinity, ease: 'easeInOut' }}
           className="relative flex items-center justify-center"
         >
-          <RhythmHeadphoneBuddySvg size={136} isAwake={true} isBlinking={isBlinking} />
+          <RhythmHeadphoneBuddySvg size={68} isAwake={true} isBlinking={isBlinking} />
         </motion.div>
-
-        <div className="mt-5 flex flex-col items-center gap-1.5 text-center px-6">
-          <div className="inline-flex items-center gap-2 rounded-full border border-rose-400/30 bg-rose-500/15 px-3.5 py-1 text-[11px] font-semibold tracking-wider uppercase text-rose-200">
-            <span className="h-1.5 w-1.5 rounded-full bg-rose-400 animate-ping" />
-            RhythmX Refresh
-          </div>
-          <p className="text-sm font-medium text-white/85">
-            Refreshing fresh tunes &amp; catalog...
-          </p>
-        </div>
       </div>
     );
   }
 
   if (pullDistance <= 4) return null;
 
-  const translateY = Math.min(78, pullDistance * 0.85) - 6;
-  const scale = 0.72 + progress * 0.34;
+  const translateY = Math.min(72, pullDistance * 0.85) - 6;
+  const scale = 0.74 + progress * 0.32;
   const awakePull = progress >= 0.82;
 
   return (
@@ -226,24 +213,22 @@ export function PullToRefreshBadge({
         transform: `translate3d(-50%, ${translateY}px, 0) scale(${scale})`,
         opacity: Math.min(1, progress * 1.3),
       }}
-      className="fixed top-3 left-1/2 z-[75] pointer-events-none transition-opacity duration-150"
+      className="fixed top-2 left-1/2 z-[75] pointer-events-none transition-opacity duration-150"
     >
-      <div
-        className={`flex items-center gap-2.5 rounded-full px-3.5 py-1.5 backdrop-blur-2xl border shadow-[0_12px_32px_rgba(225,29,72,0.38)] transition-colors duration-200 ${
-          awakePull
-            ? 'bg-[#1f070e]/95 border-rose-300/45 text-white'
-            : 'bg-[#12131a]/92 border-white/15 text-white/85'
-        }`}
-      >
-        <div
-          style={{ transform: `rotate(${(progress - 0.5) * 8}deg)` }}
-          className="shrink-0 transition-transform duration-100"
+      <div className="flex flex-col items-center gap-1 text-center">
+        <span
+          className={`text-[11px] font-semibold tracking-tight whitespace-nowrap drop-shadow-[0_2px_6px_rgba(0,0,0,0.85)] ${
+            awakePull ? 'text-white' : 'text-white/80'
+          }`}
         >
-          <RhythmHeadphoneBuddySvg size={38} isAwake={awakePull} />
-        </div>
-        <span className="pr-1 text-xs font-semibold tracking-tight whitespace-nowrap">
-          {awakePull ? 'Release to refresh!' : 'Pull to refresh'}
+          {awakePull ? 'Release to refresh ✨' : 'Pull down to refresh'}
         </span>
+        <div
+          style={{ transform: `rotate(${(progress - 0.5) * 10}deg)` }}
+          className="shrink-0 transition-transform duration-100 drop-shadow-[0_8px_18px_rgba(225,29,72,0.35)]"
+        >
+          <RhythmHeadphoneBuddySvg size={48} isAwake={awakePull} />
+        </div>
       </div>
     </div>
   );
