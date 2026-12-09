@@ -229,27 +229,34 @@ class PreferencesStore(context: Context) {
     get() = prefs.getBoolean(KEY_HIGH_REFRESH_RATE, true)
     set(value) = prefs.edit { putBoolean(KEY_HIGH_REFRESH_RATE, value) }
 
+  @Volatile
+  private var dailyStatsCache: MutableMap<String, Long>? = null
+
   // Listening summary daily buckets: `"YYYY-MM-DD:seconds,YYYY-MM-DD:seconds"`
   fun loadDailyListeningSeconds(): Map<String, Long> {
+    dailyStatsCache?.let { return it.toMap() }
     val raw = prefs.getString(KEY_DAILY_LISTEN_STATS, null).orEmpty()
-    if (raw.isBlank()) return emptyMap()
     val out = linkedMapOf<String, Long>()
-    raw.split(",").forEach { entry ->
-      val parts = entry.split(":")
-      if (parts.size == 2) {
-        val sec = parts[1].toLongOrNull()
-        if (parts[0].isNotBlank() && sec != null && sec > 0L) {
-          out[parts[0]] = sec
+    if (raw.isNotBlank()) {
+      raw.split(",").forEach { entry ->
+        val parts = entry.split(":")
+        if (parts.size == 2) {
+          val sec = parts[1].toLongOrNull()
+          if (parts[0].isNotBlank() && sec != null && sec > 0L) {
+            out[parts[0]] = sec
+          }
         }
       }
     }
-    return out
+    dailyStatsCache = out
+    return out.toMap()
   }
 
   fun addListeningSeconds(dayIso: String, deltaSeconds: Long) {
     if (dayIso.isBlank() || deltaSeconds <= 0L) return
-    val current = loadDailyListeningSeconds().toMutableMap()
+    val current = (dailyStatsCache ?: loadDailyListeningSeconds().toMutableMap())
     current[dayIso] = (current[dayIso] ?: 0L) + deltaSeconds
+    dailyStatsCache = current
     // Keep last 14 days
     val trimmed = current.entries.sortedBy { it.key }.takeLast(14)
     val serialized = trimmed.joinToString(",") { "${it.key}:${it.value}" }
@@ -257,6 +264,7 @@ class PreferencesStore(context: Context) {
   }
 
   fun clearDailyListeningStats() {
+    dailyStatsCache = linkedMapOf()
     prefs.edit { remove(KEY_DAILY_LISTEN_STATS) }
   }
 

@@ -90,9 +90,21 @@ class MainActivity : ComponentActivity() {
       navigationBarStyle = SystemBarStyle.dark(AndroidColor.TRANSPARENT),
     )
     super.onCreate(savedInstanceState)
+    preferHighestDisplayRefreshRate()
     vm.handleDeepLinkIntent(intent)
     setContent {
       RhythmXRootApp(vm)
+    }
+  }
+
+  @Suppress("DEPRECATION")
+  private fun preferHighestDisplayRefreshRate() {
+    runCatching {
+      val currentDisplay = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) display else windowManager.defaultDisplay
+      val bestMode = currentDisplay?.supportedModes?.maxByOrNull { it.refreshRate } ?: return
+      window.attributes = window.attributes.apply {
+        preferredDisplayModeId = bestMode.modeId
+      }
     }
   }
 
@@ -250,7 +262,7 @@ private fun RhythmXRootApp(vm: RhythmXViewModel) {
             onRefresh = { vm.pullToRefresh(catalog.activeTab) },
             modifier = Modifier.fillMaxSize(),
           ) {
-            Crossfade(targetState = catalog.activeTab, animationSpec = tween(200), label = "tabCrossfade") { tab ->
+            Crossfade(targetState = catalog.activeTab, animationSpec = tween(160), label = "tabCrossfade") { tab ->
         when (tab) {
           AppTab.HOME -> {
             val savedUrlSet = remember(catalog.songs) { catalog.songs.map { it.url.trim().lowercase() }.toSet() }

@@ -36,6 +36,8 @@ import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import okhttp3.Cache
+import okhttp3.ConnectionPool
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.MediaType.Companion.toMediaTypeOrNull
 import okhttp3.MultipartBody
@@ -207,7 +209,11 @@ class RhythmXApi(
   }
 
   val httpClient: OkHttpClient = OkHttpClient.Builder()
-    .connectTimeout(15, TimeUnit.SECONDS)
+    .connectionPool(ConnectionPool(12, 5, TimeUnit.MINUTES))
+    .apply {
+      context?.cacheDir?.let { cache(Cache(File(it, "rhythmx_http_cache"), 16L * 1024L * 1024L)) }
+    }
+    .connectTimeout(12, TimeUnit.SECONDS)
     .readTimeout(45, TimeUnit.SECONDS)
     .writeTimeout(60, TimeUnit.SECONDS)
     .build()
@@ -217,8 +223,8 @@ class RhythmXApi(
     .build()
 
   private val metadataClient: OkHttpClient = httpClient.newBuilder()
-    .connectTimeout(5, TimeUnit.SECONDS)
-    .readTimeout(6, TimeUnit.SECONDS)
+    .connectTimeout(4, TimeUnit.SECONDS)
+    .readTimeout(5, TimeUnit.SECONDS)
     .build()
 
   val baseUrl: String = BuildConfig.API_BASE_URL.trimEnd('/')
@@ -397,19 +403,51 @@ class RhythmXApi(
       .replace(Regex("-\\d+x\\d+\\."), "-500x500.")
   }
 
-  /** Searches artists (supporting misspelled/fuzzy artist names cleanly) via `/api/artist` with JioSaavn fallback. */
+  /** Checks RAM cache for an instant 0ms artist search match before hitting the network. */
+  fun cachedArtistSearch(query: String): List<ArtistSummaryDto>? {
+    val norm = query.trim().lowercase(Locale.US)
+    if (norm.length < 2) return null
+    return artistSearchCache[norm]
+  }
+
+  /** Checks RAM cache for an instant 0ms Artist Profile render (including typo aliases). */
+  fun cachedArtistProfile(artistId: String? = null, artistName: String = ""): ArtistProfileDto? {
+    val cid = artistId?.trim().orEmpty()
+    if (cid.isNotBlank()) artistProfileCache["id:$cid:p0"]?.let { return it }
+    val cname = artistName.trim().lowercase(Locale.US)
+    if (cname.isNotBlank()) artistProfileCache["name:$cname:p0"]?.let { return it }
+    return null
+  }
+
+  /** Pre-warms HTTPS/HTTP2 socket to the RhythmX backend edge so search calls start instantaneously. */
+  suspend fun warmEdgeConnection() = withContext(Dispatchers.IO) {
+    runCatching {
+      val req = Request.Builder().url("$baseUrl/api/party?ping=1").get().build()
+      executeMetadataRaw(req)
+    }
+  }
+
+  /** Searches artists (supporting misspelled/fuzzy artist names cleanly) via `/api/artist` with cache + JioSaavn fallback. */
   suspend fun searchArtists(query: String): List<ArtistSummaryDto> = withContext(Dispatchers.IO) {
     val q = query.trim()
     if (q.length < 2) return@withContext emptyList()
-    val url = "$baseUrl/api/artist?q=${encodeParam(q)}"
-    val backend = runCatching {
-      val req = Request.Builder().url(url).header("Accept", "application/json").get().build()
-      executeJson(req) { raw -> json.decodeFromString(ArtistSearchApiResponse.serializer(), raw).artists }
-    }.getOrNull()
-    if (!backend.isNullOrEmpty()) return@withContext backend
+    val normKey = q.lowercase(Locale.US)
+    artistSearchCache[normKey]?.let { return@withContext it }
 
-    // Direct client fallback if backend cold-starts or offline
-    runCatching {
+    val url = "$baseUrl/api/artist?q=${encodeParam(q)}"
+    val backendRaw = executeMetadataRaw(
+      Request.Builder().url(url).header("Accept", "application/json").get().build(),
+    )
+    val backend = backendRaw?.let { raw ->
+      runCatching { json.decodeFromString(ArtistSearchApiResponse.serializer(), raw).artists }.getOrNull()
+    }
+    if (!backend.isNullOrEmpty()) {
+      artistSearchCache[normKey] = backend
+      return@withContext backend
+    }
+
+    // Direct client fallback if backend offline or timed out
+    val direct = runCatching {
       val ua = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"
       val autoReq = Request.Builder()
         .url("https://www.jiosaavn.com/api.php?__call=autocomplete.get&_format=json&_marker=0&cc=in&query=${encodeParam(q)}")
@@ -442,9 +480,11 @@ class RhythmXApi(
       collectArray(root["artists"]?.jsonObject?.get("data")?.jsonArray)
       list.take(6)
     }.getOrDefault(emptyList())
+    if (direct.isNotEmpty()) artistSearchCache[normKey] = direct
+    direct
   }
 
-  /** Fetches full artist details, latest releases, albums, singles, bio & paginated songs. */
+  /** Fetches full artist details, latest releases, albums, singles, bio & paginated songs (cached in RAM). */
   suspend fun fetchArtistProfile(
     artistId: String? = null,
     artistName: String = "",
@@ -454,16 +494,28 @@ class RhythmXApi(
     val cleanName = artistName.trim()
     if (cleanId.isBlank() && cleanName.isBlank()) return@withContext null
 
+    if (cleanId.isNotBlank()) {
+      artistProfileCache["id:$cleanId:p$page"]?.let { return@withContext it }
+    }
+    if (cleanName.isNotBlank()) {
+      artistProfileCache["name:${cleanName.lowercase(Locale.US)}:p$page"]?.let { return@withContext it }
+    }
+
     val url = buildString {
       append("$baseUrl/api/artist?page=$page")
       if (cleanId.isNotBlank()) append("&id=${encodeParam(cleanId)}")
       if (cleanName.isNotBlank()) append("&name=${encodeParam(cleanName)}")
     }
-    val backend = runCatching {
-      val req = Request.Builder().url(url).header("Accept", "application/json").get().build()
-      executeJson(req) { raw -> json.decodeFromString(ArtistProfileApiResponse.serializer(), raw).profile }
-    }.getOrNull()
-    if (backend != null) return@withContext backend
+    val backendRaw = executeMetadataRaw(
+      Request.Builder().url(url).header("Accept", "application/json").get().build(),
+    )
+    val backend = backendRaw?.let { raw ->
+      runCatching { json.decodeFromString(ArtistProfileApiResponse.serializer(), raw).profile }.getOrNull()
+    }
+    if (backend != null) {
+      cacheArtistProfileResult(backend, cleanId, cleanName, page)
+      return@withContext backend
+    }
 
     // Direct JioSaavn fallback
     runCatching {
@@ -471,7 +523,7 @@ class RhythmXApi(
       if (targetId.isBlank()) return@runCatching null
       val ua = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"
       val req = Request.Builder()
-        .url("https://www.jiosaavn.com/api.php?__call=artist.getArtistPageDetails&_format=json&_marker=0&api_version=4&ctx=web6dot0&artistId=${encodeParam(targetId)}&n_song=40&n_album=18&page=$page")
+        .url("https://www.jiosaavn.com/api.php?__call=artist.getArtistPageDetails&_format=json&_marker=0&api_version=4&ctx=web6dot0&artistId=${encodeParam(targetId)}&n_song=30&n_album=16&page=$page")
         .header("User-Agent", ua)
         .get()
         .build()
@@ -537,21 +589,40 @@ class RhythmXApi(
         latestReleases = parseAlbums(obj["latest_release"]?.jsonArray, false),
         topAlbums = parseAlbums(obj["topAlbums"]?.jsonArray, false),
         singles = parseAlbums(obj["singles"]?.jsonArray, true),
-        hasMoreSongs = songs.size >= 25,
-      )
+        hasMoreSongs = songs.size >= 20,
+      ).also { cacheArtistProfileResult(it, cleanId, cleanName, page) }
     }.getOrNull()
   }
 
-  /** Fetches playable tracks inside any Album / Single / Latest Release card. */
+  private fun cacheArtistProfileResult(
+    profile: ArtistProfileDto,
+    requestedId: String,
+    requestedName: String,
+    page: Int,
+  ) {
+    if (profile.id.isNotBlank()) artistProfileCache["id:${profile.id}:p$page"] = profile
+    if (requestedId.isNotBlank()) artistProfileCache["id:$requestedId:p$page"] = profile
+    if (profile.name.isNotBlank()) artistProfileCache["name:${profile.name.lowercase(Locale.US)}:p$page"] = profile
+    if (requestedName.isNotBlank()) artistProfileCache["name:${requestedName.lowercase(Locale.US)}:p$page"] = profile
+  }
+
+  /** Fetches playable tracks inside any Album / Single / Latest Release card (with RAM cache). */
   suspend fun fetchAlbumTracks(albumId: String): List<SongDto> = withContext(Dispatchers.IO) {
     val cleanId = albumId.trim()
     if (cleanId.isBlank()) return@withContext emptyList()
+    albumTracksCache[cleanId]?.let { return@withContext it }
+
     val url = "$baseUrl/api/artist?albumId=${encodeParam(cleanId)}"
-    val backend = runCatching {
-      val req = Request.Builder().url(url).header("Accept", "application/json").get().build()
-      executeJson(req) { raw -> json.decodeFromString(ArtistProfileApiResponse.serializer(), raw).tracks }
-    }.getOrNull()
-    if (!backend.isNullOrEmpty()) return@withContext backend
+    val backendRaw = executeMetadataRaw(
+      Request.Builder().url(url).header("Accept", "application/json").get().build(),
+    )
+    val backend = backendRaw?.let { raw ->
+      runCatching { json.decodeFromString(ArtistProfileApiResponse.serializer(), raw).tracks }.getOrNull()
+    }
+    if (!backend.isNullOrEmpty()) {
+      albumTracksCache[cleanId] = backend
+      return@withContext backend
+    }
 
     runCatching {
       val ua = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"
@@ -584,7 +655,9 @@ class RhythmXApi(
           isExternal = true,
         )
       }
-    }.getOrDefault(emptyList())
+    }.getOrDefault(emptyList()).also {
+      if (it.isNotEmpty()) albumTracksCache[cleanId] = it
+    }
   }
 
   /**
@@ -1659,6 +1732,9 @@ class RhythmXApi(
     private val TTML_P_REGEX = Regex("""<p\b[^>]*\bbegin=["']([^"']+)["'][^>]*>([\s\S]*?)</p>""", RegexOption.IGNORE_CASE)
     private val XML_TAG_REGEX = Regex("<[^>]+>")
     private val sharedArtworkCache = ConcurrentHashMap<String, String>()
+    private val artistSearchCache = ConcurrentHashMap<String, List<ArtistSummaryDto>>()
+    private val artistProfileCache = ConcurrentHashMap<String, ArtistProfileDto>()
+    private val albumTracksCache = ConcurrentHashMap<String, List<SongDto>>()
     private val artworkSemaphore = Semaphore(4)
     private val artworkHttpClient: OkHttpClient by lazy {
       OkHttpClient.Builder()

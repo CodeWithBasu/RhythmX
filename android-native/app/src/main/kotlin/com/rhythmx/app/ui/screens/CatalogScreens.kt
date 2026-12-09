@@ -104,6 +104,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -224,6 +225,7 @@ fun TrackPillRowCard(
         imageUrl = artUrl,
         title = song.cleanTitle,
         accentColor = accentColor,
+        decodeSizePx = 200,
         modifier = Modifier.fillMaxSize(),
       )
     }
@@ -543,6 +545,31 @@ fun HomeScreen(
       "intl-hits",
     )
   }
+  val homeShelves = remember(
+    todaysHits,
+    recentSongs,
+    feelGoodRelax,
+    romanceRelief,
+    workoutEnergized,
+    partyCommute,
+    focusSleep,
+    sadSongs,
+    hindiSongs,
+    englishSongs,
+  ) {
+    listOf(
+      Triple("sec-biggest-hits", "Today's biggest hits", todaysHits),
+      Triple("sec-recent", "Recently Played", recentSongs),
+      Triple("sec-feelgood-relax", "Feel Good & Relax", feelGoodRelax),
+      Triple("sec-romance-relief", "Romance & Relief", romanceRelief),
+      Triple("sec-workout-energized", "Workout & Energized", workoutEnergized),
+      Triple("sec-party-commute", "Party & Commute", partyCommute),
+      Triple("sec-focus-sleep", "Focus & Sleep", focusSleep),
+      Triple("sec-sad", "Sad Songs", sadSongs),
+      Triple("sec-hindi", "India's Best", hindiSongs),
+      Triple("sec-english", "International Hits", englishSongs),
+    )
+  }
 
   RhythmCrimsonBackdrop {
     LazyColumn(
@@ -773,20 +800,8 @@ fun HomeScreen(
       }
 
       if (activeCategory == HomeCategory.ALL) {
-        val homeShelves = listOf(
-          Triple("sec-biggest-hits", "Today's biggest hits", todaysHits),
-          Triple("sec-recent", "Recently Played", recentSongs),
-          Triple("sec-feelgood-relax", "Feel Good & Relax", feelGoodRelax),
-          Triple("sec-romance-relief", "Romance & Relief", romanceRelief),
-          Triple("sec-workout-energized", "Workout & Energized", workoutEnergized),
-          Triple("sec-party-commute", "Party & Commute", partyCommute),
-          Triple("sec-focus-sleep", "Focus & Sleep", focusSleep),
-          Triple("sec-sad", "Sad Songs", sadSongs),
-          Triple("sec-hindi", "India's Best", hindiSongs),
-          Triple("sec-english", "International Hits", englishSongs),
-        )
         homeShelves.forEach { (secKey, secTitle, secList) ->
-          item(key = secKey) {
+          item(key = secKey, contentType = "home-shelf") {
             SongSectionBlock(
               title = secTitle,
               songs = secList,
@@ -846,7 +861,7 @@ fun HomeScreen(
           }
         }
 
-        itemsIndexed(homeWorldMix, key = { idx, it -> "hw-$idx-${it.songKey}" }) { _, song ->
+        itemsIndexed(homeWorldMix, key = { idx, it -> "hw-$idx-${it.songKey}" }, contentType = { _, _ -> "song-row" }) { _, song ->
           TrackPillRowCard(
             song = song,
             isActive = currentSongKey == song.songKey,
@@ -917,7 +932,7 @@ fun HomeScreen(
             }
           }
         }
-        itemsIndexed(activePool, key = { idx, it -> "cat-$idx-${it.songKey}" }) { _, song ->
+        itemsIndexed(activePool, key = { idx, it -> "cat-$idx-${it.songKey}" }, contentType = { _, _ -> "song-row" }) { _, song ->
           val key = song.songKey
           TrackPillRowCard(
             song = song,
@@ -1028,9 +1043,10 @@ fun SearchScreen(
   onRemoveSearch: (String) -> Unit,
   onClearSearches: () -> Unit,
 ) {
-  var query by remember { mutableStateOf("") }
+  var query by rememberSaveable { mutableStateOf("") }
 
   LaunchedEffect(query, discoverCategory) {
+    if (query.isBlank() && discoverResults.isNotEmpty() && discoverCategory == "trending") return@LaunchedEffect
     onQueryUnlimited(query, discoverCategory)
   }
 
@@ -1257,7 +1273,7 @@ fun SearchScreen(
           }
         }
 
-        itemsIndexed(artistSearchResults, key = { idx, a -> "art-$idx-${a.id}-${a.name}" }) { _, artist ->
+        itemsIndexed(artistSearchResults, key = { idx, a -> "art-$idx-${a.id}-${a.name}" }, contentType = { _, _ -> "artist-row" }) { _, artist ->
           Row(
             modifier = Modifier
               .fillMaxWidth()
@@ -1277,6 +1293,7 @@ fun SearchScreen(
               imageUrl = artist.imageUrl?.takeIf { it.isNotBlank() },
               title = artist.name,
               accentColor = themeColors.accent,
+              decodeSizePx = 220,
               modifier = Modifier
                 .size(52.dp)
                 .clip(CircleShape)
@@ -1343,7 +1360,7 @@ fun SearchScreen(
           }
         }
 
-        itemsIndexed(discoverResults, key = { idx, it -> "wd-$idx-${it.songKey}" }) { _, song ->
+        itemsIndexed(discoverResults, key = { idx, it -> "wd-$idx-${it.songKey}" }, contentType = { _, _ -> "song-row" }) { _, song ->
           TrackPillRowCard(
             song = song,
             isActive = currentSongKey == song.songKey,
@@ -1374,7 +1391,7 @@ fun SearchScreen(
         )
       }
 
-      itemsIndexed(filtered, key = { idx, it -> "sr-$idx-${it.songKey}" }) { _, song ->
+      itemsIndexed(filtered, key = { idx, it -> "sr-$idx-${it.songKey}" }, contentType = { _, _ -> "song-row" }) { _, song ->
         val key = song.songKey
         TrackPillRowCard(
           song = song,
@@ -1413,7 +1430,7 @@ fun SearchScreen(
           }
         }
 
-        itemsIndexed(externalMatches, key = { idx, it -> "ws-$idx-${it.songKey}" }) { _, song ->
+        itemsIndexed(externalMatches, key = { idx, it -> "ws-$idx-${it.songKey}" }, contentType = { _, _ -> "song-row" }) { _, song ->
           TrackPillRowCard(
             song = song,
             isActive = currentSongKey == song.songKey,

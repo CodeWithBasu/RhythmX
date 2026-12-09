@@ -138,6 +138,14 @@ fun RhythmCrimsonBackdrop(
   }
 }
 
+private val DefaultGlassSheenBrush = Brush.verticalGradient(
+  colors = listOf(Color.White.copy(alpha = 0.14f), Color.Transparent, Color.White.copy(alpha = 0.05f)),
+)
+
+private val FallbackGlassBgBrush = Brush.verticalGradient(
+  colors = listOf(Color.White.copy(alpha = 0.16f), Color(0x99160208)),
+)
+
 /**
  * Optical Liquid Glass container powered by Haze `hazeEffect` backdrop blur + specular top/bottom
  * rim highlights, gracefully falling back to translucent frosted glass when no HazeState exists.
@@ -149,30 +157,20 @@ fun Modifier.rhythmGlassSurface(
   borderAlpha: Float = 0.36f,
 ): Modifier {
   val hazeState = LocalHazeState.current
-  val rimBorder = Modifier.border(
-    width = 1.dp,
-    brush = Brush.verticalGradient(
+  val rimBrush = remember(borderAlpha) {
+    Brush.verticalGradient(
       colors = listOf(
         Color.White.copy(alpha = borderAlpha),
         Color.White.copy(alpha = 0.08f),
         Color.White.copy(alpha = borderAlpha * 0.65f),
       ),
-    ),
-    shape = shape,
-  )
-  val glassSheen = Modifier.background(
-    Brush.verticalGradient(
-      colors = listOf(Color.White.copy(alpha = 0.14f), Color.Transparent, Color.White.copy(alpha = 0.05f)),
-    ),
-  )
+    )
+  }
+  val rimBorder = Modifier.border(width = 1.dp, brush = rimBrush, shape = shape)
   if (hazeState == null) {
     return this
       .clip(shape)
-      .background(
-        Brush.verticalGradient(
-          colors = listOf(Color.White.copy(alpha = 0.16f), Color(0x99160208)),
-        ),
-      )
+      .background(FallbackGlassBgBrush)
       .then(rimBorder)
   }
 
@@ -189,7 +187,7 @@ fun Modifier.rhythmGlassSurface(
       state = hazeState,
       style = style,
     )
-    .then(glassSheen)
+    .background(DefaultGlassSheenBrush)
     .then(rimBorder)
 }
 

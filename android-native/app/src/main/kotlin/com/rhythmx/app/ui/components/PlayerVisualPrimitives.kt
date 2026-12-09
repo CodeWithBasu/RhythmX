@@ -69,15 +69,19 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.painter.ColorPainter
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import coil.compose.SubcomposeAsyncImage
+import coil.compose.AsyncImage
+import coil.request.ImageRequest
+import coil.size.Size as CoilSize
 import com.rhythmx.app.audio.PlaybackService
 import com.rhythmx.app.audio.SpectrumAnd8DAudioProcessor
 import com.rhythmx.app.data.RhythmXApi
@@ -582,7 +586,9 @@ fun RhythmArtwork(
   accentColor: Color,
   modifier: Modifier = Modifier,
   artistHint: String = "",
+  decodeSizePx: Int = 360,
 ) {
+  val context = LocalContext.current
   val initial = remember(imageUrl, title, artistHint) {
     imageUrl?.takeIf { it.isNotBlank() } ?: RhythmXApi.cachedArtworkForTitle(title, artistHint)
   }
@@ -613,28 +619,22 @@ fun RhythmArtwork(
       )
     }
   } else {
-    SubcomposeAsyncImage(
-      model = modelUrl,
+    val request = remember(modelUrl, decodeSizePx) {
+      ImageRequest.Builder(context)
+        .data(modelUrl)
+        .size(CoilSize(decodeSizePx, decodeSizePx))
+        .crossfade(true)
+        .build()
+    }
+    val placeholderPainter = remember { ColorPainter(Color(0xFF22050B)) }
+    AsyncImage(
+      model = request,
       contentDescription = title,
+      placeholder = placeholderPainter,
+      error = placeholderPainter,
+      fallback = placeholderPainter,
       contentScale = ContentScale.Crop,
       modifier = modifier,
-      loading = {
-        Box(modifier = Modifier.fillMaxSize().background(Color(0xFF22050B)))
-      },
-      error = {
-        Box(
-          modifier = Modifier
-            .fillMaxSize()
-            .background(Color(0xFF22050B)),
-          contentAlignment = Alignment.Center,
-        ) {
-          Icon(
-            imageVector = Icons.Rounded.Headphones,
-            contentDescription = title,
-            tint = accentColor.copy(alpha = 0.65f),
-          )
-        }
-      },
     )
   }
 }

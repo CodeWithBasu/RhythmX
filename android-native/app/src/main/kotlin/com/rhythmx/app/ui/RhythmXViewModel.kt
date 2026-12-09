@@ -487,6 +487,7 @@ class RhythmXViewModel(application: Application) : AndroidViewModel(application)
     observeAuth()
     observeConnectivity()
     connectMediaController()
+    viewModelScope.launch { api.warmEdgeConnection() }
     refreshCatalog()
     loadHomeWorldMix("odia")
     startProgressTicker()
@@ -1237,6 +1238,18 @@ class RhythmXViewModel(application: Application) : AndroidViewModel(application)
   }
 
   private var discoverJob: Job? = null
+  private var artistPrefetchJob: Job? = null
+
+  private fun prefetchArtistQuietly(summary: ArtistSummaryDto) {
+    if (api.cachedArtistProfile(summary.id, summary.name) != null) return
+    artistPrefetchJob?.cancel()
+    artistPrefetchJob = viewModelScope.launch {
+      delay(80)
+      runCatching {
+        api.fetchArtistProfile(artistId = summary.id, artistName = summary.name, page = 0)
+      }
+    }
+  }
 
   fun searchUnlimitedCatalog(
     query: String,
@@ -1246,35 +1259,54 @@ class RhythmXViewModel(application: Application) : AndroidViewModel(application)
     val safeCat = category.ifBlank { "trending" }
     discoverJob?.cancel()
     artistSearchJob?.cancel()
+
+    val cachedArtists = if (cleanQuery.length >= 2) api.cachedArtistSearch(cleanQuery) else null
     _catalog.update {
       it.copy(
         discoverCategory = safeCat,
-        isDiscoverLoading = true,
-        isSearchingArtists = cleanQuery.length >= 2,
-        artistSearchResults = if (cleanQuery.length < 2) emptyList() else it.artistSearchResults,
+        isDiscoverLoading = cleanQuery.length != 1,
+        isSearchingArtists = cleanQuery.length >= 2 && cachedArtists == null,
+        artistSearchResults = when {
+          cleanQuery.length < 2 -> emptyList()
+          cachedArtists != null -> cachedArtists
+          else -> it.artistSearchResults
+        },
       )
     }
+
+    if (cachedArtists != null && cachedArtists.isNotEmpty()) {
+      prefetchArtistQuietly(cachedArtists.first())
+    }
+
+    if (cleanQuery.length == 1) {
+      return
+    }
+
+    // 1. Fast, independent Artist Search (never blocked by track discovery!)
+    if (cleanQuery.length >= 2 && cachedArtists == null) {
+      artistSearchJob = viewModelScope.launch {
+        delay(110)
+        val artists = runCatching { api.searchArtists(cleanQuery) }.getOrDefault(emptyList())
+        _catalog.update { state ->
+          state.copy(
+            artistSearchResults = artists,
+            isSearchingArtists = false,
+          )
+        }
+        if (artists.isNotEmpty()) {
+          prefetchArtistQuietly(artists.first())
+        }
+      }
+    }
+
+    // 2. Worldwide Song Discovery
     discoverJob = viewModelScope.launch {
-      if (cleanQuery.length == 1) {
-        _catalog.update { it.copy(isDiscoverLoading = false, isSearchingArtists = false) }
-        return@launch
-      }
       if (cleanQuery.length >= 2) {
-        delay(280)
+        delay(170)
       }
-      val (tracks, artists) = coroutineScope {
-        val tracksDeferred = async {
-          runCatching { api.searchUnlimitedCatalog(query = cleanQuery, category = safeCat, limit = 24) }.getOrDefault(emptyList())
-        }
-        val artistsDeferred = async {
-          if (cleanQuery.length >= 2) {
-            runCatching { api.searchArtists(cleanQuery) }.getOrDefault(emptyList())
-          } else {
-            emptyList()
-          }
-        }
-        tracksDeferred.await() to artistsDeferred.await()
-      }
+      val tracks = runCatching {
+        api.searchUnlimitedCatalog(query = cleanQuery, category = safeCat, limit = 24)
+      }.getOrDefault(emptyList())
       val ranked = com.rhythmx.app.model.TrackRanking.rankAndDeduplicate(
         songs = tracks,
         rawQuery = cleanQuery,
@@ -1284,8 +1316,6 @@ class RhythmXViewModel(application: Application) : AndroidViewModel(application)
         state.copy(
           discoverResults = ranked,
           isDiscoverLoading = false,
-          artistSearchResults = artists,
-          isSearchingArtists = false,
         )
       }
     }
@@ -2949,6 +2979,22 @@ class RhythmXViewModel(application: Application) : AndroidViewModel(application)
         song.resolvedArtist.contains(cleanName, ignoreCase = true) ||
           song.title.contains(cleanName, ignoreCase = true)
         )
+    }
+
+    val cachedProfile = api.cachedArtistProfile(cleanId.ifBlank { null }, cleanName)
+    if (cachedProfile != null) {
+      val resolvedSongs = (cachedProfile.topSongs + localMatching).distinctBy { it.songKey }
+      _artistState.value = ArtistSlice(
+        artistId = cachedProfile.id.ifBlank { cleanId },
+        artistName = cachedProfile.name.ifBlank { cleanName },
+        avatarHint = cachedProfile.imageUrl ?: avatarHint,
+        isLoading = false,
+        profile = cachedProfile,
+        allSongs = resolvedSongs,
+        currentPage = 0,
+        previousTab = safePrev,
+      )
+      return
     }
 
     _artistState.value = ArtistSlice(

@@ -20,8 +20,8 @@ const BASE_PUBLIC_URL = (process.env.NEXT_PUBLIC_BASE_URL || 'https://rhythm-x.v
   .replace(/\/+$/, '');
 
 export const LATEST_ANDROID_RELEASE: AppReleaseMetadata = {
-  latestVersionCode: 10,
-  latestVersionName: '2.1.7',
+  latestVersionCode: 11,
+  latestVersionName: '2.1.8',
   minRequiredVersionCode: 1,
   releasedAt: '2026-12-09',
   apkSizeLabel: '~27 MB',
@@ -38,6 +38,13 @@ export const LATEST_ANDROID_RELEASE: AppReleaseMetadata = {
         'Smart Notifications & Mood Boosts: Pre-permission consent popup, background WorkManager "Update available" alerts, and time-to-time Hindi + English Trending Hits & Mood-Boost notifications.',
         'Listen Together Cloud Recovery: Hosting with offline/downloaded/local tracks like Alfaaz or Dil Na Diya automatically resolves live cloud streams + artwork so friends never hit false offline errors.',
         'Playback & Cross-Device Pills: Hardened ExoPlayer HTTP cross-protocol redirects + browser headers and upgraded Safari/iOS Web MediaSession metadata for iPhone Dynamic Island & Samsung S25 Ultra Now Bar.',
+      ],
+    },
+    {
+      title: 'v2.1.8 Performance & Smoothness',
+      items: [
+        'Instant Artist Search & Speculative Prefetch: Decoupled artist matching from track discovery, added 110ms search debounce, edge CDN caching, RAM caches & silent top-artist preloading so Artist profiles open in 0ms.',
+        '120Hz Silky-Smooth Scrolling: Switched artwork thumbnails from SubcomposeAsyncImage to hardware-cached AsyncImage with 128 MB Coil disk cache, isolated MiniPlayer progress redraws, and preferred highest display refresh rate.',
       ],
     },
     {

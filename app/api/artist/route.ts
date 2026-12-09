@@ -99,55 +99,63 @@ function parseAlbumItem(item: any, isSingle = false) {
 }
 
 async function searchSaavnArtists(query: string) {
-  const [autoRes, artistRes] = await Promise.allSettled([
-    fetch(`https://www.jiosaavn.com/api.php?__call=autocomplete.get&_format=json&_marker=0&cc=in&query=${encodeURIComponent(query)}`, {
-      headers: SAAVN_HEADERS,
-      signal: AbortSignal.timeout(4500),
-    }).then((r) => (r.ok ? r.json() : null)),
-    fetch(`https://www.jiosaavn.com/api.php?__call=search.getArtistResults&_format=json&_marker=0&cc=in&q=${encodeURIComponent(query)}&n=8`, {
-      headers: SAAVN_HEADERS,
-      signal: AbortSignal.timeout(4500),
-    }).then((r) => (r.ok ? r.json() : null)),
-  ]);
-
   const collected: any[] = [];
   const seenIds = new Set<string>();
 
-  if (autoRes.status === 'fulfilled' && autoRes.value) {
-    const topQ = Array.isArray(autoRes.value?.topquery?.data) ? autoRes.value.topquery.data : [];
-    const autoArtists = Array.isArray(autoRes.value?.artists?.data) ? autoRes.value.artists.data : [];
-    for (const a of [...topQ, ...autoArtists]) {
-      if (a?.type !== 'artist') continue;
-      const id = String(a?.id || '').trim();
-      const name = decodeEntities(a?.title || a?.name);
-      if (!id || !name || seenIds.has(id)) continue;
-      seenIds.add(id);
-      collected.push({
-        id,
-        name,
-        imageUrl: toHdImage(a?.image),
-        subtitle: decodeEntities(a?.description || 'Artist'),
-        isVerified: a?.entity === 1,
-        shareUrl: typeof a?.url === 'string' ? a.url : undefined,
-      });
+  try {
+    const autoRes = await fetch(
+      `https://www.jiosaavn.com/api.php?__call=autocomplete.get&_format=json&_marker=0&cc=in&query=${encodeURIComponent(query)}`,
+      { headers: SAAVN_HEADERS, signal: AbortSignal.timeout(2200) }
+    );
+    const autoVal = autoRes.ok ? await autoRes.json().catch(() => null) : null;
+    if (autoVal) {
+      const topQ = Array.isArray(autoVal?.topquery?.data) ? autoVal.topquery.data : [];
+      const autoArtists = Array.isArray(autoVal?.artists?.data) ? autoVal.artists.data : [];
+      for (const a of [...topQ, ...autoArtists]) {
+        if (a?.type !== 'artist') continue;
+        const id = String(a?.id || '').trim();
+        const name = decodeEntities(a?.title || a?.name);
+        if (!id || !name || seenIds.has(id)) continue;
+        seenIds.add(id);
+        collected.push({
+          id,
+          name,
+          imageUrl: toHdImage(a?.image),
+          subtitle: decodeEntities(a?.description || 'Artist'),
+          isVerified: a?.entity === 1,
+          shareUrl: typeof a?.url === 'string' ? a.url : undefined,
+        });
+      }
     }
+  } catch {
+    // Fallback below
   }
 
-  if (artistRes.status === 'fulfilled' && artistRes.value) {
-    const list = Array.isArray(artistRes.value?.results) ? artistRes.value.results : [];
-    for (const a of list) {
-      const id = String(a?.id || '').trim();
-      const name = decodeEntities(a?.name || a?.title);
-      if (!id || !name || seenIds.has(id)) continue;
-      seenIds.add(id);
-      collected.push({
-        id,
-        name,
-        imageUrl: toHdImage(a?.image),
-        subtitle: decodeEntities(a?.role || 'Artist'),
-        isVerified: a?.entity === 1,
-        shareUrl: typeof a?.perma_url === 'string' ? a.perma_url : undefined,
-      });
+  // Only hit search.getArtistResults if autocomplete yielded nothing (avoids slow tail latency on common queries)
+  if (collected.length === 0) {
+    try {
+      const artistRes = await fetch(
+        `https://www.jiosaavn.com/api.php?__call=search.getArtistResults&_format=json&_marker=0&cc=in&q=${encodeURIComponent(query)}&n=8`,
+        { headers: SAAVN_HEADERS, signal: AbortSignal.timeout(2400) }
+      );
+      const val = artistRes.ok ? await artistRes.json().catch(() => null) : null;
+      const list = Array.isArray(val?.results) ? val.results : [];
+      for (const a of list) {
+        const id = String(a?.id || '').trim();
+        const name = decodeEntities(a?.name || a?.title);
+        if (!id || !name || seenIds.has(id)) continue;
+        seenIds.add(id);
+        collected.push({
+          id,
+          name,
+          imageUrl: toHdImage(a?.image),
+          subtitle: decodeEntities(a?.role || 'Artist'),
+          isVerified: a?.entity === 1,
+          shareUrl: typeof a?.perma_url === 'string' ? a.perma_url : undefined,
+        });
+      }
+    } catch {
+      // Ignore fallback timeout
     }
   }
 
@@ -159,7 +167,7 @@ async function fetchWikiArtistBio(name: string): Promise<string | null> {
     const clean = encodeURIComponent(name.trim().replace(/\s+/g, '_'));
     const res = await fetch(`https://en.wikipedia.org/api/rest_v1/page/summary/${clean}`, {
       headers: { Accept: 'application/json' },
-      signal: AbortSignal.timeout(2500),
+      signal: AbortSignal.timeout(1300),
     });
     if (!res.ok) return null;
     const data = await res.json().catch(() => null);
@@ -169,6 +177,12 @@ async function fetchWikiArtistBio(name: string): Promise<string | null> {
   } catch {
     return null;
   }
+}
+
+function withEdgeCache(request: Request, body: unknown) {
+  const res = NextResponse.json(body);
+  res.headers.set('Cache-Control', 'public, s-maxage=900, stale-while-revalidate=3600');
+  return withCors(request, res);
 }
 
 export async function OPTIONS(request: Request) {
@@ -188,30 +202,30 @@ export async function GET(request: Request) {
     if (albumId) {
       const cacheKey = `album:${albumId}`;
       const cached = artistCache.get(cacheKey);
-      if (cached) return withCors(request, NextResponse.json(cached));
+      if (cached) return withEdgeCache(request, cached);
 
       const res = await fetch(
         `https://www.jiosaavn.com/api.php?__call=content.getAlbumDetails&_format=json&_marker=0&api_version=4&ctx=web6dot0&albumid=${encodeURIComponent(albumId)}`,
-        { headers: SAAVN_HEADERS, signal: AbortSignal.timeout(5000) }
+        { headers: SAAVN_HEADERS, signal: AbortSignal.timeout(3500) }
       );
       const data = res.ok ? await res.json().catch(() => null) : null;
       const list = Array.isArray(data?.list) ? data.list : Array.isArray(data?.songs) ? data.songs : [];
       const tracks = list.map(parseSaavnSong).filter(Boolean);
       const payload = { tracks };
       if (tracks.length > 0) artistCache.set(cacheKey, payload);
-      return withCors(request, NextResponse.json(payload));
+      return withEdgeCache(request, payload);
     }
 
     // 2. Artist search mode
     if (query && !artistId && !artistName) {
       const cacheKey = `search:${query.toLowerCase()}`;
       const cached = artistCache.get(cacheKey);
-      if (cached) return withCors(request, NextResponse.json(cached));
+      if (cached) return withEdgeCache(request, cached);
 
       const artists = await searchSaavnArtists(query);
       const payload = { artists };
       if (artists.length > 0) artistCache.set(cacheKey, payload);
-      return withCors(request, NextResponse.json(payload));
+      return withEdgeCache(request, payload);
     }
 
     // 3. Full Artist Profile mode
@@ -230,14 +244,19 @@ export async function GET(request: Request) {
 
     const cacheKey = `profile:${targetId}:p${page}`;
     const cached = artistCache.get(cacheKey);
-    if (cached) return withCors(request, NextResponse.json(cached));
+    if (cached) return withEdgeCache(request, cached);
 
-    const detailRes = await fetch(
-      `https://www.jiosaavn.com/api.php?__call=artist.getArtistPageDetails&_format=json&_marker=0&api_version=4&ctx=web6dot0&artistId=${encodeURIComponent(
-        targetId
-      )}&n_song=40&n_album=18&page=${page}`,
-      { headers: SAAVN_HEADERS, signal: AbortSignal.timeout(5500) }
-    );
+    const nSong = page === 0 ? 28 : 40;
+    const wikiPrefetchPromise = page === 0 && artistName ? fetchWikiArtistBio(artistName) : Promise.resolve(null);
+    const [detailRes, prefetchedWiki] = await Promise.all([
+      fetch(
+        `https://www.jiosaavn.com/api.php?__call=artist.getArtistPageDetails&_format=json&_marker=0&api_version=4&ctx=web6dot0&artistId=${encodeURIComponent(
+          targetId
+        )}&n_song=${nSong}&n_album=16&page=${page}`,
+        { headers: SAAVN_HEADERS, signal: AbortSignal.timeout(4000) }
+      ),
+      wikiPrefetchPromise,
+    ]);
     const data = detailRes.ok ? await detailRes.json().catch(() => null) : null;
     if (!data || !data.name) {
       return withCors(request, NextResponse.json({ profile: null }, { status: 404 }));
@@ -266,7 +285,7 @@ export async function GET(request: Request) {
       }
     }
     if (!bioText && page === 0) {
-      bioText = await fetchWikiArtistBio(decodeEntities(data.name));
+      bioText = prefetchedWiki || (await fetchWikiArtistBio(decodeEntities(data.name)));
     }
 
     const profile = {
@@ -288,12 +307,12 @@ export async function GET(request: Request) {
       latestReleases,
       topAlbums,
       singles,
-      hasMoreSongs: topSongs.length >= 25,
+      hasMoreSongs: topSongs.length >= (page === 0 ? 20 : 25),
     };
 
     const payload = { profile };
     artistCache.set(cacheKey, payload);
-    return withCors(request, NextResponse.json(payload));
+    return withEdgeCache(request, payload);
   } catch (err) {
     console.error('[API] GET /api/artist error:', err);
     return withCors(request, NextResponse.json({ profile: null, error: 'Artist lookup failed.' }, { status: 500 }));

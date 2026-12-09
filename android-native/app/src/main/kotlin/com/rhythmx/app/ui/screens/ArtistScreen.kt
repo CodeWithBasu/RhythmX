@@ -67,6 +67,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.graphics.painter.ColorPainter
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
@@ -75,8 +76,9 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import coil.compose.SubcomposeAsyncImage
+import coil.compose.AsyncImage
 import coil.request.ImageRequest
+import coil.size.Size as CoilSize
 import com.rhythmx.app.model.ArtistAlbumDto
 import com.rhythmx.app.model.DynamicPaletteMode
 import com.rhythmx.app.model.SongDto
@@ -191,32 +193,22 @@ fun ArtistProfileScreen(
             .height(418.dp),
         ) {
           if (!portraitUrl.isNullOrBlank()) {
-            SubcomposeAsyncImage(
-              model = ImageRequest.Builder(ctx)
+            val heroRequest = remember(portraitUrl) {
+              ImageRequest.Builder(ctx)
                 .data(portraitUrl)
+                .size(CoilSize(900, 900))
                 .crossfade(true)
-                .build(),
+                .build()
+            }
+            val heroPlaceholder = remember(heroTop) { ColorPainter(heroTop) }
+            AsyncImage(
+              model = heroRequest,
               contentDescription = displayName,
+              placeholder = heroPlaceholder,
+              error = heroPlaceholder,
               contentScale = ContentScale.Crop,
               alignment = Alignment.TopCenter,
               modifier = Modifier.fillMaxSize(),
-              loading = {
-                Box(
-                  modifier = Modifier
-                    .fillMaxSize()
-                    .background(Brush.verticalGradient(listOf(heroTop, heroMid, heroBottom))),
-                )
-              },
-              error = {
-                Box(
-                  modifier = Modifier
-                    .fillMaxSize()
-                    .background(Brush.verticalGradient(listOf(heroTop, heroMid, heroBottom))),
-                  contentAlignment = Alignment.Center,
-                ) {
-                  Icon(Icons.Rounded.Person, contentDescription = null, tint = Color.White.copy(alpha = 0.35f), modifier = Modifier.size(96.dp))
-                }
-              },
             )
           } else {
             Box(
@@ -730,6 +722,7 @@ private fun ArtistAlbumCard(
         imageUrl = album.imageUrl?.takeIf { it.isNotBlank() },
         title = album.title,
         accentColor = accentColor,
+        decodeSizePx = 380,
         modifier = Modifier.fillMaxSize(),
       )
       if (album.year.isNotBlank()) {
@@ -783,6 +776,7 @@ private fun ArtistTrackRow(
       imageUrl = artUrl,
       title = song.cleanTitle,
       accentColor = accentColor,
+      decodeSizePx = 200,
       modifier = Modifier
         .size(52.dp)
         .clip(RoundedCornerShape(12.dp)),

@@ -169,6 +169,7 @@ fun FloatingMenuIsland(
               imageUrl = artUrl,
               title = currentSong.cleanTitle,
               accentColor = RhythmRose,
+              decodeSizePx = 140,
               modifier = Modifier
                 .size(26.dp)
                 .clip(CircleShape),
@@ -439,6 +440,7 @@ fun HeroMoodCarousel(
               imageUrl = artUrl,
               title = song.cleanTitle,
               accentColor = accentColor,
+              decodeSizePx = 720,
               modifier = Modifier.fillMaxSize(),
             )
 
@@ -955,9 +957,6 @@ private fun MiniPlayerProgressArtwork(
   positionMsFlow: StateFlow<Long>,
   durationMsFlow: StateFlow<Long>,
 ) {
-  val posMs by positionMsFlow.collectAsState()
-  val durMs by durationMsFlow.collectAsState()
-  val progress = (posMs.toFloat() / durMs.coerceAtLeast(1L).toFloat()).coerceIn(0f, 1f)
   val activeGlowAlpha by animateFloatAsState(
     targetValue = if (isPlaying) 1f else 0.34f,
     animationSpec = tween(durationMillis = 320),
@@ -972,26 +971,44 @@ private fun MiniPlayerProgressArtwork(
       imageUrl = imageUrl,
       title = title,
       accentColor = RhythmHeart,
+      decodeSizePx = 180,
       modifier = Modifier
         .size(if (compact) 30.dp else 36.dp)
         .clip(CircleShape),
     )
-    Canvas(modifier = Modifier.fillMaxSize()) {
-      val stroke = 2.4.dp.toPx()
-      drawArc(
-        color = Color.White.copy(alpha = 0.14f),
-        startAngle = 0f,
-        sweepAngle = 360f,
-        useCenter = false,
-        style = Stroke(width = stroke),
-      )
-      drawArc(
-        color = RhythmHeart.copy(alpha = activeGlowAlpha),
-        startAngle = -90f,
-        sweepAngle = 360f * progress,
-        useCenter = false,
-        style = Stroke(width = stroke, cap = StrokeCap.Round),
-      )
-    }
+    MiniProgressRingCanvas(
+      positionMsFlow = positionMsFlow,
+      durationMsFlow = durationMsFlow,
+      activeGlowAlpha = activeGlowAlpha,
+    )
+  }
+}
+
+@Composable
+private fun MiniProgressRingCanvas(
+  positionMsFlow: StateFlow<Long>,
+  durationMsFlow: StateFlow<Long>,
+  activeGlowAlpha: Float,
+) {
+  val posMs by positionMsFlow.collectAsState()
+  val durMs by durationMsFlow.collectAsState()
+  val progress = (posMs.toFloat() / durMs.coerceAtLeast(1L).toFloat()).coerceIn(0f, 1f)
+
+  Canvas(modifier = Modifier.fillMaxSize()) {
+    val stroke = 2.4.dp.toPx()
+    drawArc(
+      color = Color.White.copy(alpha = 0.14f),
+      startAngle = 0f,
+      sweepAngle = 360f,
+      useCenter = false,
+      style = Stroke(width = stroke),
+    )
+    drawArc(
+      color = RhythmHeart.copy(alpha = activeGlowAlpha),
+      startAngle = -90f,
+      sweepAngle = 360f * progress,
+      useCenter = false,
+      style = Stroke(width = stroke, cap = StrokeCap.Round),
+    )
   }
 }
