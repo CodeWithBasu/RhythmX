@@ -241,14 +241,14 @@ fun ListenTogetherEchoScreen(
             },
             onCopyShareLink = {
               val base = BuildConfig.API_BASE_URL.trimEnd('/')
-              val inviteUrl = "$base/player?party=$roomCode"
+              val inviteUrl = "$base/party/$roomCode"
               val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
               cm.setPrimaryClip(ClipData.newPlainText("Listen Together Link", inviteUrl))
               runCatching {
                 val shareIntent = Intent(Intent.ACTION_SEND).apply {
                   type = "text/plain"
-                  putExtra(Intent.EXTRA_SUBJECT, "Join my RhythmX Listen Together room")
-                  putExtra(Intent.EXTRA_TEXT, "Join my RhythmX Listen Together session!\n$inviteUrl\n\nRoom Code: $roomCode")
+                  putExtra(Intent.EXTRA_SUBJECT, "Listen together on RhythmX")
+                  putExtra(Intent.EXTRA_TEXT, "Listen together on RhythmX\n$inviteUrl")
                 }
                 ctx.startActivity(Intent.createChooser(shareIntent, "Invite Friends"))
               }.onFailure {

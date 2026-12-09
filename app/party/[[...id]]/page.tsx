@@ -1,29 +1,22 @@
-'use client';
+import type { Metadata } from 'next';
+import { buildPartyMetadata, getPartyPreview, sanitizePartyId } from '@/lib/party-server';
+import { PartyHandoffClient } from './party-handoff-client';
 
-import { useEffect } from 'react';
-import { useParams } from 'next/navigation';
-import { AndroidAppHandoff } from '@/components/android-app-handoff';
+type PartyPageProps = {
+  params: Promise<{ id?: string[] }>;
+};
 
-export default function PartyDeepLinkPage() {
-  const params = useParams<{ id?: string[] }>();
+export async function generateMetadata({ params }: PartyPageProps): Promise<Metadata> {
+  const resolved = await params;
+  const partyId = sanitizePartyId(resolved?.id);
+  const preview = await getPartyPreview(partyId);
+  return buildPartyMetadata(preview, 'Listen Together · RhythmX');
+}
 
-  useEffect(() => {
-    if (typeof window === 'undefined') return;
-    const search = new URLSearchParams(window.location.search);
-    if (!/Android/i.test(navigator.userAgent) || search.get('web') === '1') {
-      const pathId = Array.isArray(params?.id) ? params.id[0] : undefined;
-      if (pathId && !search.has('party')) {
-        search.set('party', pathId);
-      }
-      const qs = search.toString();
-      window.location.replace(qs ? `/player?${qs}` : '/player');
-    }
-  }, [params]);
+export default async function PartyDeepLinkPage({ params }: PartyPageProps) {
+  const resolved = await params;
+  const partyId = sanitizePartyId(resolved?.id);
+  const preview = await getPartyPreview(partyId);
 
-  return (
-    <main className="min-h-screen bg-[#090206] text-white flex items-center justify-center p-6">
-      <AndroidAppHandoff />
-      <p className="text-xs text-white/60">Opening RhythmX Listen Together…</p>
-    </main>
-  );
+  return <PartyHandoffClient partyId={partyId} initialSong={preview} />;
 }

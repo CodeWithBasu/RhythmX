@@ -20,8 +20,8 @@ const BASE_PUBLIC_URL = (process.env.NEXT_PUBLIC_BASE_URL || 'https://rhythm-x.v
   .replace(/\/+$/, '');
 
 export const LATEST_ANDROID_RELEASE: AppReleaseMetadata = {
-  latestVersionCode: 12,
-  latestVersionName: '2.1.9',
+  latestVersionCode: 13,
+  latestVersionName: '2.2.0',
   minRequiredVersionCode: 1,
   releasedAt: '2026-12-09',
   apkSizeLabel: '27.1 MB',
@@ -30,6 +30,14 @@ export const LATEST_ANDROID_RELEASE: AppReleaseMetadata = {
   summary:
     'Every update makes RhythmX smoother and faster across your phone and speakers. Here is what changed in this pre-Play Store release.',
   sections: [
+    {
+      title: 'What\'s New in v2.2.0',
+      items: [
+        'Luxury Artist Edition: Bold jewel-toned obsidian palettes, colossal layered white watermark typography behind every faded artist portrait, and razor-sharp glow-free solid white artist names.',
+        'Minimalist Listen Together Share Cards & Install Popup: Short /party/<roomId> links with bespoke dark luxury preview cards featuring RhythmX\'s Aura Fold mark + live track info, plus an effortless "Install RhythmX App First" popup when RhythmX isn\'t installed yet.',
+        'Reliable Background Alerts on Samsung & Android 14+: Fixed resume-time countdown resets, switched WorkManager to non-resetting KEEP cadence, and added direct AlarmManager goAsync() wake-up delivery with live schedule diagnostics in AI & Smart Alerts.',
+      ],
+    },
     {
       title: 'Highlights',
       items: [

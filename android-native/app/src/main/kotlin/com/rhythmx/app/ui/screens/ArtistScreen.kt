@@ -107,13 +107,110 @@ import com.rhythmx.app.ui.theme.deriveSeededRgb
 import com.rhythmx.app.ui.theme.extractArtworkPalette
 import com.rhythmx.app.ui.theme.generateDynamicThemeColors
 
+private data class LuxuryArtistPalette(
+  val accent: Color,
+  val onAccent: Color,
+  val backdropTop: Color,
+  val backdropDeep: Color,
+  val atmosphere: Color,
+  val cardSurface: Color,
+)
+
+private fun colorToHslValues(color: Color): FloatArray {
+  val r = color.red.coerceIn(0f, 1f)
+  val g = color.green.coerceIn(0f, 1f)
+  val b = color.blue.coerceIn(0f, 1f)
+  val max = maxOf(r, g, b)
+  val min = minOf(r, g, b)
+  val l = (max + min) * 0.5f
+  val d = max - min
+  if (d < 1e-5f) return floatArrayOf(0f, 0f, l)
+  val s = if (l > 0.5f) d / (2f - max - min) else d / (max + min)
+  val h = when (max) {
+    r -> ((g - b) / d + (if (g < b) 6f else 0f)) * 60f
+    g -> ((b - r) / d + 2f) * 60f
+    else -> ((r - g) / d + 4f) * 60f
+  }
+  return floatArrayOf(((h % 360f) + 360f) % 360f, s.coerceIn(0f, 1f), l.coerceIn(0f, 1f))
+}
+
+private fun hslToComposeColor(h: Float, s: Float, l: Float): Color {
+  val hue = ((h % 360f) + 360f) % 360f
+  val sat = s.coerceIn(0f, 1f)
+  val light = l.coerceIn(0f, 1f)
+  val c = (1f - kotlin.math.abs(2f * light - 1f)) * sat
+  val x = c * (1f - kotlin.math.abs((hue / 60f) % 2f - 1f))
+  val m = light - c * 0.5f
+  val (r1, g1, b1) = when {
+    hue < 60f -> Triple(c, x, 0f)
+    hue < 120f -> Triple(x, c, 0f)
+    hue < 180f -> Triple(0f, c, x)
+    hue < 240f -> Triple(0f, x, c)
+    hue < 300f -> Triple(x, 0f, c)
+    else -> Triple(c, 0f, x)
+  }
+  return Color(
+    red = (r1 + m).coerceIn(0f, 1f),
+    green = (g1 + m).coerceIn(0f, 1f),
+    blue = (b1 + m).coerceIn(0f, 1f),
+  )
+}
+
 /**
- * Full-bleed Artist Profile screen matching reference (`Jennie` layout):
- * - Portrait-extracted shadow palette with seamless `BlendMode.DstIn` alpha dissolution mask (zero horizontal seam)
- * - Bold glowing theme-colored Artist Name shadow typography
- * - Centered 3-circle action cluster: Play All / Radio | Larger Accent Shuffle | Follow
- * - In-page Search Bar across artist's catalog + full toast-confirmed track actions (Play, Like, Download, Queue)
- * - Artist Bio & Details card -> Collaborators -> Latest Releases -> Popular (+ More) -> Albums & Singles -> All Songs
+ * Refines an artwork-extracted palette into rich jewel & deep matte obsidian tones:
+ * eliminates garish neon bloom while preserving the artist portrait's signature hue.
+ */
+private fun refineLuxuryArtistPalette(raw: DynamicThemeColors): LuxuryArtistPalette {
+  val hsl = colorToHslValues(raw.accent)
+  // Achromatic / monochrome portraits map to burnished champagne bronze
+  val isNeutral = hsl[1] < 0.12f
+  val hue = if (isNeutral) 38f else hsl[0]
+  val sat = if (isNeutral) 0.48f else hsl[1]
+
+  val jewelAccent = hslToComposeColor(
+    h = hue,
+    s = sat.coerceIn(0.46f, 0.66f),
+    l = hsl[2].coerceIn(0.44f, 0.52f),
+  )
+  val backdropTop = hslToComposeColor(
+    h = hue,
+    s = sat.coerceIn(0.28f, 0.44f),
+    l = 0.088f,
+  )
+  val backdropDeep = hslToComposeColor(
+    h = hue,
+    s = sat.coerceIn(0.20f, 0.34f),
+    l = 0.040f,
+  )
+  val atmosphere = hslToComposeColor(
+    h = hue,
+    s = sat.coerceIn(0.38f, 0.56f),
+    l = 0.22f,
+  )
+  val cardSurface = hslToComposeColor(
+    h = hue,
+    s = sat.coerceIn(0.16f, 0.28f),
+    l = 0.072f,
+  ).copy(alpha = 0.88f)
+  val lum = 0.2126f * jewelAccent.red + 0.7152f * jewelAccent.green + 0.0722f * jewelAccent.blue
+  val onAccent = if (lum > 0.44f) Color(0xFF0A090C) else Color.White
+
+  return LuxuryArtistPalette(
+    accent = jewelAccent,
+    onAccent = onAccent,
+    backdropTop = backdropTop,
+    backdropDeep = backdropDeep,
+    atmosphere = atmosphere,
+    cardSurface = cardSurface,
+  )
+}
+
+/**
+ * Full-bleed Artist Profile screen:
+ * - Refined luxury jewel & deep obsidian palette derived from portrait artwork
+ * - Architectural monumental white typography layered behind the dissolved portrait
+ * - Razor-sharp solid pure white Artist Name without neon glow
+ * - Centered 3-circle action cluster + matte obsidian cards + in-page Search Bar
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -162,15 +259,13 @@ fun ArtistProfileScreen(
     rawArtistTheme = generateDynamicThemeColors(primary, DynamicPaletteMode.EXPRESSIVE, palette)
   }
 
-  val accent by animateColorAsState(rawArtistTheme.accent, tween(420), label = "artistAccent")
-  val heroTop by animateColorAsState(rawArtistTheme.heroTop, tween(420), label = "artistHeroTop")
-  val heroMid by animateColorAsState(rawArtistTheme.heroMid, tween(420), label = "artistHeroMid")
-  val heroBottom by animateColorAsState(rawArtistTheme.heroBottom, tween(420), label = "artistHeroBot")
-  val shadowCol by animateColorAsState(rawArtistTheme.shadowColor, tween(420), label = "artistShadow")
-
-  // Unified obsidian-blended shadow backdrop so the dissolved portrait never meets a hard cutoff line
-  val backdropTop = remember(heroMid, heroBottom) { lerp(heroMid, Color(0xFF060306), 0.70f) }
-  val backdropDeep = remember(heroBottom) { lerp(heroBottom, Color(0xFF040204), 0.80f) }
+  val luxuryTarget = remember(rawArtistTheme) { refineLuxuryArtistPalette(rawArtistTheme) }
+  val accent by animateColorAsState(luxuryTarget.accent, tween(420), label = "artistAccent")
+  val onJewelAccent by animateColorAsState(luxuryTarget.onAccent, tween(420), label = "artistOnAccent")
+  val backdropTop by animateColorAsState(luxuryTarget.backdropTop, tween(420), label = "artistBackdropTop")
+  val backdropDeep by animateColorAsState(luxuryTarget.backdropDeep, tween(420), label = "artistBackdropDeep")
+  val atmosphereCol by animateColorAsState(luxuryTarget.atmosphere, tween(420), label = "artistAtmosphere")
+  val cardSurface by animateColorAsState(luxuryTarget.cardSurface, tween(420), label = "artistCardSurface")
 
   val isFollowed = remember(displayName, followedArtists) {
     followedArtists.any { it.equals(displayName, ignoreCase = true) }
@@ -208,29 +303,22 @@ fun ArtistProfileScreen(
       .fillMaxSize()
       .background(backdropDeep),
   ) {
-    // Seamless smoky shadow backdrop across entire screen (no banding / hard horizontal transitions)
+    // Seamless luxury dark velour backdrop across entire screen (no banding or harsh neon glow)
     Canvas(modifier = Modifier.fillMaxSize()) {
       drawRect(
         brush = Brush.verticalGradient(
           colorStops = arrayOf(
             0.0f to backdropTop,
-            0.42f to lerp(backdropTop, backdropDeep, 0.5f),
+            0.40f to lerp(backdropTop, backdropDeep, 0.55f),
             1.0f to backdropDeep,
           ),
         ),
       )
       drawRect(
         brush = Brush.radialGradient(
-          colors = listOf(shadowCol.copy(alpha = 0.28f), accent.copy(alpha = 0.08f), Color.Transparent),
-          center = Offset(size.width * 0.5f, size.height * 0.30f),
-          radius = size.width * 0.95f,
-        ),
-      )
-      drawRect(
-        brush = Brush.radialGradient(
-          colors = listOf(heroTop.copy(alpha = 0.16f), Color.Transparent),
-          center = Offset(size.width * 0.2f, size.height * 0.72f),
-          radius = size.width * 0.85f,
+          colors = listOf(atmosphereCol.copy(alpha = 0.24f), accent.copy(alpha = 0.05f), Color.Transparent),
+          center = Offset(size.width * 0.5f, size.height * 0.24f),
+          radius = size.width * 0.92f,
         ),
       )
     }
@@ -239,29 +327,49 @@ fun ArtistProfileScreen(
       modifier = Modifier.fillMaxSize(),
       contentPadding = PaddingValues(bottom = 176.dp),
     ) {
-      // Full-bleed Artist Portrait Hero with true DstIn alpha fade + blended theme shadow title
+      // Full-bleed Artist Portrait Hero with behind-portrait big white typography + solid crisp white title
       item(key = "artist-hero") {
         Box(
           modifier = Modifier
             .fillMaxWidth()
-            .height(446.dp),
+            .height(456.dp),
         ) {
+          // 0. Monumental bold white architectural typography sitting BEHIND the artist portrait fade
+          Box(
+            modifier = Modifier
+              .fillMaxWidth()
+              .align(Alignment.BottomCenter)
+              .padding(bottom = 128.dp, start = 10.dp, end = 10.dp),
+            contentAlignment = Alignment.Center,
+          ) {
+            Text(
+              text = displayName.uppercase(),
+              color = Color.White.copy(alpha = 0.095f),
+              fontSize = if (displayName.length > 14) 50.sp else 72.sp,
+              fontWeight = FontWeight.Black,
+              letterSpacing = (-2.2).sp,
+              textAlign = TextAlign.Center,
+              lineHeight = if (displayName.length > 14) 48.sp else 68.sp,
+              maxLines = 2,
+              overflow = TextOverflow.Clip,
+            )
+          }
+
           // 1. Portrait dissolved seamlessly into transparency at bottom + edges via BlendMode.DstIn
           Box(
             modifier = Modifier
               .fillMaxWidth()
-              .height(424.dp)
+              .height(428.dp)
               .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
               .drawWithContent {
                 drawContent()
-                // Vertical seamless melt into backdrop
                 drawRect(
                   brush = Brush.verticalGradient(
                     colorStops = arrayOf(
-                      0.0f to Color.White.copy(alpha = 0.96f),
+                      0.0f to Color.White.copy(alpha = 0.98f),
                       0.46f to Color.White,
-                      0.70f to Color.White.copy(alpha = 0.62f),
-                      0.87f to Color.White.copy(alpha = 0.16f),
+                      0.70f to Color.White.copy(alpha = 0.58f),
+                      0.87f to Color.White.copy(alpha = 0.14f),
                       1.0f to Color.Transparent,
                     ),
                   ),
@@ -291,24 +399,24 @@ fun ArtistProfileScreen(
               Box(
                 modifier = Modifier
                   .fillMaxSize()
-                  .background(Brush.radialGradient(listOf(accent.copy(alpha = 0.35f), backdropTop))),
+                  .background(Brush.radialGradient(listOf(atmosphereCol.copy(alpha = 0.42f), backdropTop))),
                 contentAlignment = Alignment.Center,
               ) {
                 Icon(Icons.Rounded.Person, contentDescription = null, tint = Color.White.copy(alpha = 0.35f), modifier = Modifier.size(96.dp))
               }
             }
 
-            // Atmospheric shadow vignette softening studio backgrounds at top + sides
+            // Atmospheric shadow vignette softening edges without harsh seams
             Box(
               modifier = Modifier
                 .fillMaxSize()
                 .background(
                   Brush.verticalGradient(
                     colorStops = arrayOf(
-                      0.0f to Color.Black.copy(alpha = 0.52f),
-                      0.26f to Color.Transparent,
-                      0.65f to lerp(shadowCol, Color.Black, 0.55f).copy(alpha = 0.42f),
-                      1.0f to Color.Black.copy(alpha = 0.72f),
+                      0.0f to Color.Black.copy(alpha = 0.50f),
+                      0.24f to Color.Transparent,
+                      0.66f to lerp(atmosphereCol, Color.Black, 0.72f).copy(alpha = 0.38f),
+                      1.0f to backdropTop.copy(alpha = 0.78f),
                     ),
                   ),
                 ),
@@ -319,17 +427,17 @@ fun ArtistProfileScreen(
                 .background(
                   Brush.horizontalGradient(
                     colorStops = arrayOf(
-                      0.0f to backdropTop.copy(alpha = 0.58f),
+                      0.0f to backdropTop.copy(alpha = 0.52f),
                       0.18f to Color.Transparent,
                       0.82f to Color.Transparent,
-                      1.0f to backdropTop.copy(alpha = 0.58f),
+                      1.0f to backdropTop.copy(alpha = 0.52f),
                     ),
                   ),
                 ),
             )
           }
 
-          // 2. Floating Back + Share circular buttons
+          // 2. Minimal frosted obsidian Back + Share circular buttons
           Row(
             modifier = Modifier
               .fillMaxWidth()
@@ -342,8 +450,8 @@ fun ArtistProfileScreen(
               modifier = Modifier
                 .size(42.dp)
                 .clip(CircleShape)
-                .background(accent.copy(alpha = 0.88f))
-                .border(1.dp, Color.White.copy(alpha = 0.28f), CircleShape)
+                .background(Color(0xB80B090D))
+                .border(0.75.dp, Color.White.copy(alpha = 0.16f), CircleShape)
                 .clickable(onClick = onBack),
               contentAlignment = Alignment.Center,
             ) {
@@ -359,8 +467,8 @@ fun ArtistProfileScreen(
               modifier = Modifier
                 .size(42.dp)
                 .clip(CircleShape)
-                .background(Color.Black.copy(alpha = 0.44f))
-                .border(1.dp, accent.copy(alpha = 0.32f), CircleShape)
+                .background(Color(0xB80B090D))
+                .border(0.75.dp, Color.White.copy(alpha = 0.16f), CircleShape)
                 .clickable {
                   val url = profile?.shareUrl?.takeIf { it.isNotBlank() } ?: "https://rhythm-x.vercel.app"
                   val clip = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
@@ -378,7 +486,7 @@ fun ArtistProfileScreen(
             }
           }
 
-          // 3. Soft theme glow aura + Bold Blended-Shadow Artist Title + Verified & Stats
+          // 3. Verified pill + Crisp Bold Solid White Artist Name (Zero neon glow) + Stats
           Column(
             modifier = Modifier
               .align(Alignment.BottomCenter)
@@ -392,57 +500,34 @@ fun ArtistProfileScreen(
                 horizontalArrangement = Arrangement.spacedBy(5.dp),
                 modifier = Modifier
                   .clip(CircleShape)
-                  .background(accent.copy(alpha = 0.22f))
-                  .border(0.75.dp, accent.copy(alpha = 0.52f), CircleShape)
+                  .background(Color(0xB80B090D))
+                  .border(0.75.dp, Color.White.copy(alpha = 0.14f), CircleShape)
                   .padding(horizontal = 10.dp, vertical = 3.dp),
               ) {
-                Icon(Icons.Rounded.Verified, contentDescription = null, tint = accent, modifier = Modifier.size(13.dp))
-                Text("VERIFIED ARTIST", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.8.sp)
+                Icon(Icons.Rounded.Verified, contentDescription = null, tint = accent, modifier = Modifier.size(12.dp))
+                Text("VERIFIED ARTIST", color = Color.White.copy(alpha = 0.90f), fontSize = 9.5.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.3.sp)
               }
-              Spacer(Modifier.height(6.dp))
+              Spacer(Modifier.height(8.dp))
             }
 
-            Box(contentAlignment = Alignment.Center) {
-              // Theme-colored shadow bloom halo directly behind the bold artist title
-              Box(
-                modifier = Modifier
-                  .fillMaxWidth(0.84f)
-                  .height(48.dp)
-                  .background(
-                    Brush.radialGradient(
-                      colors = listOf(accent.copy(alpha = 0.36f), shadowCol.copy(alpha = 0.18f), Color.Transparent),
-                    ),
-                  ),
-              )
-
-              val titleBrush = remember(accent, shadowCol) {
-                Brush.verticalGradient(
-                  colors = listOf(
-                    Color.White,
-                    lerp(Color.White, accent, 0.34f),
-                    lerp(accent, Color.White, 0.48f),
-                  ),
-                )
-              }
-              Text(
-                text = displayName,
-                fontSize = 37.sp,
-                fontWeight = FontWeight.Black,
-                textAlign = TextAlign.Center,
-                lineHeight = 41.sp,
-                letterSpacing = (-0.8).sp,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-                style = TextStyle(
-                  brush = titleBrush,
-                  shadow = Shadow(
-                    color = accent.copy(alpha = 0.92f),
-                    offset = Offset(0f, 5f),
-                    blurRadius = 30f,
-                  ),
+            Text(
+              text = displayName,
+              color = Color.White,
+              fontSize = if (displayName.length > 16) 35.sp else 42.sp,
+              fontWeight = FontWeight.Black,
+              textAlign = TextAlign.Center,
+              lineHeight = if (displayName.length > 16) 39.sp else 45.sp,
+              letterSpacing = (-1.1).sp,
+              maxLines = 2,
+              overflow = TextOverflow.Ellipsis,
+              style = TextStyle(
+                shadow = Shadow(
+                  color = Color.Black.copy(alpha = 0.55f),
+                  offset = Offset(0f, 3f),
+                  blurRadius = 10f,
                 ),
-              )
-            }
+              ),
+            )
 
             Spacer(Modifier.height(6.dp))
 
@@ -460,9 +545,10 @@ fun ArtistProfileScreen(
             if (statLine.isNotBlank()) {
               Text(
                 text = statLine,
-                color = Color.White.copy(alpha = 0.80f),
-                fontSize = 13.sp,
+                color = Color.White.copy(alpha = 0.68f),
+                fontSize = 12.5.sp,
                 fontWeight = FontWeight.Medium,
+                letterSpacing = 0.2.sp,
                 textAlign = TextAlign.Center,
               )
             }
@@ -470,7 +556,7 @@ fun ArtistProfileScreen(
         }
       }
 
-      // Centered 3-Circle Action Cluster (Radio Play | Larger Accent Shuffle | Follow / Save)
+      // Centered 3-Circle Action Cluster (Radio Play | Luxury Jewel Shuffle | Follow / Save)
       item(key = "artist-actions") {
         Row(
           modifier = Modifier
@@ -484,25 +570,25 @@ fun ArtistProfileScreen(
             modifier = Modifier
               .size(52.dp)
               .clip(CircleShape)
-              .background(Color.White.copy(alpha = 0.08f))
-              .border(1.25.dp, accent.copy(alpha = 0.45f), CircleShape)
+              .background(Color.White.copy(alpha = 0.055f))
+              .border(0.75.dp, Color.White.copy(alpha = 0.16f), CircleShape)
               .clickable { onPlayAll(false) },
             contentAlignment = Alignment.Center,
           ) {
-            Icon(Icons.Rounded.Podcasts, contentDescription = "Artist Radio", tint = accent, modifier = Modifier.size(23.dp))
+            Icon(Icons.Rounded.Podcasts, contentDescription = "Artist Radio", tint = Color.White.copy(alpha = 0.92f), modifier = Modifier.size(22.dp))
           }
 
-          // Larger Centered Shuffle Play
+          // Larger Centered Shuffle Play in rich jewel accent
           Box(
             modifier = Modifier
-              .size(66.dp)
+              .size(64.dp)
               .clip(CircleShape)
               .background(accent)
-              .border(1.5.dp, Color.White.copy(alpha = 0.25f), CircleShape)
+              .border(0.75.dp, Color.White.copy(alpha = 0.22f), CircleShape)
               .clickable { onPlayAll(true) },
             contentAlignment = Alignment.Center,
           ) {
-            Icon(Icons.Rounded.Shuffle, contentDescription = "Shuffle Artist", tint = rawArtistTheme.onAccent, modifier = Modifier.size(28.dp))
+            Icon(Icons.Rounded.Shuffle, contentDescription = "Shuffle Artist", tint = onJewelAccent, modifier = Modifier.size(26.dp))
           }
 
           // Follow / Save Artist toggle (boosts saved artist first on Home feed + toast!)
@@ -510,15 +596,15 @@ fun ArtistProfileScreen(
             modifier = Modifier
               .size(52.dp)
               .clip(CircleShape)
-              .background(if (isFollowed) accent.copy(alpha = 0.28f) else Color.White.copy(alpha = 0.08f))
-              .border(1.25.dp, if (isFollowed) accent else Color.White.copy(alpha = 0.24f), CircleShape)
+              .background(if (isFollowed) accent.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.055f))
+              .border(0.75.dp, if (isFollowed) accent else Color.White.copy(alpha = 0.16f), CircleShape)
               .clickable { onToggleFollow(displayName) },
             contentAlignment = Alignment.Center,
           ) {
             Icon(
               imageVector = if (isFollowed) Icons.Rounded.Check else Icons.Rounded.PersonAddAlt1,
               contentDescription = if (isFollowed) "Saved Artist" else "Save Artist",
-              tint = if (isFollowed) accent else Color.White.copy(alpha = 0.9f),
+              tint = if (isFollowed) accent else Color.White.copy(alpha = 0.92f),
               modifier = Modifier.size(22.dp),
             )
           }
@@ -585,8 +671,8 @@ fun ArtistProfileScreen(
               .padding(horizontal = 16.dp, vertical = 6.dp)
               .clickable { bioExpanded = !bioExpanded },
             shape = RoundedCornerShape(20.dp),
-            colors = CardDefaults.cardColors(containerColor = Color.White.copy(alpha = 0.06f)),
-            border = BorderStroke(0.75.dp, accent.copy(alpha = 0.24f)),
+            colors = CardDefaults.cardColors(containerColor = cardSurface),
+            border = BorderStroke(0.75.dp, Color.White.copy(alpha = 0.09f)),
           ) {
             Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
               Row(
@@ -644,9 +730,9 @@ fun ArtistProfileScreen(
             shape = CircleShape,
             colors = OutlinedTextFieldDefaults.colors(
               focusedBorderColor = accent,
-              unfocusedBorderColor = accent.copy(alpha = 0.28f),
-              focusedContainerColor = Color.White.copy(alpha = 0.08f),
-              unfocusedContainerColor = Color.White.copy(alpha = 0.05f),
+              unfocusedBorderColor = Color.White.copy(alpha = 0.12f),
+              focusedContainerColor = cardSurface,
+              unfocusedContainerColor = cardSurface,
               focusedTextColor = Color.White,
               unfocusedTextColor = Color.White,
               cursorColor = accent,

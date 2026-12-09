@@ -1293,9 +1293,8 @@ export default function Component() {
 
   const startParty = async () => {
     if (partyId) {
-      const url = new URL(window.location.href);
-      url.searchParams.set('party', partyId);
-      navigator.clipboard?.writeText(url.toString()).catch(() => {});
+      const shareUrl = `${window.location.origin}/party/${partyId}`;
+      navigator.clipboard?.writeText(shareUrl).catch(() => {});
       toast.success('Party link copied to clipboard! Share it with friends.');
       return;
     }
@@ -1332,7 +1331,8 @@ export default function Component() {
       url.searchParams.set('party', data.id);
       window.history.replaceState(window.history.state, '', url.toString());
 
-      navigator.clipboard?.writeText(url.toString()).catch(() => {});
+      const shareUrl = `${window.location.origin}/party/${data.id}`;
+      navigator.clipboard?.writeText(shareUrl).catch(() => {});
       toast.success('Party started and invite link copied!');
     } catch (err: any) {
       toast.error(err?.message || 'Failed to start party. Please check your connection and try again.');

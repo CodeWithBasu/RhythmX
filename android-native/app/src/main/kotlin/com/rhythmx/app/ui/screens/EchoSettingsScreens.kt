@@ -1364,6 +1364,11 @@ private fun EchoAiAndAlertsPage(
           color = Color.White.copy(alpha = 0.68f),
           fontSize = 12.sp,
         )
+        Text(
+          text = RhythmNotifications.diagnosticScheduleSummary(ctx),
+          color = Color.White.copy(alpha = 0.54f),
+          fontSize = 11.sp,
+        )
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
           if (!catalog.notificationsGranted) {
             Button(

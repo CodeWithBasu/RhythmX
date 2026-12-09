@@ -34,6 +34,11 @@ import com.rhythmx.app.model.AppUpdateMetadataDto
 import com.rhythmx.app.model.BilingualNotificationCopy
 import com.rhythmx.app.model.NotificationContentPlanner
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 object RhythmNotifications {
   const val CHANNEL_UPDATES = "rhythmx_app_updates_v2"
@@ -48,9 +53,10 @@ object RhythmNotifications {
   private const val CATCHUP_WORK_NAME = "rhythmx_catchup_notification_v1"
   private const val ALARM_REQUEST_CODE = 3091
 
-  // Cooldown strictly smaller than scheduler period (3h) so WorkManager flex windows NEVER skip valid alerts
-  private const val MIN_TRENDING_INTERVAL_MS = 2L * 3600_000L + 20L * 60_000L // 2h 20m
-  private const val ALARM_INTERVAL_MS = 3L * 3600_000L // 3h
+  // Cooldown strictly smaller than alarm interval (60m) so Doze jitter never skips due alerts
+  private const val MIN_TRENDING_INTERVAL_MS = 45L * 60_000L // 45m
+  private const val ALARM_INTERVAL_MS = 60L * 60_000L // 60m
+  private const val INITIAL_FIRST_ALARM_MS = 2L * 60_000L // 2m initial wake-up after opt-in
 
   fun hasNotificationPermission(ctx: Context): Boolean {
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -126,6 +132,7 @@ object RhythmNotifications {
           .bigText("Version $verLabel is ready to install — includes your latest playback & UI upgrades."),
       )
       .setPriority(NotificationCompat.PRIORITY_HIGH)
+      .setDefaults(NotificationCompat.DEFAULT_ALL)
       .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
       .setAutoCancel(true)
       .setOnlyAlertOnce(true)
@@ -165,6 +172,7 @@ object RhythmNotifications {
       .setContentText(copy.body)
       .setStyle(NotificationCompat.BigTextStyle().bigText(copy.body))
       .setPriority(NotificationCompat.PRIORITY_HIGH)
+      .setDefaults(NotificationCompat.DEFAULT_ALL)
       .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
       .setAutoCancel(true)
       .setContentIntent(pi)
@@ -177,63 +185,111 @@ object RhythmNotifications {
   }
 
   /**
-   * Schedules both WorkManager periodic jobs (`UPDATE` policy replaces stale schedules) and an
-   * OEM-resilient AlarmManager wake-up backup so Samsung One UI / Android 14+ delivers alerts reliably.
+   * Preserves active WorkManager periodic cadence (`KEEP` never resets the timer on resume) and
+   * arms a non-resetting AlarmManager backup so Samsung One UI / Android 14+ delivers alerts reliably.
    */
-  fun schedulePeriodicWork(ctx: Context) {
+  fun schedulePeriodicWork(ctx: Context, forceReschedule: Boolean = false) {
     val appCtx = ctx.applicationContext
     ensureChannels(appCtx)
     val constraints = Constraints.Builder()
       .setRequiredNetworkType(NetworkType.NOT_REQUIRED)
       .build()
 
-    val request = PeriodicWorkRequestBuilder<RhythmNotificationWorker>(4, TimeUnit.HOURS, 45, TimeUnit.MINUTES)
-      .setInitialDelay(35, TimeUnit.MINUTES)
+    val request = PeriodicWorkRequestBuilder<RhythmNotificationWorker>(2, TimeUnit.HOURS, 30, TimeUnit.MINUTES)
+      .setInitialDelay(15, TimeUnit.MINUTES)
       .setConstraints(constraints)
       .build()
 
     WorkManager.getInstance(appCtx).enqueueUniquePeriodicWork(
       PERIODIC_WORK_NAME,
-      ExistingPeriodicWorkPolicy.UPDATE,
+      if (forceReschedule) ExistingPeriodicWorkPolicy.UPDATE else ExistingPeriodicWorkPolicy.KEEP,
       request,
     )
 
-    armNextAlarm(appCtx, delayMs = 35L * 60_000L)
+    armNextAlarmIfNeeded(appCtx, forceReschedule = forceReschedule)
   }
 
-  /** Triggers an immediate background check if the periodic interval has elapsed (e.g., on app resume or alarm). */
-  fun triggerDueWorkNow(ctx: Context) {
+  /** Triggers an immediate background check only when a notification window has actually elapsed. */
+  fun triggerDueWorkNow(ctx: Context, force: Boolean = false) {
     val appCtx = ctx.applicationContext
     if (!hasNotificationPermission(appCtx)) return
     val prefs = PreferencesStore(appCtx)
     if (!prefs.appUpdateNotificationsEnabled && !prefs.trendingMoodNotificationsEnabled) return
+    val elapsed = System.currentTimeMillis() - prefs.lastTrendingNotifAtMs
+    // On fresh install (lastTrendingNotifAtMs == 0L), let the 2-minute background alarm fire naturally off-screen
+    if (!force && (prefs.lastTrendingNotifAtMs <= 0L || elapsed < MIN_TRENDING_INTERVAL_MS)) return
     val work = OneTimeWorkRequestBuilder<RhythmNotificationWorker>().build()
     WorkManager.getInstance(appCtx).enqueueUniqueWork(
       CATCHUP_WORK_NAME,
-      ExistingWorkPolicy.REPLACE,
+      if (force) ExistingWorkPolicy.REPLACE else ExistingWorkPolicy.KEEP,
       work,
     )
   }
 
-  fun armNextAlarm(ctx: Context, delayMs: Long = ALARM_INTERVAL_MS) {
-    val am = ctx.getSystemService(AlarmManager::class.java) ?: return
-    val triggerAt = System.currentTimeMillis() + delayMs
-    val pi = alarmPendingIntent(ctx)
+  fun armNextAlarmIfNeeded(ctx: Context, forceReschedule: Boolean = false) {
+    val appCtx = ctx.applicationContext
+    val prefs = PreferencesStore(appCtx)
+    if (!prefs.appUpdateNotificationsEnabled && !prefs.trendingMoodNotificationsEnabled) return
+
+    val now = System.currentTimeMillis()
+    val scheduledAt = prefs.nextNotificationAlarmAtMs
+    // Do NOT overwrite an upcoming valid alarm on every resume / foreground transition
+    if (!forceReschedule && scheduledAt > now + 30_000L && (scheduledAt - now) <= ALARM_INTERVAL_MS + 10L * 60_000L) {
+      return
+    }
+
+    val delayMs = when {
+      prefs.lastTrendingNotifAtMs == 0L -> INITIAL_FIRST_ALARM_MS
+      else -> {
+        val elapsed = (now - prefs.lastTrendingNotifAtMs).coerceAtLeast(0L)
+        if (elapsed >= ALARM_INTERVAL_MS) 90_000L
+        else (ALARM_INTERVAL_MS - elapsed).coerceIn(90_000L, ALARM_INTERVAL_MS)
+      }
+    }
+
+    val am = appCtx.getSystemService(AlarmManager::class.java) ?: return
+    val triggerAt = now + delayMs
+    val pi = alarmPendingIntent(appCtx)
     runCatching {
-      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+      val canExact = Build.VERSION.SDK_INT < Build.VERSION_CODES.S || am.canScheduleExactAlarms()
+      if (canExact && Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+        am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, pi)
+      } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
         am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, pi)
       } else {
         am.set(AlarmManager.RTC_WAKEUP, triggerAt, pi)
       }
+      prefs.nextNotificationAlarmAtMs = triggerAt
     }
   }
 
   fun cancelPeriodicWork(ctx: Context) {
     val appCtx = ctx.applicationContext
+    PreferencesStore(appCtx).nextNotificationAlarmAtMs = 0L
     WorkManager.getInstance(appCtx).cancelUniqueWork(PERIODIC_WORK_NAME)
     WorkManager.getInstance(appCtx).cancelUniqueWork(CATCHUP_WORK_NAME)
     val am = appCtx.getSystemService(AlarmManager::class.java) ?: return
     runCatching { am.cancel(alarmPendingIntent(appCtx)) }
+  }
+
+  fun diagnosticScheduleSummary(ctx: Context): String {
+    val prefs = PreferencesStore(ctx)
+    val now = System.currentTimeMillis()
+    val lastText = if (prefs.lastTrendingNotifAtMs <= 0L) {
+      "Last alert: Pending first ping"
+    } else {
+      val minsAgo = ((now - prefs.lastTrendingNotifAtMs).coerceAtLeast(0L) / 60_000L)
+      if (minsAgo < 1L) "Last alert: Just now" else "Last alert: ${minsAgo}m ago"
+    }
+    val nextText = if (!prefs.appUpdateNotificationsEnabled && !prefs.trendingMoodNotificationsEnabled) {
+      "Next alert: Paused"
+    } else if (prefs.nextNotificationAlarmAtMs > now) {
+      val minsLeft = ((prefs.nextNotificationAlarmAtMs - now) / 60_000L).coerceAtLeast(1L)
+      "Next alarm: in ~${minsLeft}m"
+    } else {
+      "Next alarm: Armed"
+    }
+    return "$lastText • $nextText"
   }
 
   private fun alarmPendingIntent(ctx: Context): PendingIntent {
@@ -253,9 +309,11 @@ object RhythmNotifications {
     val prefs = PreferencesStore(ctx)
     val api = RhythmXApi(ctx)
 
-    // 1. Check for App Updates silently
+    // 1. Check for App Updates quickly so BroadcastReceiver goAsync() stays within window
     if (prefs.appUpdateNotificationsEnabled) {
-      val update = runCatching { api.fetchLatestAppRelease() }.getOrNull()
+      val update = withTimeoutOrNull(3_200L) {
+        runCatching { api.fetchLatestAppRelease() }.getOrNull()
+      }
       if (AppUpdateChecker.isUpdateAvailable(BuildConfig.VERSION_CODE, update) && update != null) {
         showUpdateAvailableNotification(ctx, update, force = false)
       }
@@ -263,11 +321,14 @@ object RhythmNotifications {
 
     // 2. Periodically surface Hindi + English Trending & Mood-Boost notifications
     val now = System.currentTimeMillis()
-    if (prefs.trendingMoodNotificationsEnabled && (now - prefs.lastTrendingNotifAtMs) >= MIN_TRENDING_INTERVAL_MS) {
+    val elapsed = if (prefs.lastTrendingNotifAtMs <= 0L) Long.MAX_VALUE else (now - prefs.lastTrendingNotifAtMs)
+    if (prefs.trendingMoodNotificationsEnabled && elapsed >= MIN_TRENDING_INTERVAL_MS) {
       val cached = prefs.loadCachedCatalog()
-      val trendingLive = runCatching {
-        api.searchUnlimitedCatalog(query = "", category = "trending", limit = 14)
-      }.getOrDefault(emptyList())
+      val trendingLive = withTimeoutOrNull(3_200L) {
+        runCatching {
+          api.searchUnlimitedCatalog(query = "", category = "trending", limit = 14)
+        }.getOrDefault(emptyList())
+      }.orEmpty()
       val pool = if (trendingLive.isNotEmpty()) trendingLive + cached else cached
       val cycle = prefs.notificationCycleIndex
       val copy = NotificationContentPlanner.buildPeriodicMessage(cycle, pool)
@@ -287,11 +348,22 @@ class RhythmNotificationReceiver : BroadcastReceiver() {
     when (intent?.action) {
       Intent.ACTION_BOOT_COMPLETED,
       Intent.ACTION_MY_PACKAGE_REPLACED, -> {
-        RhythmNotifications.schedulePeriodicWork(appCtx)
+        RhythmNotifications.schedulePeriodicWork(appCtx, forceReschedule = true)
       }
       RhythmNotifications.ACTION_PERIODIC_ALARM -> {
-        RhythmNotifications.armNextAlarm(appCtx)
-        RhythmNotifications.triggerDueWorkNow(appCtx)
+        // Re-arm next cycle immediately, then execute inside goAsync() so Samsung One UI never defers it
+        prefs.nextNotificationAlarmAtMs = 0L
+        RhythmNotifications.armNextAlarmIfNeeded(appCtx, forceReschedule = true)
+        val pendingResult = goAsync()
+        CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+          try {
+            withTimeoutOrNull(8_500L) {
+              RhythmNotifications.executeCheckAndDispatch(appCtx)
+            }
+          } finally {
+            pendingResult.finish()
+          }
+        }
       }
     }
   }

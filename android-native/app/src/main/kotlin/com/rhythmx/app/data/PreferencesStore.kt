@@ -116,6 +116,10 @@ class PreferencesStore(context: Context) {
     get() = prefs.getLong(KEY_LAST_TRENDING_NOTIF_AT, 0L)
     set(value) = prefs.edit { putLong(KEY_LAST_TRENDING_NOTIF_AT, value) }
 
+  var nextNotificationAlarmAtMs: Long
+    get() = prefs.getLong(KEY_NEXT_ALARM_AT_MS, 0L)
+    set(value) = prefs.edit { putLong(KEY_NEXT_ALARM_AT_MS, value) }
+
   var notificationCycleIndex: Int
     get() = prefs.getInt(KEY_NOTIF_CYCLE_INDEX, 0)
     set(value) = prefs.edit { putInt(KEY_NOTIF_CYCLE_INDEX, value) }
@@ -322,6 +326,7 @@ class PreferencesStore(context: Context) {
     private const val KEY_NOTIF_TRENDING_MOOD = "notif_trending_mood_v1"
     private const val KEY_LAST_NOTIFIED_VERSION_CODE = "notif_last_update_ver_code"
     private const val KEY_LAST_TRENDING_NOTIF_AT = "notif_last_trending_at_ms"
+    private const val KEY_NEXT_ALARM_AT_MS = "notif_next_alarm_at_ms"
     private const val KEY_NOTIF_CYCLE_INDEX = "notif_cycle_idx"
     private const val KEY_EQ_ENABLED = "eq_enabled_v1"
     private const val KEY_EQ_PRESET = "eq_preset_v1"

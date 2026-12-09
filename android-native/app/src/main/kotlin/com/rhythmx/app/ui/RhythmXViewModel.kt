@@ -3195,8 +3195,8 @@ class RhythmXViewModel(application: Application) : AndroidViewModel(application)
     val granted = RhythmNotifications.hasNotificationPermission(ctx)
     _catalog.update { it.copy(notificationsGranted = granted) }
     if (granted && (prefs.appUpdateNotificationsEnabled || prefs.trendingMoodNotificationsEnabled)) {
-      RhythmNotifications.schedulePeriodicWork(ctx)
-      RhythmNotifications.triggerDueWorkNow(ctx)
+      RhythmNotifications.schedulePeriodicWork(ctx, forceReschedule = false)
+      RhythmNotifications.triggerDueWorkNow(ctx, force = false)
     }
   }
 

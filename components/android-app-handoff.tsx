@@ -1,9 +1,15 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { Check, Copy, Download, ExternalLink, Headphones, Smartphone, X } from 'lucide-react';
+import { Check, Copy, Download, ExternalLink, X } from 'lucide-react';
+import type { PartySongPreview } from '@/lib/party-server';
 
 const APK_DOWNLOAD_PATH = '/downloads/RhythmX.apk';
+
+interface AndroidAppHandoffProps {
+  partyIdOverride?: string | null;
+  initialSong?: PartySongPreview | null;
+}
 
 interface HandoffTarget {
   autoIntentUri: string;
@@ -13,12 +19,21 @@ interface HandoffTarget {
   roomCode: string | null;
   songId: string | null;
   key: string;
-  title: string;
-  subtitle: string;
 }
 
-export function AndroidAppHandoff() {
+function isAndroidDevice(): boolean {
+  if (typeof navigator === 'undefined') return false;
+  if (/Android/i.test(navigator.userAgent)) return true;
+  // Detect Android browsers even when Desktop Site is enabled
+  return /Linux/i.test(navigator.userAgent) && navigator.maxTouchPoints > 1;
+}
+
+export function AndroidAppHandoff({
+  partyIdOverride = null,
+  initialSong = null,
+}: AndroidAppHandoffProps = {}) {
   const [target, setTarget] = useState<HandoffTarget | null>(null);
+  const [songPreview, setSongPreview] = useState<PartySongPreview | null>(initialSong);
   const [needsInstallPrompt, setNeedsInstallPrompt] = useState(false);
   const [apkRequested, setApkRequested] = useState(false);
   const [copiedCode, setCopiedCode] = useState(false);
@@ -27,12 +42,12 @@ export function AndroidAppHandoff() {
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
-    if (!/Android/i.test(navigator.userAgent)) return;
+    if (!isAndroidDevice()) return;
 
     const url = new URL(window.location.href);
     const params = url.searchParams;
 
-    let party = params.get('party');
+    let party = params.get('party') || partyIdOverride || null;
     if (!party) {
       const pathMatch = url.pathname.match(/\/party\/([0-9a-fA-F]{24})/i);
       if (pathMatch?.[1]) party = pathMatch[1];
@@ -72,10 +87,6 @@ export function AndroidAppHandoff() {
       roomCode: isPartyRoom ? party : null,
       songId: hasSong ? song!.trim() : null,
       key,
-      title: isPartyRoom ? 'Join Listen Together in RhythmX App' : 'Play Track in RhythmX App',
-      subtitle: isPartyRoom
-        ? 'Install the RhythmX Android APK first so audio sync, reactions & chat run natively in the app.'
-        : 'Install the RhythmX Android APK to play this track directly inside the native app.',
     });
 
     if (isWebForced) {
@@ -91,10 +102,42 @@ export function AndroidAppHandoff() {
     const triedKey = `rx_app_tried_${key}`;
     if (sessionStorage.getItem(triedKey) !== '1') {
       sessionStorage.setItem(triedKey, '1');
-      // Try launching installed APK first; if missing, browser_fallback_url sets ?install=1
       window.location.href = autoIntentUri;
+
+      // Fallback guard for WhatsApp/Instagram in-app WebViews or browsers that do not bounce browser_fallback_url
+      const timer = window.setTimeout(() => {
+        if (!document.hidden) {
+          setNeedsInstallPrompt(true);
+        }
+      }, 750);
+      return () => window.clearTimeout(timer);
+    } else {
+      // Returning/reopening tab with app still not launched -> present crisp install popup
+      setNeedsInstallPrompt(true);
     }
-  }, []);
+  }, [partyIdOverride]);
+
+  // Fetch room track info cleanly when initialSong wasn't SSR-hydrated
+  useEffect(() => {
+    const roomCode = target?.roomCode;
+    if (!roomCode || (songPreview?.title && songPreview.id === roomCode)) return;
+    let cancelled = false;
+    fetch(`/api/party?id=${encodeURIComponent(roomCode)}`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (cancelled || !data?.song) return;
+        setSongPreview({
+          id: roomCode,
+          title: String(data.song.title || '').trim(),
+          artist: String(data.song.artist || data.song.channel || '').trim(),
+          imageUrl: data.song.imageUrl ? String(data.song.imageUrl) : undefined,
+        });
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [target?.roomCode, songPreview]);
 
   const handleOpenInstalledApp = () => {
     if (!target) return;
@@ -139,19 +182,22 @@ export function AndroidAppHandoff() {
   if (webFallbackMode) {
     if (bannerDismissed) return null;
     return (
-      <div className="fixed top-3 left-1/2 -translate-x-1/2 z-[120] w-[calc(100%-24px)] max-w-md rounded-2xl bg-[#180309]/95 backdrop-blur-xl border border-rose-400/35 shadow-[0_14px_36px_rgba(0,0,0,0.65)] px-3.5 py-2.5 flex items-center justify-between gap-2.5 text-white">
-        <div className="min-w-0">
-          <p className="text-xs font-bold truncate">{target.title}</p>
-          <p className="text-[11px] text-white/65 truncate">Native Android APK ready</p>
+      <div className="fixed top-3 left-1/2 -translate-x-1/2 z-[120] w-[calc(100%-24px)] max-w-md rounded-full bg-[#0C0B0F]/95 backdrop-blur-xl border border-white/[0.10] shadow-[0_14px_36px_rgba(0,0,0,0.65)] pl-2.5 pr-2 py-2 flex items-center justify-between gap-2.5 text-white">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <img src="/icon.svg" alt="RhythmX" className="w-8 h-8 rounded-full shrink-0" />
+          <div className="min-w-0">
+            <p className="text-xs font-semibold truncate">RhythmX App</p>
+            <p className="text-[11px] text-white/55 truncate">Open session natively</p>
+          </div>
         </div>
         <div className="flex items-center gap-1.5 shrink-0">
           <button
             type="button"
             onClick={handleOpenInstalledApp}
-            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-gradient-to-r from-red-600 to-rose-500 text-xs font-bold text-white shadow-sm active:scale-95 transition-transform"
+            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-white text-[#0A090D] text-xs font-bold active:scale-95 transition-transform"
           >
-            <span>Open App</span>
-            <ExternalLink className="w-3.5 h-3.5" />
+            <span>Open</span>
+            <ExternalLink className="w-3 h-3" />
           </button>
           <button
             type="button"
@@ -167,87 +213,116 @@ export function AndroidAppHandoff() {
   }
 
   return (
-    <div className="fixed inset-0 z-[130] flex items-center justify-center p-5 bg-[#090206]/92 backdrop-blur-2xl text-white">
-      <div className="w-full max-w-md rounded-[28px] bg-gradient-to-b from-[#230713]/95 via-[#13040b]/95 to-[#0b0308]/98 border border-rose-400/30 shadow-[0_24px_80px_rgba(225,29,72,0.32)] p-6 space-y-5">
-        <div className="flex items-start justify-between gap-3">
-          <div className="flex items-center gap-3">
-            <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-red-600 to-rose-500 flex items-center justify-center shadow-lg shadow-rose-950/50 shrink-0">
-              <Headphones className="w-6 h-6 text-white" />
-            </div>
-            <div>
-              <span className="inline-flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-widest text-rose-300">
-                <Smartphone className="w-3 h-3" />
-                {needsInstallPrompt ? 'RhythmX App Not Detected' : 'RhythmX Android Invite'}
-              </span>
-              <h2 className="text-lg font-extrabold leading-tight text-white mt-0.5">
-                {needsInstallPrompt ? 'Install RhythmX APK First' : target.title}
-              </h2>
-            </div>
+    <div className="fixed inset-0 z-[130] flex items-center justify-center p-5 bg-[#060508]/92 backdrop-blur-2xl text-white">
+      <div className="relative w-full max-w-[360px] rounded-[32px] bg-[#0D0B10]/96 border border-white/[0.10] shadow-[0_28px_80px_rgba(0,0,0,0.88)] p-7 text-center space-y-5">
+        <button
+          type="button"
+          onClick={handleContinueOnWeb}
+          aria-label="Close and continue in browser"
+          className="absolute top-4 right-4 p-2 rounded-full bg-white/[0.06] hover:bg-white/[0.12] text-white/60 transition-colors"
+        >
+          <X className="w-4 h-4" />
+        </button>
+
+        {/* Minimalist Signature RhythmX Logo */}
+        <div className="flex flex-col items-center gap-3 pt-1">
+          <img
+            src="/icon.svg"
+            alt="RhythmX Logo"
+            className="w-16 h-16 rounded-[20px] shadow-[0_14px_34px_rgba(255,46,85,0.22)] ring-1 ring-white/15"
+          />
+          <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/[0.05] border border-white/[0.08]">
+            <span className="w-1.5 h-1.5 rounded-full bg-rose-500 animate-pulse" />
+            <span className="text-[10px] font-semibold uppercase tracking-[0.16em] text-white/70">
+              {target.isPartyRoom ? 'Listen Together' : 'RhythmX Studio'}
+            </span>
           </div>
-          <button
-            type="button"
-            onClick={handleContinueOnWeb}
-            aria-label="Close and continue in browser"
-            className="p-2 rounded-full bg-white/10 hover:bg-white/15 text-white/70 shrink-0"
-          >
-            <X className="w-4 h-4" />
-          </button>
         </div>
 
-        <p className="text-xs leading-relaxed text-white/75">
-          {target.subtitle}
-        </p>
+        {/* Clean Title + Message */}
+        <div className="space-y-1.5">
+          <h2 className="text-[21px] font-bold tracking-tight text-white">
+            {needsInstallPrompt ? 'Install RhythmX App First' : 'Open in RhythmX App'}
+          </h2>
+          <p className="text-[12.5px] leading-relaxed text-white/60">
+            {target.isPartyRoom
+              ? 'Get the RhythmX Android app to listen in zero-latency sync with your friends.'
+              : 'Install the RhythmX Android app to stream this track seamlessly.'}
+          </p>
+        </div>
 
-        {target.roomCode && (
-          <div className="flex items-center justify-between gap-2 rounded-2xl bg-white/[0.06] border border-white/10 px-3.5 py-2.5">
-            <div className="min-w-0">
-              <p className="text-[10px] uppercase tracking-wider text-white/50 font-semibold">Room Code</p>
-              <p className="text-xs font-mono font-bold text-rose-200 truncate">{target.roomCode}</p>
+        {/* Sleek Live Room Preview Pill */}
+        {(songPreview?.title || target.roomCode) && (
+          <div className="flex items-center justify-between gap-2.5 rounded-2xl bg-white/[0.04] border border-white/[0.08] p-2.5 text-left">
+            <div className="flex items-center gap-2.5 min-w-0">
+              {songPreview?.imageUrl ? (
+                <img
+                  src={songPreview.imageUrl}
+                  alt={songPreview.title}
+                  className="w-10 h-10 rounded-xl object-cover shrink-0 border border-white/10"
+                />
+              ) : (
+                <div className="w-10 h-10 rounded-xl bg-white/[0.06] border border-white/10 flex items-center justify-center shrink-0">
+                  <img src="/icon.svg" alt="" className="w-6 h-6 opacity-80" />
+                </div>
+              )}
+              <div className="min-w-0">
+                <p className="text-xs font-semibold text-white truncate">
+                  {songPreview?.title || 'Live Sync Room'}
+                </p>
+                <p className="text-[11px] text-white/50 truncate">
+                  {songPreview?.artist || (target.roomCode ? `Room • ${target.roomCode.slice(-6)}` : 'RhythmX Session')}
+                </p>
+              </div>
             </div>
-            <button
-              type="button"
-              onClick={handleCopyCode}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white/10 hover:bg-white/20 text-[11px] font-bold text-white shrink-0"
-            >
-              {copiedCode ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
-              <span>{copiedCode ? 'Copied' : 'Copy'}</span>
-            </button>
+            {target.roomCode && (
+              <button
+                type="button"
+                onClick={handleCopyCode}
+                title="Copy Room Code"
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full bg-white/[0.07] hover:bg-white/[0.14] text-[10px] font-semibold text-white/80 shrink-0 transition-colors"
+              >
+                {copiedCode ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
+                <span>{copiedCode ? 'Copied' : 'Code'}</span>
+              </button>
+            )}
           </div>
         )}
 
-        <div className="space-y-2.5">
+        {/* Minimal Luxury Action Stack */}
+        <div className="space-y-2.5 pt-1">
           <a
             href={APK_DOWNLOAD_PATH}
             download="RhythmX.apk"
             onClick={() => setApkRequested(true)}
-            className="w-full inline-flex items-center justify-center gap-2 px-5 py-3.5 rounded-2xl bg-gradient-to-r from-red-600 via-rose-500 to-pink-500 text-sm font-extrabold text-white shadow-[0_12px_28px_rgba(225,29,72,0.4)] active:scale-[0.99] transition-transform"
+            className="w-full h-12 inline-flex items-center justify-center gap-2 px-5 rounded-full bg-white text-[#0A090D] hover:bg-neutral-100 text-[13.5px] font-bold shadow-[0_10px_28px_rgba(255,255,255,0.14)] active:scale-[0.99] transition-all"
           >
             <Download className="w-4 h-4" />
-            <span>{apkRequested ? 'Downloading RhythmX.apk…' : '1. Download & Install RhythmX APK'}</span>
+            <span>{apkRequested ? 'Downloading RhythmX.apk…' : 'Install RhythmX App'}</span>
           </a>
 
           {apkRequested && (
-            <p className="text-[11px] text-center text-emerald-300/90 font-medium px-2">
-              Open the downloaded RhythmX.apk to install it, then tap Step 2 below to jump into the room.
+            <p className="text-[11px] text-emerald-300/90 font-medium px-2">
+              Open the downloaded RhythmX.apk to install, then tap Open in App below.
             </p>
           )}
 
           <button
             type="button"
             onClick={handleOpenInstalledApp}
-            className="w-full inline-flex items-center justify-center gap-2 px-5 py-3.5 rounded-2xl bg-white text-[#120408] hover:bg-rose-50 text-sm font-extrabold shadow-md active:scale-[0.99] transition-transform cursor-pointer"
+            className="w-full h-11 inline-flex items-center justify-center gap-2 px-5 rounded-full bg-white/[0.07] hover:bg-white/[0.12] border border-white/[0.10] text-[13px] font-semibold text-white active:scale-[0.99] transition-all cursor-pointer"
           >
-            <ExternalLink className="w-4 h-4" />
-            <span>2. Already Installed? Open in RhythmX App</span>
+            <ExternalLink className="w-3.5 h-3.5 text-white/80" />
+            <span>Already installed? Open in App</span>
           </button>
         </div>
 
         <button
           type="button"
           onClick={handleContinueOnWeb}
-          className="w-full text-center text-[11px] text-white/45 hover:text-white/75 underline underline-offset-4 transition-colors cursor-pointer"
+          className="w-full text-center text-[12px] text-white/45 hover:text-white/75 transition-colors cursor-pointer pt-0.5"
         >
-          Continue on vercel.app web player instead
+          Continue in browser instead
         </button>
       </div>
     </div>
