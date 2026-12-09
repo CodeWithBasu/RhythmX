@@ -56,7 +56,10 @@ import com.rhythmx.app.ui.theme.deriveSeededRgb
 import com.rhythmx.app.ui.theme.extractArtworkPalette
 import com.rhythmx.app.ui.theme.generateDynamicThemeColors
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -120,6 +123,7 @@ data class CatalogSlice(
   val appUpdateNotificationsEnabled: Boolean = true,
   val trendingMoodNotificationsEnabled: Boolean = true,
   val notificationsGranted: Boolean = false,
+  val isPullRefreshing: Boolean = false,
 )
 
 data class LyricsInsightsSlice(
@@ -452,48 +456,98 @@ class RhythmXViewModel(application: Application) : AndroidViewModel(application)
     )
   }
 
-  fun refreshCatalog() {
-    viewModelScope.launch {
-      if (_catalog.value.songs.isEmpty()) {
-        _catalog.update { it.copy(isLoading = true, catalogError = null) }
-      }
+  private var pullRefreshJob: Job? = null
+
+  fun pullToRefresh(activeTab: AppTab = _catalog.value.activeTab) {
+    if (_catalog.value.isPullRefreshing || pullRefreshJob?.isActive == true) return
+    _catalog.update { it.copy(isPullRefreshing = true) }
+    pullRefreshJob = viewModelScope.launch {
       val startedAt = System.currentTimeMillis()
-      val loaded = runCatching {
-        api.fetchSongsIncremental { batch ->
-          _catalog.update { state ->
-            state.copy(
-              songs = batch,
-              isLoading = false,
-              catalogError = null,
-            )
+      val isOnline = _catalog.value.isOnline
+      try {
+        val nextSeed = _catalog.value.homeMixSeed + System.nanoTime().and(0xFFFFL) + 1L
+        _catalog.update { it.copy(homeMixSeed = nextSeed) }
+
+        if (isOnline) {
+          withTimeoutOrNull(5000L) {
+            coroutineScope {
+              val catalogDeferred = async { refreshCatalogInternal(showInitialSpinner = false) }
+              loadHomeWorldMix(_catalog.value.homeWorldCategory)
+              if (activeTab == AppTab.SEARCH && _catalog.value.discoverResults.isEmpty()) {
+                searchUnlimitedCatalog("", _catalog.value.discoverCategory)
+              }
+              runCatching { catalogDeferred.await() }
+              runCatching { homeWorldJob?.join() }
+              runCatching { checkForAppUpdate(manual = false) }
+            }
           }
         }
-      }.onFailure { err ->
-        _catalog.update { state ->
-          state.copy(
-            isLoading = false,
-            catalogError = if (state.songs.isEmpty()) {
-              FriendlyErrors.fromThrowable(err, "Unable to connect to RhythmX catalog.", state.isOnline)
-            } else null,
-          )
-        }
-      }.getOrElse { emptyList() }
 
-      syncLikesFromServer()
-      val elapsed = System.currentTimeMillis() - startedAt
-      if (loaded.isNotEmpty() && elapsed < 320L) delay(320L - elapsed)
-      if (loaded.isNotEmpty()) {
-        prefs.saveCachedCatalog(loaded)
+        val elapsed = System.currentTimeMillis() - startedAt
+        if (elapsed < 1350L) delay(1350L - elapsed)
+      } finally {
+        _catalog.update { it.copy(isPullRefreshing = false) }
+      }
+
+      if (isOnline) {
+        val msg = when (activeTab) {
+          AppTab.HOME -> "Fresh mixes & catalog loaded"
+          AppTab.SEARCH -> "Search & discovery catalog refreshed"
+          else -> "Refreshed library & tunes"
+        }
+        showToast(msg)
+      } else {
+        showToast("Offline · Using cached & downloaded music")
+      }
+    }
+  }
+
+  fun refreshCatalog() {
+    viewModelScope.launch {
+      refreshCatalogInternal(showInitialSpinner = true)
+    }
+  }
+
+  private suspend fun refreshCatalogInternal(showInitialSpinner: Boolean) {
+    if (showInitialSpinner && _catalog.value.songs.isEmpty()) {
+      _catalog.update { it.copy(isLoading = true, catalogError = null) }
+    }
+    val startedAt = System.currentTimeMillis()
+    val loaded = runCatching {
+      api.fetchSongsIncremental { batch ->
         _catalog.update { state ->
           state.copy(
-            songs = loaded,
+            songs = batch,
             isLoading = false,
             catalogError = null,
           )
         }
-      } else {
-        _catalog.update { it.copy(isLoading = false) }
       }
+    }.onFailure { err ->
+      _catalog.update { state ->
+        state.copy(
+          isLoading = false,
+          catalogError = if (state.songs.isEmpty()) {
+            FriendlyErrors.fromThrowable(err, "Unable to connect to RhythmX catalog.", state.isOnline)
+          } else null,
+        )
+      }
+    }.getOrElse { emptyList() }
+
+    syncLikesFromServer()
+    val elapsed = System.currentTimeMillis() - startedAt
+    if (loaded.isNotEmpty() && elapsed < 320L) delay(320L - elapsed)
+    if (loaded.isNotEmpty()) {
+      prefs.saveCachedCatalog(loaded)
+      _catalog.update { state ->
+        state.copy(
+          songs = loaded,
+          isLoading = false,
+          catalogError = null,
+        )
+      }
+    } else {
+      _catalog.update { it.copy(isLoading = false) }
     }
   }
 

@@ -1635,7 +1635,7 @@ export default function Component() {
         fetchSongs({ silent: true, timeoutMs: 2800 }),
         new Promise<void>((resolve) => setTimeout(resolve, 2800)),
       ]),
-      new Promise<void>((resolve) => setTimeout(resolve, 850)),
+      new Promise<void>((resolve) => setTimeout(resolve, 1300)),
     ]).finally(() => {
       window.clearTimeout(safetyTimer);
       finish();

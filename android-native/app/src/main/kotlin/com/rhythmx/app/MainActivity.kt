@@ -59,6 +59,7 @@ import com.rhythmx.app.model.HomeCategory
 import com.rhythmx.app.model.LibraryFilter
 import com.rhythmx.app.ui.RhythmXViewModel
 import com.rhythmx.app.ui.components.BottomChromesDock
+import com.rhythmx.app.ui.components.RhythmPullToRefreshBox
 import com.rhythmx.app.ui.screens.CreateStudioScreen
 import com.rhythmx.app.ui.screens.DownloadsScreen
 import com.rhythmx.app.ui.screens.ExpandedPlayerOverlay
@@ -209,7 +210,14 @@ private fun RhythmXRootApp(vm: RhythmXViewModel) {
             .fillMaxSize()
             .hazeSource(hazeState),
         ) {
-          Crossfade(targetState = catalog.activeTab, animationSpec = tween(200), label = "tabCrossfade") { tab ->
+          RhythmPullToRefreshBox(
+            isRefreshing = catalog.isPullRefreshing,
+            enabled = catalog.activeTab != AppTab.MUSIC_FLOW && !playback.isPlayerExpanded,
+            accentColor = themeColors.accent,
+            onRefresh = { vm.pullToRefresh(catalog.activeTab) },
+            modifier = Modifier.fillMaxSize(),
+          ) {
+            Crossfade(targetState = catalog.activeTab, animationSpec = tween(200), label = "tabCrossfade") { tab ->
         when (tab) {
           AppTab.HOME -> {
             val savedUrlSet = remember(catalog.songs) { catalog.songs.map { it.url.trim().lowercase() }.toSet() }
@@ -433,6 +441,7 @@ private fun RhythmXRootApp(vm: RhythmXViewModel) {
           }
         }
         }
+          }
         }
 
       // Bottom Mini Player + Collapsible SlideTabs Dock
