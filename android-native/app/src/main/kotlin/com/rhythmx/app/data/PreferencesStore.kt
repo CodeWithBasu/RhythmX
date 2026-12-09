@@ -219,6 +219,10 @@ class PreferencesStore(context: Context) {
     get() = prefs.getInt(KEY_NOTIF_CYCLE_INDEX, 0)
     set(value) = prefs.edit { putInt(KEY_NOTIF_CYCLE_INDEX, value) }
 
+  var lastLaunchNotifTag: String
+    get() = prefs.getString(KEY_LAST_LAUNCH_TAG, "").orEmpty()
+    set(value) = prefs.edit { putString(KEY_LAST_LAUNCH_TAG, value) }
+
   // Echo-Music Audio DSP & Playback preferences
   var equalizerEnabled: Boolean
     get() = prefs.getBoolean(KEY_EQ_ENABLED, false)
@@ -424,6 +428,7 @@ class PreferencesStore(context: Context) {
     private const val KEY_LAST_TRENDING_NOTIF_AT = "notif_last_trending_at_ms"
     private const val KEY_NEXT_ALARM_AT_MS = "notif_next_alarm_at_ms"
     private const val KEY_NOTIF_CYCLE_INDEX = "notif_cycle_idx"
+    private const val KEY_LAST_LAUNCH_TAG = "notif_last_launch_tag_v1"
     private const val KEY_EQ_ENABLED = "eq_enabled_v1"
     private const val KEY_EQ_PRESET = "eq_preset_v1"
     private const val KEY_EQ_SIMPLE_MODE = "eq_simple_mode_v1"

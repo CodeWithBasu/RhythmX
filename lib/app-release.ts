@@ -21,19 +21,25 @@ const BASE_PUBLIC_URL = (process.env.NEXT_PUBLIC_BASE_URL || 'https://rhythm-x.v
   .replace(/\/+$/, '');
 
 export const LATEST_ANDROID_RELEASE: AppReleaseMetadata = {
-  latestVersionCode: 14,
-  latestVersionName: '2.3.0',
+  latestVersionCode: 15,
+  latestVersionName: '2.3.1',
   minRequiredVersionCode: 1,
   releasedAt: '2026-12-09',
   apkSizeLabel: '27.1 MB',
-  apkSha256: '8571058e653ef9909ba4b620a814336c6b2e7772facca9f228e2b9318275a71d',
+  apkSha256: '59bfc12e9c7c921c6b89e551cb8b18c73ceeecedf23a3bc83ccc8e5d75a60be1',
   apkUrl: `${BASE_PUBLIC_URL}/downloads/RhythmX.apk`,
   downloadPageUrl: `${BASE_PUBLIC_URL}/listen`,
   summary:
-    'Production-hardened release bringing distributed rate limiting, Play Store compliance, end-to-end Listen Together security, and silky 120Hz Android responsiveness.',
+    'Scheduled Google Play Store Launch Countdown (Jan 1 – Feb 11 Maa Saraswati Puja) notifications plus full v2.3.0 security, rate-limit, and 120Hz performance upgrades.',
   sections: [
     {
-      title: 'What\'s New in v2.3.0',
+      title: 'What\'s New in v2.3.1',
+      items: [
+        'Feb 11 Maa Saraswati Puja Play Store Countdown: Automated milestone notifications starting Jan 1, 2027 (Jan 1 kickoff, 30d/20d/15d/10d milestones, final-week daily countdown, Kal/Tomorrow alert, and Feb 11 Launch Day notification opening Google Play), with a "Preview Feb 11 Launch Countdown" tester in Settings > AI & Smart Alerts.',
+      ],
+    },
+    {
+      title: 'v2.3.0 Security, Legal & 120Hz Smoothness',
       items: [
         '120Hz Silky Smoothness & Battery Win: Offloaded startup catalog/preferences JSON reads and equalizer tuning to background IO dispatchers, gated the 4096-pt FFT audio processor behind active Visualizer display, stabilized lazy scroll keys, and switched pulsing visualizers to GPU transform layers.',
         'Production Security & SHA-256 Verified Updates: Added Google Play compliant app/build hardening (`AndroidKeyStore` AES-256-GCM token encryption, restricted third-party MediaSession controls, OAuth nonces, unexported internal alarm triggers, and cryptographic SHA-256 update verification).',

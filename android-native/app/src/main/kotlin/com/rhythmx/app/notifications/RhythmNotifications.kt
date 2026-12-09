@@ -32,7 +32,9 @@ import com.rhythmx.app.data.RhythmXApi
 import com.rhythmx.app.model.AppUpdateChecker
 import com.rhythmx.app.model.AppUpdateMetadataDto
 import com.rhythmx.app.model.BilingualNotificationCopy
+import com.rhythmx.app.model.LaunchNotificationCopy
 import com.rhythmx.app.model.NotificationContentPlanner
+import com.rhythmx.app.model.PlayLaunchCountdownPlanner
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -49,6 +51,7 @@ object RhythmNotifications {
 
   private const val NOTIFICATION_ID_UPDATE = 2001
   private const val NOTIFICATION_ID_DISCOVERY = 2002
+  private const val NOTIFICATION_ID_PLAY_LAUNCH = 2003
   private const val PERIODIC_WORK_NAME = "rhythmx_periodic_notifications_v2"
   private const val CATCHUP_WORK_NAME = "rhythmx_catchup_notification_v1"
   private const val ALARM_REQUEST_CODE = 3091
@@ -180,6 +183,48 @@ object RhythmNotifications {
 
     return runCatching {
       NotificationManagerCompat.from(ctx).notify(NOTIFICATION_ID_DISCOVERY, notification)
+      true
+    }.getOrDefault(false)
+  }
+
+  fun showPlayLaunchCountdownNotification(
+    ctx: Context,
+    copy: LaunchNotificationCopy,
+    force: Boolean = false,
+  ): Boolean {
+    if (!hasNotificationPermission(ctx)) return false
+    val prefs = PreferencesStore(ctx)
+    if (!force && !prefs.appUpdateNotificationsEnabled && !prefs.trendingMoodNotificationsEnabled) return false
+    if (!force && prefs.lastLaunchNotifTag == copy.tag) return false
+
+    ensureChannels(ctx)
+    val intent = Intent(ctx, MainActivity::class.java).apply {
+      flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+      putExtra(EXTRA_NOTIF_ACTION, copy.action)
+    }
+    val pi = PendingIntent.getActivity(
+      ctx,
+      2003,
+      intent,
+      PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+    )
+
+    val notification = NotificationCompat.Builder(ctx, CHANNEL_UPDATES)
+      .setSmallIcon(R.drawable.ic_notification_rhythmx)
+      .setContentTitle(copy.title)
+      .setContentText(copy.body)
+      .setStyle(NotificationCompat.BigTextStyle().bigText(copy.body))
+      .setPriority(NotificationCompat.PRIORITY_HIGH)
+      .setDefaults(NotificationCompat.DEFAULT_ALL)
+      .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+      .setAutoCancel(true)
+      .setOnlyAlertOnce(!force)
+      .setContentIntent(pi)
+      .build()
+
+    return runCatching {
+      NotificationManagerCompat.from(ctx).notify(NOTIFICATION_ID_PLAY_LAUNCH, notification)
+      if (!force) prefs.lastLaunchNotifTag = copy.tag
       true
     }.getOrDefault(false)
   }
@@ -317,6 +362,11 @@ object RhythmNotifications {
       if (AppUpdateChecker.isUpdateAvailable(BuildConfig.VERSION_CODE, update) && update != null) {
         showUpdateAvailableNotification(ctx, update, force = false)
       }
+    }
+
+    // 1.5. Scheduled Play Store launch countdown (Jan 1 -> Feb 11 Maa Saraswati Puja 2027)
+    PlayLaunchCountdownPlanner.buildScheduledMessage(System.currentTimeMillis())?.let { launchCopy ->
+      showPlayLaunchCountdownNotification(ctx, launchCopy, force = false)
     }
 
     // 2. Periodically surface Hindi + English Trending & Mood-Boost notifications

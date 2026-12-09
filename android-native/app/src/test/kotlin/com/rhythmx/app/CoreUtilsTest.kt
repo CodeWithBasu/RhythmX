@@ -21,7 +21,10 @@ import com.rhythmx.app.model.HomeMixRotation
 import com.rhythmx.app.model.MetadataCleaner
 import com.rhythmx.app.model.NotificationContentPlanner
 import com.rhythmx.app.model.PartySyncEngine
+import com.rhythmx.app.model.PlayLaunchCountdownPlanner
 import com.rhythmx.app.model.SongDto
+import java.util.Calendar
+import java.util.TimeZone
 import com.rhythmx.app.model.TrackRanking
 import com.rhythmx.app.model.categorizeSongs
 import com.rhythmx.app.model.extractPartyRoomId
@@ -32,6 +35,7 @@ import com.rhythmx.app.ui.theme.generateDynamicThemeColors
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -439,5 +443,51 @@ class CoreUtilsTest {
     assertTrue(mixA.take(4).all { it.resolvedArtist.contains("Shreya", ignoreCase = true) })
     assertTrue(mixB.take(4).all { it.resolvedArtist.contains("Shreya", ignoreCase = true) })
     assertNotEquals(mixA.take(4).map { it.id }, mixB.take(4).map { it.id })
+  }
+
+  @Test
+  fun `PlayLaunchCountdownPlanner schedules Jan 1 through Feb 11 Saraswati Puja milestones cleanly`() {
+    val ist = TimeZone.getTimeZone("Asia/Kolkata")
+    fun millisIst(year: Int, month: Int, day: Int, hour: Int = 9): Long =
+      Calendar.getInstance(ist).apply {
+        clear()
+        set(year, month, day, hour, 0, 0)
+      }.timeInMillis
+
+    // Before Jan 1, 2027 -> inactive
+    assertNull(PlayLaunchCountdownPlanner.buildScheduledMessage(millisIst(2026, Calendar.DECEMBER, 9)))
+    assertNull(PlayLaunchCountdownPlanner.buildScheduledMessage(millisIst(2026, Calendar.DECEMBER, 31, 23)))
+
+    // Jan 1, 2027 kickoff -> 41 days remaining
+    val jan1 = PlayLaunchCountdownPlanner.buildScheduledMessage(millisIst(2027, Calendar.JANUARY, 1))
+      ?: error("Expected Jan 1 launch countdown copy")
+    assertEquals("jan1_kickoff", jan1.tag)
+    assertEquals(41, jan1.daysRemaining)
+    assertEquals(PlayLaunchCountdownPlanner.ACTION_COUNTDOWN, jan1.action)
+    assertTrue(jan1.body.contains("Feb 11", ignoreCase = true))
+
+    // Jan 12 milestone -> 30 days remaining
+    val jan12 = PlayLaunchCountdownPlanner.buildScheduledMessage(millisIst(2027, Calendar.JANUARY, 12))
+      ?: error("Expected Jan 12 milestone copy")
+    assertEquals("m_30d", jan12.tag)
+    assertEquals(30, jan12.daysRemaining)
+
+    // Final week daily + Tomorrow + Launch Day
+    val feb4 = PlayLaunchCountdownPlanner.buildScheduledMessage(millisIst(2027, Calendar.FEBRUARY, 4))!!
+    assertEquals("m_7d", feb4.tag)
+    assertEquals(7, feb4.daysRemaining)
+
+    val feb10 = PlayLaunchCountdownPlanner.buildScheduledMessage(millisIst(2027, Calendar.FEBRUARY, 10))!!
+    assertEquals("m_1d", feb10.tag)
+    assertEquals(1, feb10.daysRemaining)
+
+    val feb11 = PlayLaunchCountdownPlanner.buildScheduledMessage(millisIst(2027, Calendar.FEBRUARY, 11))!!
+    assertEquals("live_feb11", feb11.tag)
+    assertEquals(0, feb11.daysRemaining)
+    assertEquals(PlayLaunchCountdownPlanner.ACTION_LIVE, feb11.action)
+    assertTrue(feb11.title.contains("Saraswati Puja", ignoreCase = true))
+
+    // Past 7-day grace window -> inactive again
+    assertNull(PlayLaunchCountdownPlanner.buildScheduledMessage(millisIst(2027, Calendar.FEBRUARY, 25)))
   }
 }

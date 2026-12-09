@@ -1389,6 +1389,13 @@ private fun EchoAiAndAlertsPage(
             ) { Text("Test Update", fontSize = 11.sp, color = Color.White) }
           }
         }
+        if (catalog.notificationsGranted) {
+          OutlinedButton(
+            onClick = vm::triggerTestPlayLaunchNotification,
+            shape = CircleShape,
+            modifier = Modifier.fillMaxWidth(),
+          ) { Text("Preview Feb 11 Launch Countdown", fontSize = 11.sp, color = accentColor) }
+        }
         if (!batteryUnrestricted) {
           OutlinedButton(
             onClick = {

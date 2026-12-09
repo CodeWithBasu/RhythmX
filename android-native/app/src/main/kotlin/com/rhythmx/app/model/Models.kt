@@ -13,6 +13,8 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.intOrNull
 import java.text.Normalizer
+import java.util.Calendar
+import java.util.TimeZone
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
@@ -1143,5 +1145,114 @@ object NotificationContentPlanner {
         songQuery = moodTrack,
       )
     }
+  }
+}
+
+data class LaunchNotificationCopy(
+  val tag: String,
+  val daysRemaining: Int,
+  val title: String,
+  val body: String,
+  val action: String,
+)
+
+/**
+ * Computes milestone countdown alerts from Jan 1, 2027 to the Maa Saraswati Puja
+ * Google Play Store release on Feb 11, 2027 (Asia/Kolkata IST calendar boundaries).
+ */
+object PlayLaunchCountdownPlanner {
+  const val ACTION_COUNTDOWN = "play_launch_countdown"
+  const val ACTION_LIVE = "play_launch_live"
+
+  private val istTz: TimeZone = TimeZone.getTimeZone("Asia/Kolkata")
+
+  private fun epochDayIst(year: Int, monthZeroBased: Int, dayOfMonth: Int): Long {
+    val cal = Calendar.getInstance(istTz).apply {
+      clear()
+      set(year, monthZeroBased, dayOfMonth, 12, 0, 0)
+    }
+    return Math.floorDiv(cal.timeInMillis, 86_400_000L)
+  }
+
+  private fun epochDayFromMillisIst(millis: Long): Long {
+    val cal = Calendar.getInstance(istTz).apply { timeInMillis = millis }
+    return epochDayIst(cal.get(Calendar.YEAR), cal.get(Calendar.MONTH), cal.get(Calendar.DAY_OF_MONTH))
+  }
+
+  fun buildScheduledMessage(nowMs: Long): LaunchNotificationCopy? {
+    val startDay = epochDayIst(2027, Calendar.JANUARY, 1)
+    val launchDay = epochDayIst(2027, Calendar.FEBRUARY, 11)
+    val endDay = launchDay + 7L
+    val today = epochDayFromMillisIst(nowMs)
+    if (today < startDay || today > endDay) return null
+    val daysLeft = (launchDay - today).toInt()
+    return buildForDaysRemaining(daysLeft)
+  }
+
+  fun buildForDaysRemaining(daysLeft: Int): LaunchNotificationCopy = when {
+    daysLeft <= 0 -> LaunchNotificationCopy(
+      tag = "live_feb11",
+      daysRemaining = 0,
+      title = "Happy Saraswati Puja! RhythmX is LIVE on Play Store 🪷🚀",
+      body = "Aaj Maa Saraswati Puja (Feb 11) ke shubh din par RhythmX officially Google Play Store par live hai — tap to view!",
+      action = ACTION_LIVE,
+    )
+    daysLeft == 1 -> LaunchNotificationCopy(
+      tag = "m_1d",
+      daysRemaining = 1,
+      title = "Kal Hai Launch! • Only 1 Day Left for Play Store ⏳✨",
+      body = "Bas 1 din baki! Kal Maa Saraswati Puja (11 Feb 2027) ko RhythmX officially Google Play Store par aa raha hai!",
+      action = ACTION_COUNTDOWN,
+    )
+    daysLeft in 2..7 -> LaunchNotificationCopy(
+      tag = "m_${daysLeft}d",
+      daysRemaining = daysLeft,
+      title = if (daysLeft == 7) {
+        "1 Week Left! • RhythmX Play Store Launch Feb 11 🚀"
+      } else {
+        "Only $daysLeft Days Left! • Play Store Launch Countdown 🔥"
+      },
+      body = "Bas $daysLeft din baki! Pre-release checks chal rahe hain — Maa Saraswati Puja (11 Feb 2027) ko Play Store launch!",
+      action = ACTION_COUNTDOWN,
+    )
+    daysLeft in 8..10 -> LaunchNotificationCopy(
+      tag = "m_10d",
+      daysRemaining = daysLeft,
+      title = "$daysLeft Days Left • RhythmX Launches Feb 11 on Play Store 🎧",
+      body = "Launch month aa gaya! Maa Saraswati Puja (11 Feb 2027) ko RhythmX official release hoga Google Play Store par.",
+      action = ACTION_COUNTDOWN,
+    )
+    daysLeft in 11..15 -> LaunchNotificationCopy(
+      tag = "m_15d",
+      daysRemaining = daysLeft,
+      title = "$daysLeft Days to Go • RhythmX Coming to Google Play ✨",
+      body = "Pre-launch countdown! Bas $daysLeft din mein Maa Saraswati Puja (11 Feb) ko Google Play Store par milte hain.",
+      action = ACTION_COUNTDOWN,
+    )
+    daysLeft in 16..20 -> LaunchNotificationCopy(
+      tag = "m_20d",
+      daysRemaining = daysLeft,
+      title = "$daysLeft Days Left • Play Store Release Preparing 🚀",
+      body = "Google Play pre-release & testing period active hai — 11 Feb (Maa Saraswati Puja) ko public release!",
+      action = ACTION_COUNTDOWN,
+    )
+    daysLeft in 21..30 -> LaunchNotificationCopy(
+      tag = "m_30d",
+      daysRemaining = daysLeft,
+      title = "$daysLeft Days Left • RhythmX on Google Play Store Soon 💛",
+      body = "Pre-release tayyari chal rahi hai! Official RhythmX Google Play Store launch on Feb 11, 2027 (Saraswati Puja).",
+      action = ACTION_COUNTDOWN,
+    )
+    else -> LaunchNotificationCopy(
+      tag = "jan1_kickoff",
+      daysRemaining = daysLeft,
+      title = if (daysLeft >= 40) {
+        "Happy New Year! RhythmX Play Store Launch • Feb 11 🚀"
+      } else {
+        "$daysLeft Days Left • RhythmX Play Store Launch Feb 11 🚀"
+      },
+      body = "Official countdown shuru! RhythmX Maa Saraswati Puja (Feb 11, 2027) ko Google Play Store par launch hone ja raha hai — stay tuned!",
+      action = ACTION_COUNTDOWN,
+    )
   }
 }

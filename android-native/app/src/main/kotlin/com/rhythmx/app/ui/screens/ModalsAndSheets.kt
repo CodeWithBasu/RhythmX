@@ -1228,6 +1228,15 @@ private fun SettingsSheetContent(
                 }
               }
             }
+            if (catalog.notificationsGranted) {
+              OutlinedButton(
+                onClick = vm::triggerTestPlayLaunchNotification,
+                shape = CircleShape,
+                modifier = Modifier.fillMaxWidth(),
+              ) {
+                Text("Preview Feb 11 Launch Countdown", fontSize = 11.sp, color = accentColor)
+              }
+            }
           }
 
           OutlinedButton(

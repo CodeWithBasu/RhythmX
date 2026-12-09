@@ -33,6 +33,7 @@ import com.rhythmx.app.data.RhythmXApi
 import com.rhythmx.app.data.StreamingQuality
 import com.rhythmx.app.model.AppTab
 import com.rhythmx.app.model.AppUpdateChecker
+import com.rhythmx.app.model.PlayLaunchCountdownPlanner
 import com.rhythmx.app.model.AppUpdateMetadataDto
 import com.rhythmx.app.model.ArtistAlbumDto
 import com.rhythmx.app.model.ArtistProfileDto
@@ -2432,6 +2433,14 @@ class RhythmXViewModel(application: Application) : AndroidViewModel(application)
             playSong(moodPool.first(), moodPool, openExpanded = false)
           }
         }
+        PlayLaunchCountdownPlanner.ACTION_COUNTDOWN -> {
+          _catalog.update { it.copy(activeTab = AppTab.HOME) }
+          showToast("Launching on Google Play Store: Feb 11 (Maa Saraswati Puja)!")
+        }
+        PlayLaunchCountdownPlanner.ACTION_LIVE -> {
+          showToast("Happy Saraswati Puja! Opening RhythmX on Google Play 🪷")
+          openPlayStoreListing(getApplication())
+        }
       }
     }
     val data = intent?.data ?: return
@@ -2716,6 +2725,29 @@ class RhythmXViewModel(application: Application) : AndroidViewModel(application)
       } else {
         showToast("Enable notifications in Android Settings for RhythmX")
       }
+    }
+  }
+
+  private var launchPreviewIndex = 0
+
+  fun triggerTestPlayLaunchNotification() {
+    val ctx = getApplication<Application>()
+    if (!RhythmNotifications.hasNotificationPermission(ctx)) {
+      _modals.update { it.copy(showNotificationConsentDialog = true) }
+      return
+    }
+    val previewDays = listOf(41, 1, 0)[launchPreviewIndex % 3]
+    val copy = PlayLaunchCountdownPlanner.buildForDaysRemaining(previewDays)
+    if (RhythmNotifications.showPlayLaunchCountdownNotification(ctx, copy, force = true)) {
+      launchPreviewIndex = (launchPreviewIndex + 1) % 3
+      val label = when (previewDays) {
+        41 -> "Jan 1 Kickoff (41d)"
+        1 -> "Feb 10 Tomorrow (1d)"
+        else -> "Feb 11 Saraswati Puja Launch"
+      }
+      showToast("Preview sent: $label • tap again for next stage")
+    } else {
+      showToast("Enable notifications in Android Settings for RhythmX")
     }
   }
 
