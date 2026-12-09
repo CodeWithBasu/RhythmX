@@ -126,7 +126,8 @@ fun LoadingPulseScreen(accentColor: Color = RhythmRose) {
               Box(
                 modifier = Modifier
                   .width(3.5.dp)
-                  .height((baseH * frac).dp)
+                  .height(baseH.dp)
+                  .graphicsLayer { scaleY = frac }
                   .clip(CircleShape)
                   .background(
                     Brush.verticalGradient(

@@ -1,6 +1,13 @@
 import { NextResponse } from 'next/server';
 import { decryptDesEcbBase64 } from '@/lib/des-ecb';
 import { handleCorsPreflight, withCors } from '@/lib/api-utils';
+import { runSingleFlight } from '@/lib/security';
+import {
+  applyRateLimit,
+  attachRateLimitHeaders,
+  RATE_LIMIT_POLICIES,
+  rateLimitExceededResponse,
+} from '@/lib/rate-limit';
 import { LRUCache } from 'lru-cache';
 
 export const dynamic = 'force-dynamic';
@@ -15,6 +22,7 @@ const artistCache = new LRUCache<string, any>({
   max: 250,
   ttl: 1000 * 60 * 15,
 });
+const inflightArtist = new Map<string, Promise<any>>();
 
 function decodeEntities(raw: unknown): string {
   const s = typeof raw === 'string' ? raw : '';
@@ -218,157 +226,197 @@ async function fetchSaavnArtistRawById(targetId: string, page: number) {
 
 export async function GET(request: Request) {
   try {
-    const { searchParams } = new URL(request.url);
-    const query = (searchParams.get('q') || '').trim();
-    const artistId = (searchParams.get('id') || '').trim();
-    const artistName = (searchParams.get('name') || '').trim();
-    const albumId = (searchParams.get('albumId') || '').trim();
-    const page = Math.max(0, Number(searchParams.get('page') || 0) || 0);
+    const rl = await applyRateLimit(request, RATE_LIMIT_POLICIES.ARTIST);
+    if (!rl.allowed) {
+      return rateLimitExceededResponse(request, rl);
+    }
 
-    // 1. Album tracks lookup (for clicking Latest Releases / Top Albums / Singles)
+    const { searchParams } = new URL(request.url);
+    const query = (searchParams.get('q') || '').trim().slice(0, 80);
+    const artistId = (searchParams.get('id') || '').trim().slice(0, 40);
+    const artistName = (searchParams.get('name') || '').trim().slice(0, 80);
+    const albumId = (searchParams.get('albumId') || '').trim().slice(0, 40);
+    const page = Math.min(5, Math.max(0, Number(searchParams.get('page') || 0) || 0));
+
+    // 1. Album tracks lookup
     if (albumId) {
       const cacheKey = `album:${albumId}`;
       const cached = artistCache.get(cacheKey);
-      if (cached) return withEdgeCache(request, cached);
+      if (cached) return attachRateLimitHeaders(withEdgeCache(request, cached), rl);
 
-      const res = await fetch(
-        `https://www.jiosaavn.com/api.php?__call=content.getAlbumDetails&_format=json&_marker=0&api_version=4&ctx=web6dot0&albumid=${encodeURIComponent(albumId)}`,
-        { headers: SAAVN_HEADERS, signal: AbortSignal.timeout(3500) }
-      );
-      const data = res.ok ? await res.json().catch(() => null) : null;
-      const list = Array.isArray(data?.list) ? data.list : Array.isArray(data?.songs) ? data.songs : [];
-      const tracks = list.map(parseSaavnSong).filter(Boolean);
-      const payload = { tracks };
-      if (tracks.length > 0) artistCache.set(cacheKey, payload);
-      return withEdgeCache(request, payload);
+      const payload = await runSingleFlight(inflightArtist, cacheKey, async () => {
+        const res = await fetch(
+          `https://www.jiosaavn.com/api.php?__call=content.getAlbumDetails&_format=json&_marker=0&api_version=4&ctx=web6dot0&albumid=${encodeURIComponent(albumId)}`,
+          { headers: SAAVN_HEADERS, signal: AbortSignal.timeout(3500) }
+        );
+        const data = res.ok ? await res.json().catch(() => null) : null;
+        const list = Array.isArray(data?.list) ? data.list : Array.isArray(data?.songs) ? data.songs : [];
+        const tracks = list.map(parseSaavnSong).filter(Boolean);
+        const out = { tracks };
+        if (tracks.length > 0) artistCache.set(cacheKey, out);
+        return out;
+      });
+      return attachRateLimitHeaders(withEdgeCache(request, payload), rl);
     }
 
     // 2. Artist search mode
     if (query && !artistId && !artistName) {
       const cacheKey = `search:${query.toLowerCase()}`;
       const cached = artistCache.get(cacheKey);
-      if (cached) return withEdgeCache(request, cached);
+      if (cached) return attachRateLimitHeaders(withEdgeCache(request, cached), rl);
 
-      const artists = await searchSaavnArtists(query);
-      const payload = { artists };
-      if (artists.length > 0) artistCache.set(cacheKey, payload);
-      return withEdgeCache(request, payload);
+      const payload = await runSingleFlight(inflightArtist, cacheKey, async () => {
+        const artists = await searchSaavnArtists(query);
+        const out = { artists };
+        if (artists.length > 0) artistCache.set(cacheKey, out);
+        else artistCache.set(cacheKey, out, { ttl: 1000 * 60 * 2 });
+        return out;
+      });
+      return attachRateLimitHeaders(withEdgeCache(request, payload), rl);
     }
 
-    // 3. Full Artist Profile mode (smart resolution for multi-artist credits like "Composer, Singer")
-    let targetId = artistId;
-    let resolvedSearchName = artistName;
-    const splitTokens = artistName ? splitArtistCandidates(artistName) : [];
-    const lookupQueries = splitTokens.length > 1
-      ? [artistName, ...splitTokens.slice(0, 3)]
-      : artistName
-        ? [artistName]
+    const reqKey = `profileReq:${artistId}:${artistName.toLowerCase()}:p${page}`;
+    const cachedReq = artistCache.get(reqKey);
+    if (cachedReq) {
+      if (cachedReq.__notFound) {
+        return attachRateLimitHeaders(
+          withCors(request, NextResponse.json({ profile: null }, { status: 404 })),
+          rl
+        );
+      }
+      return attachRateLimitHeaders(withEdgeCache(request, cachedReq), rl);
+    }
+
+    const resultPayload = await runSingleFlight(inflightArtist, reqKey, async () => {
+      // 3. Full Artist Profile mode
+      let targetId = artistId;
+      let resolvedSearchName = artistName;
+      const splitTokens = artistName ? splitArtistCandidates(artistName) : [];
+      const lookupQueries = splitTokens.length > 1
+        ? [artistName, ...splitTokens.slice(0, 3)]
+        : artistName
+          ? [artistName]
+          : [];
+
+      if (!targetId && lookupQueries.length > 0) {
+        const searchBatches = await Promise.all(lookupQueries.map((q) => searchSaavnArtists(q)));
+        const allCandidates = searchBatches.flat().filter((c) => c?.id);
+        const preferred =
+          allCandidates.find((c) => Boolean(c.imageUrl) && c.isVerified) ||
+          allCandidates.find((c) => Boolean(c.imageUrl) && !c.name.includes(',') && !c.name.includes('&')) ||
+          allCandidates.find((c) => Boolean(c.imageUrl)) ||
+          allCandidates[0];
+        if (preferred) {
+          targetId = preferred.id;
+          resolvedSearchName = preferred.name;
+        }
+      }
+
+      if (!targetId) {
+        artistCache.set(reqKey, { __notFound: true }, { ttl: 1000 * 60 * 2 });
+        return null;
+      }
+
+      const cacheKey = `profile:${targetId}:p${page}`;
+      const cached = artistCache.get(cacheKey);
+      if (cached) {
+        artistCache.set(reqKey, cached);
+        return cached;
+      }
+
+      const wikiNameHint = resolvedSearchName || artistName;
+      const wikiPrefetchPromise = page === 0 && wikiNameHint ? fetchWikiArtistBio(wikiNameHint) : Promise.resolve(null);
+      let [data, prefetchedWiki] = await Promise.all([
+        fetchSaavnArtistRawById(targetId, page),
+        wikiPrefetchPromise,
+      ]);
+
+      if (
+        page === 0 &&
+        splitTokens.length > 1 &&
+        (!data || !Array.isArray(data.topSongs) || data.topSongs.length === 0)
+      ) {
+        const soloBatches = await Promise.all(splitTokens.slice(0, 3).map((q) => searchSaavnArtists(q)));
+        const soloCand =
+          soloBatches.flat().find((c) => Boolean(c.imageUrl) && c.id !== targetId && c.isVerified) ||
+          soloBatches.flat().find((c) => Boolean(c.imageUrl) && c.id !== targetId);
+        if (soloCand) {
+          const soloData = await fetchSaavnArtistRawById(soloCand.id, 0);
+          if (soloData?.name) {
+            targetId = soloCand.id;
+            data = soloData;
+            prefetchedWiki = await fetchWikiArtistBio(decodeEntities(soloData.name));
+          }
+        }
+      }
+
+      if (!data || !data.name) {
+        artistCache.set(reqKey, { __notFound: true }, { ttl: 1000 * 60 * 2 });
+        return null;
+      }
+
+      const topSongs = Array.isArray(data.topSongs) ? data.topSongs.map(parseSaavnSong).filter(Boolean) : [];
+      const latestReleases = Array.isArray(data.latest_release)
+        ? data.latest_release.map((a: any) => parseAlbumItem(a, false)).filter(Boolean)
+        : [];
+      const topAlbums = Array.isArray(data.topAlbums)
+        ? data.topAlbums.map((a: any) => parseAlbumItem(a, false)).filter(Boolean)
+        : [];
+      const singles = Array.isArray(data.singles)
+        ? data.singles.map((a: any) => parseAlbumItem(a, true)).filter(Boolean)
         : [];
 
-    if (!targetId && lookupQueries.length > 0) {
-      const searchBatches = await Promise.all(lookupQueries.map((q) => searchSaavnArtists(q)));
-      const allCandidates = searchBatches.flat().filter((c) => c?.id);
-      const preferred =
-        allCandidates.find((c) => Boolean(c.imageUrl) && c.isVerified) ||
-        allCandidates.find((c) => Boolean(c.imageUrl) && !c.name.includes(',') && !c.name.includes('&')) ||
-        allCandidates.find((c) => Boolean(c.imageUrl)) ||
-        allCandidates[0];
-      if (preferred) {
-        targetId = preferred.id;
-        resolvedSearchName = preferred.name;
-      }
-    }
-
-    if (!targetId) {
-      return withCors(request, NextResponse.json({ profile: null }, { status: 404 }));
-    }
-
-    const cacheKey = `profile:${targetId}:p${page}`;
-    const cached = artistCache.get(cacheKey);
-    if (cached) return withEdgeCache(request, cached);
-
-    const wikiNameHint = resolvedSearchName || artistName;
-    const wikiPrefetchPromise = page === 0 && wikiNameHint ? fetchWikiArtistBio(wikiNameHint) : Promise.resolve(null);
-    let [data, prefetchedWiki] = await Promise.all([
-      fetchSaavnArtistRawById(targetId, page),
-      wikiPrefetchPromise,
-    ]);
-
-    // If direct ID returned an empty collaboration shell (0 songs & placeholder logo), recover solo lead artist
-    if (
-      page === 0 &&
-      splitTokens.length > 1 &&
-      (!data || !Array.isArray(data.topSongs) || data.topSongs.length === 0)
-    ) {
-      const soloBatches = await Promise.all(splitTokens.slice(0, 3).map((q) => searchSaavnArtists(q)));
-      const soloCand =
-        soloBatches.flat().find((c) => Boolean(c.imageUrl) && c.id !== targetId && c.isVerified) ||
-        soloBatches.flat().find((c) => Boolean(c.imageUrl) && c.id !== targetId);
-      if (soloCand) {
-        const soloData = await fetchSaavnArtistRawById(soloCand.id, 0);
-        if (soloData?.name) {
-          targetId = soloCand.id;
-          data = soloData;
-          prefetchedWiki = await fetchWikiArtistBio(decodeEntities(soloData.name));
+      let bioText: string | null = null;
+      if (typeof data.bio === 'string' && data.bio.trim() && data.bio.trim() !== '[]') {
+        try {
+          const parsedBio = JSON.parse(data.bio);
+          if (Array.isArray(parsedBio) && parsedBio[0]?.text) {
+            bioText = decodeEntities(parsedBio.map((p: any) => p?.text).filter(Boolean).join('\n\n'));
+          }
+        } catch {
+          bioText = decodeEntities(data.bio);
         }
       }
-    }
-
-    if (!data || !data.name) {
-      return withCors(request, NextResponse.json({ profile: null }, { status: 404 }));
-    }
-
-    const topSongs = Array.isArray(data.topSongs) ? data.topSongs.map(parseSaavnSong).filter(Boolean) : [];
-    const latestReleases = Array.isArray(data.latest_release)
-      ? data.latest_release.map((a: any) => parseAlbumItem(a, false)).filter(Boolean)
-      : [];
-    const topAlbums = Array.isArray(data.topAlbums)
-      ? data.topAlbums.map((a: any) => parseAlbumItem(a, false)).filter(Boolean)
-      : [];
-    const singles = Array.isArray(data.singles)
-      ? data.singles.map((a: any) => parseAlbumItem(a, true)).filter(Boolean)
-      : [];
-
-    let bioText: string | null = null;
-    if (typeof data.bio === 'string' && data.bio.trim() && data.bio.trim() !== '[]') {
-      try {
-        const parsedBio = JSON.parse(data.bio);
-        if (Array.isArray(parsedBio) && parsedBio[0]?.text) {
-          bioText = decodeEntities(parsedBio.map((p: any) => p?.text).filter(Boolean).join('\n\n'));
-        }
-      } catch {
-        bioText = decodeEntities(data.bio);
+      if (!bioText && page === 0) {
+        bioText = prefetchedWiki || (await fetchWikiArtistBio(decodeEntities(data.name)));
       }
-    }
-    if (!bioText && page === 0) {
-      bioText = prefetchedWiki || (await fetchWikiArtistBio(decodeEntities(data.name)));
+
+      const profile = {
+        id: String(data.artistId || targetId),
+        name: decodeEntities(data.name),
+        imageUrl: toHdImage(data.image),
+        subtitle: decodeEntities(data.subtitle || 'Artist'),
+        followerCount: String(data.follower_count || ''),
+        monthlyListeners: String(data.fan_count || ''),
+        isVerified: Boolean(data.isVerified),
+        dominantLanguage: decodeEntities(data.dominantLanguage || ''),
+        bio: bioText,
+        dob: typeof data.dob === 'string' && data.dob.trim() ? data.dob.trim() : null,
+        shareUrl: data?.urls?.overview || data?.urls?.songs || null,
+        availableLanguages: Array.isArray(data.availableLanguages)
+          ? data.availableLanguages.filter((l: any) => typeof l === 'string' && l !== 'unknown').slice(0, 8)
+          : [],
+        topSongs,
+        latestReleases,
+        topAlbums,
+        singles,
+        hasMoreSongs: topSongs.length >= (page === 0 ? 20 : 25),
+      };
+
+      const out = { profile };
+      artistCache.set(cacheKey, out);
+      artistCache.set(reqKey, out);
+      return out;
+    });
+
+    if (!resultPayload) {
+      return attachRateLimitHeaders(
+        withCors(request, NextResponse.json({ profile: null }, { status: 404 })),
+        rl
+      );
     }
 
-    const profile = {
-      id: String(data.artistId || targetId),
-      name: decodeEntities(data.name),
-      imageUrl: toHdImage(data.image),
-      subtitle: decodeEntities(data.subtitle || 'Artist'),
-      followerCount: String(data.follower_count || ''),
-      monthlyListeners: String(data.fan_count || ''),
-      isVerified: Boolean(data.isVerified),
-      dominantLanguage: decodeEntities(data.dominantLanguage || ''),
-      bio: bioText,
-      dob: typeof data.dob === 'string' && data.dob.trim() ? data.dob.trim() : null,
-      shareUrl: data?.urls?.overview || data?.urls?.songs || null,
-      availableLanguages: Array.isArray(data.availableLanguages)
-        ? data.availableLanguages.filter((l: any) => typeof l === 'string' && l !== 'unknown').slice(0, 8)
-        : [],
-      topSongs,
-      latestReleases,
-      topAlbums,
-      singles,
-      hasMoreSongs: topSongs.length >= (page === 0 ? 20 : 25),
-    };
-
-    const payload = { profile };
-    artistCache.set(cacheKey, payload);
-    return withEdgeCache(request, payload);
+    return attachRateLimitHeaders(withEdgeCache(request, resultPayload), rl);
   } catch (err) {
     console.error('[API] GET /api/artist error:', err);
     return withCors(request, NextResponse.json({ profile: null, error: 'Artist lookup failed.' }, { status: 500 }));

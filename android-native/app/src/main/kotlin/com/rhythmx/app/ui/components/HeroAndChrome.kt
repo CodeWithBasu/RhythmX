@@ -535,16 +535,16 @@ fun HeroMoodCarousel(
       ) {
         repeat(count) { index ->
           val active = activeDot == index
-          val dotW by animateFloatAsState(
-            targetValue = if (active) 16f else 5f,
+          val dotScaleX by animateFloatAsState(
+            targetValue = if (active) 3.2f else 1f,
             animationSpec = spring(dampingRatio = 0.82f, stiffness = 320f),
-            label = "dotW$index",
+            label = "dotScale$index",
           )
           Box(
             modifier = Modifier
-              .padding(horizontal = 2.dp)
-              .height(5.dp)
-              .width(dotW.dp)
+              .padding(horizontal = if (active) 6.dp else 2.dp)
+              .size(5.dp)
+              .graphicsLayer { scaleX = dotScaleX }
               .clip(CircleShape)
               .background(if (active) RhythmRose else Color.White.copy(alpha = 0.28f)),
           )

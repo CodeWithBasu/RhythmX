@@ -463,7 +463,7 @@ private fun PartySyncSheetContent(
           .padding(10.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
       ) {
-        itemsIndexed(party.chatMessages, key = { idx, msg -> "chat-$idx-${msg.id}" }) { _, msg ->
+        itemsIndexed(party.chatMessages, key = { idx, msg -> "chat-$idx-${msg.id}" }, contentType = { _, _ -> "chat-msg" }) { _, msg ->
           Text(
             text = "${msg.author}: ${msg.text}",
             color = if (msg.sender == "user") accentColor else Color.White,
@@ -1493,7 +1493,7 @@ private fun QueueSheetContent(
     }
     Spacer(Modifier.height(10.dp))
     LazyColumn(modifier = Modifier.fillMaxWidth().heightIn(max = 380.dp)) {
-      itemsIndexed(playback.queue, key = { idx, s -> "q-$idx-${s.songKey}" }) { _, s ->
+      itemsIndexed(playback.queue, key = { idx, s -> "q-$idx-${s.songKey}" }, contentType = { _, _ -> "queue-row" }) { _, s ->
         val active = playback.currentSong?.songKey == s.songKey
         Row(
           modifier = Modifier

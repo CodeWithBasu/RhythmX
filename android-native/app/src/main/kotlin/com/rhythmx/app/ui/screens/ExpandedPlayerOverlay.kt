@@ -1005,7 +1005,11 @@ private fun LyricsStageView(
           contentPadding = PaddingValues(top = 24.dp, bottom = 92.dp),
           verticalArrangement = Arrangement.spacedBy(13.dp),
         ) {
-          itemsIndexed(state.lyrics) { idx, line ->
+          itemsIndexed(
+            items = state.lyrics,
+            key = { idx, line -> "${idx}_${line.timeSec}_${line.text.hashCode()}" },
+            contentType = { _, _ -> "lyric_line" },
+          ) { idx, line ->
             val isCurrent = idx == state.activeLyricIndex
             val near = state.activeLyricIndex >= 0 && kotlin.math.abs(idx - state.activeLyricIndex) <= 2
             Text(

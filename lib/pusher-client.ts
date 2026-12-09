@@ -2,6 +2,23 @@ import PusherClient from 'pusher-js';
 import { API_BASE } from '@/lib/api-base';
 
 let pusherClientInstance: PusherClient | null = null;
+const authHeaders: Record<string, string> = {};
+
+export function setPusherJoinToken(joinToken: string | null) {
+  if (joinToken && joinToken.trim()) {
+    authHeaders['x-party-join'] = joinToken.trim();
+  } else {
+    delete authHeaders['x-party-join'];
+  }
+}
+
+export function setPusherBearerToken(token: string | null) {
+  if (token && token.trim()) {
+    authHeaders['Authorization'] = `Bearer ${token.trim()}`;
+  } else {
+    delete authHeaders['Authorization'];
+  }
+}
 
 export const getPusherClient = () => {
   if (!pusherClientInstance) {
@@ -12,7 +29,11 @@ export const getPusherClient = () => {
     }
     pusherClientInstance = new PusherClient(key, {
       cluster,
-      authEndpoint: `${API_BASE}/api/pusher/auth`,
+      channelAuthorization: {
+        endpoint: `${API_BASE}/api/pusher/auth`,
+        transport: 'ajax',
+        headersProvider: () => ({ ...authHeaders }),
+      },
     });
   }
   return pusherClientInstance;

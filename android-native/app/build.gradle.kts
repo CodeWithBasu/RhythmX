@@ -31,8 +31,8 @@ android {
     applicationId = "com.rhythmx.app"
     minSdk = 24
     targetSdk = 36
-    versionCode = 13
-    versionName = "2.2.0"
+    versionCode = 14
+    versionName = "2.3.0"
 
     buildConfigField("String", "API_BASE_URL", "\"${envOrDotEnv("NEXT_PUBLIC_BASE_URL", "https://rhythm-x.vercel.app")}\"")
     buildConfigField("String", "CLOUDINARY_CLOUD_NAME", "\"${envOrDotEnv("NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME", "dlmpk5juu")}\"")
@@ -52,8 +52,23 @@ android {
     }
   }
 
+  flavorDimensions += "distribution"
+  productFlavors {
+    create("direct") {
+      dimension = "distribution"
+      buildConfigField("boolean", "ALLOW_SELF_UPDATE_APK", "true")
+      buildConfigField("boolean", "ENABLE_DIRECT_SCRAPER", "true")
+    }
+    create("play") {
+      dimension = "distribution"
+      buildConfigField("boolean", "ALLOW_SELF_UPDATE_APK", "false")
+      buildConfigField("boolean", "ENABLE_DIRECT_SCRAPER", "false")
+    }
+  }
+
   buildTypes {
     release {
+      isDebuggable = false
       isMinifyEnabled = true
       isShrinkResources = true
       proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
@@ -84,6 +99,26 @@ android {
 
 kotlin {
   jvmToolchain(17)
+}
+
+gradle.taskGraph.whenReady {
+  val buildingReleaseArtifact = allTasks.any { task ->
+    task.project == project &&
+      (task.name.startsWith("assemble") || task.name.startsWith("bundle")) &&
+      task.name.endsWith("Release")
+  }
+  if (buildingReleaseArtifact) {
+    val storeOk = !releaseStorePath.isNullOrBlank() &&
+      file(releaseStorePath).exists() &&
+      !releaseStorePassword.isNullOrBlank() &&
+      !releaseKeyAlias.isNullOrBlank() &&
+      !releaseKeyPassword.isNullOrBlank()
+    if (!storeOk) {
+      throw GradleException(
+        "Refusing to build an unsigned Release APK/AAB. Configure android-native/keystore.properties or ANDROID_KEYSTORE_* env variables.",
+      )
+    }
+  }
 }
 
 dependencies {

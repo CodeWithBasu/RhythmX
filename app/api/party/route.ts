@@ -5,17 +5,20 @@ import clientPromise, { ensureIndexes } from '@/lib/mongodb';
 import { pusherServer } from '@/lib/pusher-server';
 import {
   ALLOWED_MEDIA_URL_PATTERN,
-  createRateLimiter,
-  getClientIp,
   handleCorsPreflight,
   isValidObjectId,
   safeSecretEqual,
   withCors,
 } from '@/lib/api-utils';
+import { readJsonBody, signPartyJoinToken } from '@/lib/security';
+import {
+  applyRateLimit,
+  attachRateLimitHeaders,
+  RATE_LIMIT_POLICIES,
+  rateLimitExceededResponse,
+} from '@/lib/rate-limit';
 
 export const dynamic = 'force-dynamic';
-
-const partyCreateLimiter = createRateLimiter(1000, 10 * 60 * 1000);
 
 function sanitizePartySong(raw: any) {
   if (!raw || typeof raw !== 'object') return null;
@@ -40,14 +43,22 @@ export async function OPTIONS(request: Request) {
 
 export async function GET(request: Request) {
   try {
+    const rl = await applyRateLimit(request, RATE_LIMIT_POLICIES.PARTY_READ);
+    if (!rl.allowed) {
+      return rateLimitExceededResponse(request, rl);
+    }
+
     const { searchParams } = new URL(request.url);
     if (searchParams.get('ping') === '1') {
-      return withCors(
-        request,
-        NextResponse.json(
-          { serverTime: Date.now() },
-          { headers: { 'Cache-Control': 'no-store' } }
-        )
+      return attachRateLimitHeaders(
+        withCors(
+          request,
+          NextResponse.json(
+            { serverTime: Date.now() },
+            { headers: { 'Cache-Control': 'no-store' } }
+          )
+        ),
+        rl
       );
     }
 
@@ -66,6 +77,12 @@ export async function GET(request: Request) {
       return withCors(request, NextResponse.json({ error: 'Party not found' }, { status: 404 }));
     }
 
+    const { joinSecret, ...publicParty } = party as Record<string, any>;
+    const joinToken =
+      typeof joinSecret === 'string' && joinSecret
+        ? signPartyJoinToken(party._id.toString(), joinSecret)
+        : undefined;
+
     const updatedAtMs =
       party.updatedAt instanceof Date
         ? party.updatedAt.getTime()
@@ -73,14 +90,21 @@ export async function GET(request: Request) {
         ? party.updatedAt
         : Date.now();
 
-    return withCors(
-      request,
-      NextResponse.json({
-        ...party,
-        id: party._id.toString(),
-        updatedAt: updatedAtMs,
-        serverTime: Date.now(),
-      })
+    return attachRateLimitHeaders(
+      withCors(
+        request,
+        NextResponse.json(
+          {
+            ...publicParty,
+            id: party._id.toString(),
+            ...(joinToken ? { joinToken } : {}),
+            updatedAt: updatedAtMs,
+            serverTime: Date.now(),
+          },
+          { headers: { 'Cache-Control': 'no-store' } }
+        )
+      ),
+      rl
     );
   } catch (e) {
     console.error('GET Party Error:', e);
@@ -90,14 +114,21 @@ export async function GET(request: Request) {
 
 export async function POST(request: Request) {
   try {
-    if (partyCreateLimiter.checkAndIncrement(getClientIp(request), 30)) {
-      return withCors(
+    const rl = await applyRateLimit(request, RATE_LIMIT_POLICIES.PARTY_CREATE);
+    if (!rl.allowed) {
+      return rateLimitExceededResponse(
         request,
-        NextResponse.json({ error: 'Too many party rooms created. Please slow down.' }, { status: 429 })
+        rl,
+        'Too many party rooms created. Please slow down.'
       );
     }
 
-    const body = await request.json();
+    const parsed = await readJsonBody(request, 64 * 1024);
+    if (!parsed.ok) {
+      return withCors(request, NextResponse.json({ error: parsed.error }, { status: parsed.status }));
+    }
+    const body = parsed.data as Record<string, any>;
+
     const rawUrl = typeof body?.song?.url === 'string' ? body.song.url.trim() : '';
     if (rawUrl.startsWith('blob:')) {
       return withCors(
@@ -119,26 +150,35 @@ export async function POST(request: Request) {
     const currentTime = Math.max(0, Math.min(86400, Number(body?.currentTime) || 0));
     const isPlaying = Boolean(body?.isPlaying);
     const hostKey = randomBytes(16).toString('hex');
+    const joinSecret = randomBytes(16).toString('hex');
 
     const client = await clientPromise;
     const db = client.db('RhythmX');
-    void ensureIndexes(db);
+    await ensureIndexes(db);
 
     const result = await db.collection('parties').insertOne({
       song,
       currentTime,
       isPlaying,
       hostKey,
+      joinSecret,
       updatedAt: new Date(),
     });
 
-    return withCors(
-      request,
-      NextResponse.json({
-        id: result.insertedId.toString(),
-        hostKey,
-        serverTime: Date.now(),
-      })
+    const id = result.insertedId.toString();
+    const joinToken = signPartyJoinToken(id, joinSecret);
+
+    return attachRateLimitHeaders(
+      withCors(
+        request,
+        NextResponse.json({
+          id,
+          hostKey,
+          joinToken,
+          serverTime: Date.now(),
+        })
+      ),
+      rl
     );
   } catch (e) {
     console.error('POST Party Error:', e);
@@ -148,7 +188,17 @@ export async function POST(request: Request) {
 
 export async function PUT(request: Request) {
   try {
-    const body = await request.json();
+    const rl = await applyRateLimit(request, RATE_LIMIT_POLICIES.PARTY_SYNC);
+    if (!rl.allowed) {
+      return rateLimitExceededResponse(request, rl);
+    }
+
+    const parsed = await readJsonBody(request, 64 * 1024);
+    if (!parsed.ok) {
+      return withCors(request, NextResponse.json({ error: parsed.error }, { status: parsed.status }));
+    }
+    const body = parsed.data as Record<string, any>;
+
     const id = body?.id;
     if (!isValidObjectId(id)) {
       return withCors(request, NextResponse.json({ error: 'Invalid party ID' }, { status: 400 }));
@@ -185,9 +235,10 @@ export async function PUT(request: Request) {
     }
 
     if (
-      typeof existing.hostKey === 'string' &&
-      existing.hostKey &&
-      (!providedHostKey || !safeSecretEqual(providedHostKey, existing.hostKey))
+      typeof existing.hostKey !== 'string' ||
+      !existing.hostKey ||
+      !providedHostKey ||
+      !safeSecretEqual(providedHostKey, existing.hostKey)
     ) {
       return withCors(
         request,
@@ -220,13 +271,16 @@ export async function PUT(request: Request) {
       console.error('Pusher trigger error:', err);
     }
 
-    return withCors(
-      request,
-      NextResponse.json({
-        success: true,
-        updatedAt: anchorTimeMs,
-        serverTime: Date.now(),
-      })
+    return attachRateLimitHeaders(
+      withCors(
+        request,
+        NextResponse.json({
+          success: true,
+          updatedAt: anchorTimeMs,
+          serverTime: Date.now(),
+        })
+      ),
+      rl
     );
   } catch (e) {
     console.error('PUT Party Error:', e);
@@ -236,6 +290,11 @@ export async function PUT(request: Request) {
 
 export async function DELETE(request: Request) {
   try {
+    const rl = await applyRateLimit(request, RATE_LIMIT_POLICIES.PARTY_SYNC);
+    if (!rl.allowed) {
+      return rateLimitExceededResponse(request, rl);
+    }
+
     const { searchParams } = new URL(request.url);
     const id = searchParams.get('id');
     if (!isValidObjectId(id)) {
@@ -254,9 +313,10 @@ export async function DELETE(request: Request) {
 
     const providedHostKey = request.headers.get('x-party-key') || '';
     if (
-      typeof existing.hostKey === 'string' &&
-      existing.hostKey &&
-      (!providedHostKey || !safeSecretEqual(providedHostKey, existing.hostKey))
+      typeof existing.hostKey !== 'string' ||
+      !existing.hostKey ||
+      !providedHostKey ||
+      !safeSecretEqual(providedHostKey, existing.hostKey)
     ) {
       return withCors(
         request,
@@ -270,7 +330,7 @@ export async function DELETE(request: Request) {
       await pusherServer.trigger(`private-party-${id}`, 'party-ended', { id });
     } catch {}
 
-    return withCors(request, NextResponse.json({ success: true }));
+    return attachRateLimitHeaders(withCors(request, NextResponse.json({ success: true })), rl);
   } catch (e) {
     console.error('DELETE Party Error:', e);
     return withCors(request, NextResponse.json({ error: 'Failed to end party' }, { status: 500 }));

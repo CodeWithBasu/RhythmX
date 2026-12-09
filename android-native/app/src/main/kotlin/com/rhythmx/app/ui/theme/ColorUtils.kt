@@ -14,6 +14,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
@@ -50,7 +51,12 @@ data class DynamicThemeColors(
   val orbColors: List<Color> = listOf(heroTop, heroMid, heroBottom),
 )
 
-private val extractedPaletteCache = ConcurrentHashMap<String, List<Rgb>>()
+private val extractedPaletteCache: MutableMap<String, List<Rgb>> =
+  java.util.Collections.synchronizedMap(
+    object : java.util.LinkedHashMap<String, List<Rgb>>(128, 0.75f, true) {
+      override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, List<Rgb>>?): Boolean = size > 150
+    },
+  )
 
 /**
  * Deterministically derives a rich crimson-rose palette seed matching `lib/artwork-cache.ts`.
@@ -349,15 +355,33 @@ suspend fun extractDominantRgb(
  * renders 6 slowly orbiting sinusoidal radial gradients with zero full-screen blur passes
  * so Jetpack Compose maintains locked high frame-rate rendering on Android 12+.
  */
+private data class OrbSpec(
+  val cx: Float,
+  val cy: Float,
+  val dx: Float,
+  val dy: Float,
+  val freq: Float,
+  val offset: Float,
+  val scale: Float,
+  val alpha: Float,
+)
+
+private val GLOW_ORB_SPECS = listOf(
+  OrbSpec(0.22f, 0.18f, 0.14f, 0.10f, 1f, 0.0f, 0.78f, 0.72f),
+  OrbSpec(0.80f, 0.24f, -0.15f, 0.12f, 1f, 1.1f, 0.72f, 0.64f),
+  OrbSpec(0.30f, 0.56f, 0.12f, -0.13f, 2f, 2.2f, 0.68f, 0.52f),
+  OrbSpec(0.76f, 0.64f, -0.13f, -0.11f, 1f, 3.4f, 0.70f, 0.54f),
+  OrbSpec(0.18f, 0.86f, 0.16f, -0.09f, 1f, 4.3f, 0.66f, 0.46f),
+  OrbSpec(0.56f, 0.36f, -0.10f, 0.14f, 2f, 5.1f, 0.62f, 0.42f),
+)
+
 @Composable
 fun GlowMeshBackground(
   orbColors: List<Color>,
   modifier: Modifier = Modifier,
 ) {
-  val safeColors = buildList {
-    for (i in 0 until 6) {
-      add(orbColors.getOrElse(i) { orbColors.firstOrNull() ?: Color(0xFF9E1F46) })
-    }
+  val safeColors = remember(orbColors) {
+    List(6) { i -> orbColors.getOrElse(i) { orbColors.firstOrNull() ?: Color(0xFF9E1F46) } }
   }
 
   val anim0 by animateColorAsState(safeColors[0], tween(1100, easing = FastOutSlowInEasing), label = "orb0")
@@ -386,27 +410,8 @@ fun GlowMeshBackground(
     val h = size.height
     val baseRadius = maxOf(w, h)
 
-    data class OrbSpec(
-      val cx: Float,
-      val cy: Float,
-      val dx: Float,
-      val dy: Float,
-      val freq: Float,
-      val offset: Float,
-      val scale: Float,
-      val alpha: Float,
-    )
-
-    val specs = listOf(
-      OrbSpec(0.22f, 0.18f, 0.14f, 0.10f, 1f, 0.0f, 0.78f, 0.72f),
-      OrbSpec(0.80f, 0.24f, -0.15f, 0.12f, 1f, 1.1f, 0.72f, 0.64f),
-      OrbSpec(0.30f, 0.56f, 0.12f, -0.13f, 2f, 2.2f, 0.68f, 0.52f),
-      OrbSpec(0.76f, 0.64f, -0.13f, -0.11f, 1f, 3.4f, 0.70f, 0.54f),
-      OrbSpec(0.18f, 0.86f, 0.16f, -0.09f, 1f, 4.3f, 0.66f, 0.46f),
-      OrbSpec(0.56f, 0.36f, -0.10f, 0.14f, 2f, 5.1f, 0.62f, 0.42f),
-    )
-
-    specs.forEachIndexed { idx, spec ->
+    for (idx in GLOW_ORB_SPECS.indices) {
+      val spec = GLOW_ORB_SPECS[idx]
       val angle = phase * spec.freq + spec.offset
       val center = Offset(
         x = w * (spec.cx + spec.dx * sin(angle)),

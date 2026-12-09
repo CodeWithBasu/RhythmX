@@ -14,19 +14,27 @@ const ACCOUNT_CACHE_KEYS = [
  * and clears cached device state.
  */
 export async function deleteCurrentAccount(user: User): Promise<{ backendCleaned: boolean }> {
-  const idToken = await user.getIdToken(true);
-  await deleteUser(user);
+  // Verify recent authentication BEFORE mutating server records so a stale session never orphans data
+  const tokenResult = await user.getIdTokenResult(true);
+  const authTimeMs = Date.parse(tokenResult.authTime || '');
+  if (Number.isFinite(authTimeMs) && Date.now() - authTimeMs > 4.5 * 60 * 1000) {
+    const err = new Error('Recent authentication required before deleting account.');
+    (err as any).code = 'auth/requires-recent-login';
+    throw err;
+  }
 
   let backendCleaned = true;
   try {
     const res = await fetch(resolveBaseUrl('/api/account'), {
       method: 'DELETE',
-      headers: { Authorization: `Bearer ${idToken}` },
+      headers: { Authorization: `Bearer ${tokenResult.token}` },
     });
     if (!res.ok) backendCleaned = false;
   } catch {
     backendCleaned = false;
   }
+
+  await deleteUser(user);
 
   if (typeof window !== 'undefined') {
     for (const key of ACCOUNT_CACHE_KEYS) {

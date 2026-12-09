@@ -109,6 +109,7 @@ data class SongDto(
 data class LikesResponse(
   val likedIds: List<String> = emptyList(),
   val counts: Map<String, Int> = emptyMap(),
+  val guestToken: String? = null,
 )
 
 @Serializable
@@ -117,12 +118,14 @@ data class LikeToggleResponse(
   val songId: String = "",
   val liked: Boolean = false,
   val likesCount: Int = 0,
+  val guestToken: String? = null,
 )
 
 @Serializable
 data class PartyRoomResponse(
   val id: String = "",
   val hostKey: String? = null,
+  val joinToken: String? = null,
   val song: SongDto? = null,
   val currentTime: Double = 0.0,
   val isPlaying: Boolean = false,
@@ -981,6 +984,7 @@ data class AppUpdateMetadataDto(
   val releasedAt: String = "",
   val apkSizeLabel: String = "",
   val apkUrl: String = "",
+  val apkSha256: String? = null,
   val downloadPageUrl: String = "",
   val summary: String = "",
   val sections: List<AppReleaseSection> = emptyList(),

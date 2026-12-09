@@ -29,14 +29,14 @@ export interface CleanedMetadata {
 }
 
 const JUNK_PATTERNS: RegExp[] = [
-  /\s*\(.*?\b(official\s+music\s+video|official\s+video|official\s+audio|music\s+video|lyric\s+video|lyrics\s+video|official\s+visualizer|visualizer|video|audio|mv|pv|hd|hq|4k|1080p|720p|60fps|uhd|320\s*kbps|flac|mp3|full\s+song|lyrical)\b.*?\)/i,
-  /\s*\[.*?\b(official\s+music\s+video|official\s+video|official\s+audio|music\s+video|lyric\s+video|lyrics\s+video|official\s+visualizer|visualizer|video|audio|mv|pv|hd|hq|4k|1080p|720p|60fps|uhd|320\s*kbps|flac|mp3|full\s+song|lyrical)\b.*?\]/i,
-  /\s*【.*?\b(official|mv|pv|video|audio|lyrics)\b.*?】/i,
-  /\s*「.*?\b(official|mv|pv|video|audio|lyrics)\b.*?」/i,
-  /\s*\|.*$/,
-  /\s*\/\/.*$/,
-  /\s*#\w+/,
-  /\s*-\s*(official|video|audio|lyrics|lyric|visualizer).*$/i,
+  /\s*\([^()]{0,120}\b(official\s+music\s+video|official\s+video|official\s+audio|music\s+video|lyric\s+video|lyrics\s+video|official\s+visualizer|visualizer|video|audio|mv|pv|hd|hq|4k|1080p|720p|60fps|uhd|320\s*kbps|flac|mp3|full\s+song|lyrical)\b[^()]{0,120}\)/i,
+  /\s*\[[^\[\]]{0,120}\b(official\s+music\s+video|official\s+video|official\s+audio|music\s+video|lyric\s+video|lyrics\s+video|official\s+visualizer|visualizer|video|audio|mv|pv|hd|hq|4k|1080p|720p|60fps|uhd|320\s*kbps|flac|mp3|full\s+song|lyrical)\b[^\[\]]{0,120}\]/i,
+  /\s*【[^【】]{0,120}\b(official|mv|pv|video|audio|lyrics)\b[^【】]{0,120}】/i,
+  /\s*「[^「」]{0,120}\b(official|mv|pv|video|audio|lyrics)\b[^「」]{0,120}」/i,
+  /\s*\|.{0,120}$/,
+  /\s*\/\/.{0,120}$/,
+  /\s*#\w{1,40}/,
+  /\s*-\s*(official|video|audio|lyrics|lyric|visualizer).{0,120}$/i,
 ];
 
 const VERSION_PATTERNS: [RegExp, VersionType][] = [
@@ -223,8 +223,10 @@ function splitArtistTitle(title: string, artist: string): { title: string; artis
 }
 
 export function cleanTrackMetadata(rawTitle: string, rawArtist = ''): CleanedMetadata {
-  let currentTitle = sanitizeUnicode(rawTitle || '');
-  const safeRawArtist = GENERIC_ARTIST_REGEX.test((rawArtist || '').trim()) ? '' : rawArtist;
+  const safeInputTitle = String(rawTitle || '').slice(0, 180);
+  const safeInputArtist = String(rawArtist || '').slice(0, 140);
+  let currentTitle = sanitizeUnicode(safeInputTitle);
+  const safeRawArtist = GENERIC_ARTIST_REGEX.test(safeInputArtist.trim()) ? '' : safeInputArtist;
   let currentArtist = sanitizeUnicode(safeRawArtist);
 
   const split = splitArtistTitle(currentTitle, currentArtist);

@@ -779,7 +779,7 @@ fun ArtistProfileScreen(
             }
           }
         } else {
-          itemsIndexed(filteredSongs, key = { idx, it -> "flt-$idx-${it.songKey}" }, contentType = { _, _ -> "artist-song" }) { idx, song ->
+          itemsIndexed(filteredSongs.distinctBy { it.songKey }, key = { _, it -> "flt-${it.songKey}" }, contentType = { _, _ -> "artist-song" }) { idx, song ->
             val rawKey = song.songKey.removePrefix("dl-")
             ArtistTrackRow(
               index = idx + 1,
@@ -843,7 +843,7 @@ fun ArtistProfileScreen(
             }
           }
 
-          itemsIndexed(popularSongs, key = { idx, it -> "pop-$idx-${it.songKey}" }, contentType = { _, _ -> "artist-song" }) { idx, song ->
+          itemsIndexed(popularSongs.distinctBy { it.songKey }, key = { _, it -> "pop-${it.songKey}" }, contentType = { _, _ -> "artist-song" }) { idx, song ->
             val rawKey = song.songKey.removePrefix("dl-")
             ArtistTrackRow(
               index = idx + 1,
@@ -889,7 +889,7 @@ fun ArtistProfileScreen(
             )
           }
 
-          itemsIndexed(artistState.allSongs, key = { idx, it -> "all-$idx-${it.songKey}" }, contentType = { _, _ -> "artist-song" }) { idx, song ->
+          itemsIndexed(artistState.allSongs.distinctBy { it.songKey }, key = { _, it -> "all-${it.songKey}" }, contentType = { _, _ -> "artist-song" }) { idx, song ->
             val rawKey = song.songKey.removePrefix("dl-")
             ArtistTrackRow(
               index = idx + 1,

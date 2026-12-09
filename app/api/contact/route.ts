@@ -1,9 +1,15 @@
 import { NextResponse } from 'next/server';
 import clientPromise, { ensureIndexes } from '@/lib/mongodb';
-import { createRateLimiter, getClientIp, handleCorsPreflight, withCors } from '@/lib/api-utils';
+import { handleCorsPreflight, withCors } from '@/lib/api-utils';
+import { readJsonBody } from '@/lib/security';
+import {
+  applyRateLimit,
+  attachRateLimitHeaders,
+  RATE_LIMIT_POLICIES,
+  rateLimitExceededResponse,
+} from '@/lib/rate-limit';
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-const contactRateLimiter = createRateLimiter(1000, 15 * 60 * 1000);
 
 export async function OPTIONS(request: Request) {
   return handleCorsPreflight(request);
@@ -11,20 +17,23 @@ export async function OPTIONS(request: Request) {
 
 export async function POST(request: Request) {
   try {
-    if (contactRateLimiter.checkAndIncrement(getClientIp(request), 8)) {
-      return withCors(
+    const rl = await applyRateLimit(request, RATE_LIMIT_POLICIES.CONTACT);
+    if (!rl.allowed) {
+      return rateLimitExceededResponse(
         request,
-        NextResponse.json(
-          { error: 'Too many messages sent. Please wait a few minutes.' },
-          { status: 429 }
-        )
+        rl,
+        'Too many messages sent. Please wait a few minutes.'
       );
     }
 
-    const body = await request.json();
-    const name = typeof body?.name === 'string' ? body.name.trim() : '';
-    const email = typeof body?.email === 'string' ? body.email.trim().toLowerCase() : '';
-    const message = typeof body?.message === 'string' ? body.message.trim() : '';
+    const parsed = await readJsonBody(request, 32 * 1024);
+    if (!parsed.ok) {
+      return withCors(request, NextResponse.json({ error: parsed.error }, { status: parsed.status }));
+    }
+
+    const name = typeof parsed.data.name === 'string' ? parsed.data.name.trim() : '';
+    const email = typeof parsed.data.email === 'string' ? parsed.data.email.trim().toLowerCase() : '';
+    const message = typeof parsed.data.message === 'string' ? parsed.data.message.trim() : '';
 
     if (!name || name.length > 100) {
       return withCors(
@@ -49,7 +58,7 @@ export async function POST(request: Request) {
 
     const client = await clientPromise;
     const db = client.db('RhythmX');
-    void ensureIndexes(db);
+    await ensureIndexes(db);
 
     const result = await db.collection('contacts').insertOne({
       name,
@@ -59,16 +68,11 @@ export async function POST(request: Request) {
       createdAt: new Date(),
     });
 
-    return withCors(
+    const res = withCors(
       request,
-      NextResponse.json(
-        {
-          success: true,
-          id: result.insertedId.toString(),
-        },
-        { status: 201 }
-      )
+      NextResponse.json({ success: true, id: result.insertedId.toString() }, { status: 201 })
     );
+    return attachRateLimitHeaders(res, rl);
   } catch (error) {
     console.error('[API] Contact POST Error:', error);
     return withCors(

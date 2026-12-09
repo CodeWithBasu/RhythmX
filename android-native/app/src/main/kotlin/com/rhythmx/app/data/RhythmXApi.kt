@@ -37,6 +37,7 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.Cache
+import okhttp3.CacheControl
 import okhttp3.ConnectionPool
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.MediaType.Companion.toMediaTypeOrNull
@@ -50,8 +51,9 @@ import java.io.File
 import java.io.IOException
 import java.net.URLEncoder
 import java.security.MessageDigest
+import java.util.Collections
+import java.util.LinkedHashMap
 import java.util.Locale
-import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Semaphore
 import java.util.concurrent.TimeUnit
 
@@ -91,7 +93,6 @@ private data class SongPatchBody(
 private data class LikeToggleBody(
   val songId: String,
   val liked: Boolean,
-  val guestId: String,
 )
 
 @Serializable
@@ -178,6 +179,7 @@ private data class PresignUploadRequestBody(
   val fileName: String,
   val contentType: String,
   val resourceType: String,
+  val fileSize: Long? = null,
 )
 
 @Serializable
@@ -193,9 +195,16 @@ private data class DiscoverApiResponse(
   val tracks: List<SongDto> = emptyList(),
 )
 
+private fun <K, V> boundedLruMap(maxEntries: Int): MutableMap<K, V> =
+  Collections.synchronizedMap(
+    object : LinkedHashMap<K, V>(maxEntries.coerceAtLeast(16), 0.75f, true) {
+      override fun removeEldestEntry(eldest: MutableMap.MutableEntry<K, V>?): Boolean = size > maxEntries
+    },
+  )
+
 /**
  * Pure Kotlin HTTP & metadata layer backing RhythmX REST APIs, Pusher auth, LRCLIB synced lyrics,
- * iTunes/Wikipedia enrichment, streamed Cloudinary uploads, and local audio extraction.
+ * iTunes/Wikipedia enrichment, streamed Cloudinary/R2 uploads, and local audio extraction.
  */
 class RhythmXApi(
   private val context: Context? = null,
@@ -209,28 +218,31 @@ class RhythmXApi(
   }
 
   val httpClient: OkHttpClient = OkHttpClient.Builder()
-    .connectionPool(ConnectionPool(12, 5, TimeUnit.MINUTES))
+    .connectionPool(sharedConnectionPool)
     .apply {
       context?.cacheDir?.let { cache(Cache(File(it, "rhythmx_http_cache"), 16L * 1024L * 1024L)) }
     }
     .connectTimeout(12, TimeUnit.SECONDS)
     .readTimeout(45, TimeUnit.SECONDS)
     .writeTimeout(60, TimeUnit.SECONDS)
+    .callTimeout(60, TimeUnit.SECONDS)
     .build()
 
   private val catalogClient: OkHttpClient = httpClient.newBuilder()
     .readTimeout(20, TimeUnit.SECONDS)
+    .callTimeout(25, TimeUnit.SECONDS)
     .build()
 
   private val metadataClient: OkHttpClient = httpClient.newBuilder()
     .connectTimeout(4, TimeUnit.SECONDS)
     .readTimeout(5, TimeUnit.SECONDS)
+    .callTimeout(8, TimeUnit.SECONDS)
     .build()
 
   val baseUrl: String = BuildConfig.API_BASE_URL.trimEnd('/')
 
-  private val insightsCache = ConcurrentHashMap<String, TrackInsights>()
-  private val lyricsCache = ConcurrentHashMap<String, LyricFetchResult>()
+  private val insightsCache = boundedLruMap<String, TrackInsights>(100)
+  private val lyricsCache = boundedLruMap<String, LyricFetchResult>(160)
   private val clockLock = Any()
 
   @Volatile
@@ -305,8 +317,8 @@ class RhythmXApi(
       }
     }.getOrNull()
 
-    if (!backendTracks.isNullOrEmpty()) {
-      return@withContext backendTracks
+    if (!backendTracks.isNullOrEmpty() || !BuildConfig.ENABLE_DIRECT_SCRAPER) {
+      return@withContext backendTracks.orEmpty()
     }
 
     val effectiveQuery = cleanQuery.ifBlank {
@@ -450,9 +462,9 @@ class RhythmXApi(
     val backend = backendRaw?.let { raw ->
       runCatching { json.decodeFromString(ArtistSearchApiResponse.serializer(), raw).artists }.getOrNull()
     }
-    if (!backend.isNullOrEmpty()) {
-      artistSearchCache[normKey] = backend
-      return@withContext backend
+    if (!backend.isNullOrEmpty() || !BuildConfig.ENABLE_DIRECT_SCRAPER) {
+      if (!backend.isNullOrEmpty()) artistSearchCache[normKey] = backend
+      return@withContext backend.orEmpty()
     }
 
     // Direct client fallback if backend offline or timed out
@@ -521,8 +533,8 @@ class RhythmXApi(
     val backend = backendRaw?.let { raw ->
       runCatching { json.decodeFromString(ArtistProfileApiResponse.serializer(), raw).profile }.getOrNull()
     }
-    if (backend != null) {
-      cacheArtistProfileResult(backend, cleanId, cleanName, page)
+    if (backend != null || !BuildConfig.ENABLE_DIRECT_SCRAPER) {
+      if (backend != null) cacheArtistProfileResult(backend, cleanId, cleanName, page)
       return@withContext backend
     }
 
@@ -644,9 +656,9 @@ class RhythmXApi(
     val backend = backendRaw?.let { raw ->
       runCatching { json.decodeFromString(ArtistProfileApiResponse.serializer(), raw).tracks }.getOrNull()
     }
-    if (!backend.isNullOrEmpty()) {
-      albumTracksCache[cleanId] = backend
-      return@withContext backend
+    if (!backend.isNullOrEmpty() || !BuildConfig.ENABLE_DIRECT_SCRAPER) {
+      if (!backend.isNullOrEmpty()) albumTracksCache[cleanId] = backend
+      return@withContext backend.orEmpty()
     }
 
     runCatching {
@@ -712,20 +724,14 @@ class RhythmXApi(
         if (items.size < pageSize) break
         skip += pageSize
       } else {
-        // Retry oversized / transient windows in fine slices of 3 records so one 4MB item won't block 76 others.
-        var recoveredAny = false
-        for (subSkip in skip until (skip + pageSize) step 3) {
-          val subItems = runCatching { fetchSongsPage(skip = subSkip, limit = 3) }.getOrNull()
-          if (subItems != null) {
-            recoveredAny = true
-            for (song in subItems) {
-              if (seen.add(song.songKey)) accumulated += song
-            }
-          }
-        }
-        if (recoveredAny) {
+        val retryItems = runCatching { fetchSongsPage(skip = skip, limit = pageSize) }.getOrNull()
+        if (retryItems != null) {
           consecutiveFailures = 0
+          for (song in retryItems) {
+            if (seen.add(song.songKey)) accumulated += song
+          }
           if (accumulated.isNotEmpty()) onBatch(accumulated.toList())
+          if (retryItems.size < pageSize) break
           skip += pageSize
         } else {
           consecutiveFailures++
@@ -872,11 +878,13 @@ class RhythmXApi(
     executeEmpty(req)
   }
 
-  suspend fun fetchLikes(guestId: String, token: String?): LikesResponse = withContext(Dispatchers.IO) {
+  suspend fun fetchLikes(guestToken: String?, token: String?): LikesResponse = withContext(Dispatchers.IO) {
     val reqBuilder = Request.Builder()
-      .url("$baseUrl/api/songs/like?guestId=${encodeParam(guestId)}")
+      .url("$baseUrl/api/songs/like")
+      .cacheControl(CacheControl.FORCE_NETWORK)
       .get()
     if (!token.isNullOrBlank()) reqBuilder.header("Authorization", "Bearer $token")
+    if (!guestToken.isNullOrBlank()) reqBuilder.header("x-guest-token", guestToken)
     executeJson(reqBuilder.build()) { body ->
       json.decodeFromString(LikesResponse.serializer(), body)
     }
@@ -885,17 +893,19 @@ class RhythmXApi(
   suspend fun toggleLike(
     songId: String,
     liked: Boolean,
-    guestId: String,
+    guestToken: String?,
     token: String?,
   ): LikeToggleResponse = withContext(Dispatchers.IO) {
     val payload = json.encodeToString(
       LikeToggleBody.serializer(),
-      LikeToggleBody(songId = songId, liked = liked, guestId = guestId),
+      LikeToggleBody(songId = songId, liked = liked),
     )
     val reqBuilder = Request.Builder()
       .url("$baseUrl/api/songs/like")
+      .cacheControl(CacheControl.FORCE_NETWORK)
       .post(payload.toRequestBody(JSON_MEDIA))
     if (!token.isNullOrBlank()) reqBuilder.header("Authorization", "Bearer $token")
+    if (!guestToken.isNullOrBlank()) reqBuilder.header("x-guest-token", guestToken)
     executeJson(reqBuilder.build()) { body ->
       json.decodeFromString(LikeToggleResponse.serializer(), body)
     }
@@ -925,7 +935,7 @@ class RhythmXApi(
   suspend fun fetchPartyRoom(roomId: String): PartyRoomResponse = withContext(Dispatchers.IO) {
     val req = Request.Builder()
       .url("$baseUrl/api/party?id=${encodeParam(roomId.trim())}")
-      .header("Cache-Control", "no-cache")
+      .cacheControl(CacheControl.FORCE_NETWORK)
       .get()
       .build()
     val t0 = SystemClock.elapsedRealtime()
@@ -982,14 +992,20 @@ class RhythmXApi(
     executeEmpty(req)
   }
 
-  suspend fun authenticatePusherChannel(socketId: String, channelName: String): String =
+  suspend fun authenticatePusherChannel(
+    socketId: String,
+    channelName: String,
+    joinToken: String? = null,
+    authToken: String? = null,
+  ): String =
     withContext(Dispatchers.IO) {
       val form = "socket_id=${encodeParam(socketId)}&channel_name=${encodeParam(channelName)}"
-      val req = Request.Builder()
+      val reqBuilder = Request.Builder()
         .url("$baseUrl/api/pusher/auth")
         .post(form.toRequestBody("application/x-www-form-urlencoded".toMediaType()))
-        .build()
-      executeJson(req) { body ->
+      if (!joinToken.isNullOrBlank()) reqBuilder.header("x-party-join", joinToken)
+      if (!authToken.isNullOrBlank()) reqBuilder.header("Authorization", "Bearer $authToken")
+      executeJson(reqBuilder.build()) { body ->
         json.parseToJsonElement(body).jsonObject["auth"]?.jsonPrimitive?.content
           ?: error("Missing Pusher auth signature")
       }
@@ -1072,6 +1088,7 @@ class RhythmXApi(
           fileName = fileName,
           contentType = mime,
           resourceType = if (resourceType == "image") "image" else "audio",
+          fileSize = totalBytes.takeIf { it > 0L },
         ),
       )
       val req = Request.Builder()
@@ -1652,6 +1669,7 @@ class RhythmXApi(
     ctx: Context,
     apkUrl: String,
     versionName: String,
+    expectedSha256: String? = null,
     onProgress: (progress: Float, downloadedBytes: Long, totalBytes: Long) -> Unit,
   ): File = withContext(Dispatchers.IO) {
     val updatesDir = File(ctx.cacheDir, "updates").apply { mkdirs() }
@@ -1666,6 +1684,7 @@ class RhythmXApi(
       .get()
       .build()
 
+    val sha256Digest = MessageDigest.getInstance("SHA-256")
     httpClient.newCall(req).execute().use { resp ->
       if (!resp.isSuccessful) {
         throw IOException("Update download failed (HTTP ${resp.code})")
@@ -1680,6 +1699,7 @@ class RhythmXApi(
           while (true) {
             val n = input.read(buf)
             if (n <= 0) break
+            sha256Digest.update(buf, 0, n)
             output.write(buf, 0, n)
             copied += n
             val now = SystemClock.elapsedRealtime()
@@ -1697,6 +1717,13 @@ class RhythmXApi(
     if (tmpFile.length() < 1_000_000L) {
       runCatching { tmpFile.delete() }
       throw IOException("Downloaded update file looked incomplete")
+    }
+    if (!expectedSha256.isNullOrBlank()) {
+      val actualHex = sha256Digest.digest().joinToString("") { "%02x".format(it) }
+      if (!actualHex.equals(expectedSha256.trim(), ignoreCase = true)) {
+        runCatching { tmpFile.delete() }
+        throw IOException("Downloaded APK failed SHA-256 integrity verification")
+      }
     }
     if (outFile.exists()) outFile.delete()
     if (!tmpFile.renameTo(outFile)) {
@@ -1756,15 +1783,18 @@ class RhythmXApi(
     private val LRC_TAG_REGEX = Regex("\\[(\\d{1,3}):(\\d{2})(?:\\.(\\d{1,3}))?]")
     private val TTML_P_REGEX = Regex("""<p\b[^>]*\bbegin=["']([^"']+)["'][^>]*>([\s\S]*?)</p>""", RegexOption.IGNORE_CASE)
     private val XML_TAG_REGEX = Regex("<[^>]+>")
-    private val sharedArtworkCache = ConcurrentHashMap<String, String>()
-    private val artistSearchCache = ConcurrentHashMap<String, List<ArtistSummaryDto>>()
-    private val artistProfileCache = ConcurrentHashMap<String, ArtistProfileDto>()
-    private val albumTracksCache = ConcurrentHashMap<String, List<SongDto>>()
+    private val sharedConnectionPool = ConnectionPool(12, 5, TimeUnit.MINUTES)
+    private val sharedArtworkCache = boundedLruMap<String, String>(300)
+    private val artistSearchCache = boundedLruMap<String, List<ArtistSummaryDto>>(120)
+    private val artistProfileCache = boundedLruMap<String, ArtistProfileDto>(60)
+    private val albumTracksCache = boundedLruMap<String, List<SongDto>>(80)
     private val artworkSemaphore = Semaphore(4)
     private val artworkHttpClient: OkHttpClient by lazy {
       OkHttpClient.Builder()
+        .connectionPool(sharedConnectionPool)
         .connectTimeout(10, TimeUnit.SECONDS)
         .readTimeout(12, TimeUnit.SECONDS)
+        .callTimeout(18, TimeUnit.SECONDS)
         .build()
     }
     private val artworkJson = Json { ignoreUnknownKeys = true; isLenient = true }
@@ -1815,7 +1845,7 @@ class RhythmXApi(
           }
         }.getOrNull()
 
-        val resolved = itunesArt ?: runCatching {
+        val resolved = itunesArt ?: if (!BuildConfig.ENABLE_DIRECT_SCRAPER) null else runCatching {
           val saavnReq = Request.Builder()
             .url("https://www.jiosaavn.com/api.php?__call=search.getResults&_format=json&_marker=0&cc=in&n=1&p=1&q=$encoded")
             .header("User-Agent", "Mozilla/5.0")

@@ -43,13 +43,18 @@ class PusherSyncClient(
   private var heartbeatJob: Job? = null
   private var reconnectJob: Job? = null
   private var activeRoomId: String? = null
+  private var activeJoinToken: String? = null
+  private var activeAuthToken: String? = null
+  @Volatile
   private var isChannelSubscribed = false
   private var retryDelayMs = 1500L
 
-  fun connect(roomId: String) {
+  fun connect(roomId: String, joinToken: String? = null, authToken: String? = null) {
     val key = BuildConfig.PUSHER_KEY.trim()
     val cluster = BuildConfig.PUSHER_CLUSTER.trim().ifBlank { "ap2" }
     activeRoomId = roomId.trim()
+    activeJoinToken = joinToken?.trim()?.takeIf { it.isNotBlank() }
+    activeAuthToken = authToken?.trim()?.takeIf { it.isNotBlank() }
     if (key.isBlank()) {
       onConnectionState(false, "Pusher key unavailable; falling back to REST sync.")
       return
@@ -60,6 +65,8 @@ class PusherSyncClient(
 
   fun disconnect() {
     activeRoomId = null
+    activeJoinToken = null
+    activeAuthToken = null
     isChannelSubscribed = false
     heartbeatJob?.cancel()
     reconnectJob?.cancel()
@@ -169,7 +176,12 @@ class PusherSyncClient(
         scope.launch {
           runCatching {
             val channel = "private-party-$roomId"
-            val authSig = api.authenticatePusherChannel(socketId, channel)
+            val authSig = api.authenticatePusherChannel(
+              socketId = socketId,
+              channelName = channel,
+              joinToken = activeJoinToken,
+              authToken = activeAuthToken,
+            )
             val subMsg = buildJsonObject {
               put("event", "pusher:subscribe")
               put("data", buildJsonObject {

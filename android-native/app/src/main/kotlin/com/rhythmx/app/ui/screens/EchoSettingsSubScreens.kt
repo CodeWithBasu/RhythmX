@@ -76,6 +76,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -523,7 +524,7 @@ internal fun EchoStorageSettingsPage(
   LaunchedEffect(catalog.downloadedSongs.size) {
     withContext(Dispatchers.IO) {
       cacheBytes = folderBytes(ctx.cacheDir)
-      downloadsBytes = folderBytes(File(ctx.filesDir, "offline_tracks"))
+      downloadsBytes = folderBytes(File(ctx.filesDir, "rhythmx_downloads"))
     }
   }
 
@@ -783,16 +784,34 @@ internal fun EchoSystemUpdatePage(
   ) {
     EchoScreenTopBar(title = "System update", onBack = onBack)
 
+    val uriHandler = LocalUriHandler.current
     EchoSettingsGroup(
       title = "App Updates",
       accentColor = accentColor,
       items = listOf(
         EchoSettingsItem(
           icon = Icons.Rounded.Refresh,
-          title = if (hasUpdate && latestRelease != null) "Version v${latestRelease.latestVersionName} available" else "RhythmX v${BuildConfig.VERSION_NAME}",
-          description = if (modals.isCheckingAppUpdate) "Checking release server..." else if (hasUpdate) "Tap to download & install update APK" else "Tap to check for newer releases",
-          descriptionColor = if (hasUpdate) Color(0xFFFB7185) else null,
-          onClick = { vm.checkForAppUpdate(manual = true) },
+          title = if (BuildConfig.ALLOW_SELF_UPDATE_APK && hasUpdate && latestRelease != null) {
+            "Version v${latestRelease.latestVersionName} available"
+          } else {
+            "RhythmX v${BuildConfig.VERSION_NAME}"
+          },
+          description = when {
+            !BuildConfig.ALLOW_SELF_UPDATE_APK -> "Managed via Google Play Store — tap to open listing"
+            modals.isCheckingAppUpdate -> "Checking release server..."
+            hasUpdate -> "Tap to download & install update APK"
+            else -> "Tap to check for newer releases"
+          },
+          descriptionColor = if (BuildConfig.ALLOW_SELF_UPDATE_APK && hasUpdate) Color(0xFFFB7185) else null,
+          onClick = {
+            if (!BuildConfig.ALLOW_SELF_UPDATE_APK) {
+              runCatching {
+                uriHandler.openUri("https://play.google.com/store/apps/details?id=${BuildConfig.APPLICATION_ID}")
+              }
+            } else {
+              vm.checkForAppUpdate(manual = true)
+            }
+          },
         ),
       ),
     )
@@ -910,6 +929,8 @@ internal fun EchoAboutPage(
       }
     }
 
+    val uriHandler = LocalUriHandler.current
+    val baseWebUrl = BuildConfig.API_BASE_URL.trimEnd('/')
     EchoSettingsGroup(
       title = "Developer & Support",
       accentColor = accentColor,
@@ -924,6 +945,38 @@ internal fun EchoAboutPage(
           icon = Icons.Rounded.Language,
           title = "Official Web Player",
           description = "rhythm-x.vercel.app — Stream & Sync on iPhone/Desktop",
+          onClick = { runCatching { uriHandler.openUri("$baseWebUrl/player") } },
+        ),
+      ),
+    )
+
+    EchoSettingsGroup(
+      title = "Legal & Play Store Data Safety",
+      accentColor = accentColor,
+      items = listOf(
+        EchoSettingsItem(
+          icon = Icons.Rounded.Lyrics,
+          title = "Privacy Policy",
+          description = "Data collection, security & Play Data Safety summary",
+          onClick = { runCatching { uriHandler.openUri("$baseWebUrl/privacy") } },
+        ),
+        EchoSettingsItem(
+          icon = Icons.Rounded.PlaylistAdd,
+          title = "Terms & Conditions",
+          description = "Acceptable use, content licensing & rules",
+          onClick = { runCatching { uriHandler.openUri("$baseWebUrl/terms") } },
+        ),
+        EchoSettingsItem(
+          icon = Icons.Rounded.Block,
+          title = "Copyright & DMCA Takedown",
+          description = "Submit copyright ownership claims or content reports",
+          onClick = { runCatching { uriHandler.openUri("$baseWebUrl/dmca") } },
+        ),
+        EchoSettingsItem(
+          icon = Icons.Rounded.DeleteForever,
+          title = "Account & Data Deletion",
+          description = "Permanently remove Firebase account & cloud data",
+          onClick = { runCatching { uriHandler.openUri("$baseWebUrl/account-deletion") } },
         ),
       ),
     )

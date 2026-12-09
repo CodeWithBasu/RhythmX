@@ -38,6 +38,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -887,7 +888,7 @@ fun HomeScreen(
           }
         }
 
-        itemsIndexed(homeWorldMix, key = { idx, it -> "hw-$idx-${it.songKey}" }, contentType = { _, _ -> "song-row" }) { _, song ->
+        items(homeWorldMix.distinctBy { it.songKey }, key = { "hw-${it.songKey}" }, contentType = { "song-row" }) { song ->
           TrackPillRowCard(
             song = song,
             isActive = currentSongKey == song.songKey,
@@ -958,7 +959,7 @@ fun HomeScreen(
             }
           }
         }
-        itemsIndexed(activePool, key = { idx, it -> "cat-$idx-${it.songKey}" }, contentType = { _, _ -> "song-row" }) { _, song ->
+        items(activePool.distinctBy { it.songKey }, key = { "cat-${it.songKey}" }, contentType = { "song-row" }) { song ->
           val key = song.songKey
           TrackPillRowCard(
             song = song,
@@ -1299,7 +1300,7 @@ fun SearchScreen(
           }
         }
 
-        itemsIndexed(artistSearchResults, key = { idx, a -> "art-$idx-${a.id}-${a.name}" }, contentType = { _, _ -> "artist-row" }) { _, artist ->
+        items(artistSearchResults.distinctBy { "${it.id}-${it.name}" }, key = { a -> "art-${a.id}-${a.name}" }, contentType = { "artist-row" }) { artist ->
           Row(
             modifier = Modifier
               .fillMaxWidth()
@@ -1386,7 +1387,7 @@ fun SearchScreen(
           }
         }
 
-        itemsIndexed(discoverResults, key = { idx, it -> "wd-$idx-${it.songKey}" }, contentType = { _, _ -> "song-row" }) { _, song ->
+        items(discoverResults.distinctBy { it.songKey }, key = { "wd-${it.songKey}" }, contentType = { "song-row" }) { song ->
           TrackPillRowCard(
             song = song,
             isActive = currentSongKey == song.songKey,
@@ -1417,7 +1418,7 @@ fun SearchScreen(
         )
       }
 
-      itemsIndexed(filtered, key = { idx, it -> "sr-$idx-${it.songKey}" }, contentType = { _, _ -> "song-row" }) { _, song ->
+      items(filtered.distinctBy { it.songKey }, key = { "sr-${it.songKey}" }, contentType = { "song-row" }) { song ->
         val key = song.songKey
         TrackPillRowCard(
           song = song,
@@ -1456,7 +1457,7 @@ fun SearchScreen(
           }
         }
 
-        itemsIndexed(externalMatches, key = { idx, it -> "ws-$idx-${it.songKey}" }, contentType = { _, _ -> "song-row" }) { _, song ->
+        items(externalMatches.distinctBy { it.songKey }, key = { "ws-${it.songKey}" }, contentType = { "song-row" }) { song ->
           TrackPillRowCard(
             song = song,
             isActive = currentSongKey == song.songKey,
@@ -1790,7 +1791,7 @@ fun LibraryScreen(
         }
       }
 
-      itemsIndexed(displayed, key = { idx, it -> "lib-${activeFilter.id}-$idx-${it.songKey}" }) { _, song ->
+      items(displayed.distinctBy { it.songKey }, key = { "lib-${activeFilter.id}-${it.songKey}" }, contentType = { "song-row" }) { song ->
         val key = song.songKey
         TrackPillRowCard(
           song = song,
@@ -1943,7 +1944,7 @@ fun LikedScreen(
         }
       }
 
-      itemsIndexed(likedSongs, key = { idx, it -> "liked-$idx-${it.songKey}" }) { _, song ->
+      items(likedSongs.distinctBy { it.songKey }, key = { "liked-${it.songKey}" }, contentType = { "song-row" }) { song ->
         val key = song.songKey
         TrackPillRowCard(
           song = song,
@@ -2200,7 +2201,7 @@ fun DownloadsScreen(
               }
             }
 
-            itemsIndexed(downloadedSongs, key = { idx, it -> "dl-$idx-${it.songKey}" }) { _, song ->
+            items(downloadedSongs.distinctBy { it.songKey }, key = { "dl-${it.songKey}" }, contentType = { "song-row" }) { song ->
               val rawKey = song.songKey.removePrefix("dl-")
               TrackPillRowCard(
                 song = song,
@@ -2856,6 +2857,7 @@ fun MusicFlowScreen(
 
     VerticalPager(
       state = pagerState,
+      key = { idx -> songs.getOrNull(idx)?.songKey ?: "flow_$idx" },
       modifier = Modifier.fillMaxSize(),
     ) { page ->
       val song = songs[page]

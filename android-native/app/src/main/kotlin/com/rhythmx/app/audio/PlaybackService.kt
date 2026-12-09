@@ -129,6 +129,39 @@ class PlaybackService : MediaSessionService() {
     mediaSession = MediaSession.Builder(this, player)
       .setSessionActivity(createSessionActivityPendingIntent())
       .setBitmapLoader(CacheBitmapLoader(DataSourceBitmapLoader(this)))
+      .setCallback(object : MediaSession.Callback {
+        override fun onConnect(
+          session: MediaSession,
+          controller: MediaSession.ControllerInfo,
+        ): MediaSession.ConnectionResult {
+          val pkg = controller.packageName
+          val isTrusted =
+            pkg == packageName ||
+              pkg == "com.android.systemui" ||
+              pkg.startsWith("com.google.android.projection") ||
+              pkg.startsWith("com.samsung.") ||
+              controller.isTrusted
+          if (isTrusted) {
+            return super.onConnect(session, controller)
+          }
+          // Untrusted third-party apps only receive safe standard media transport commands
+          val safePlayerCommands = Player.Commands.Builder()
+            .addAll(
+              Player.COMMAND_PLAY_PAUSE,
+              Player.COMMAND_PREPARE,
+              Player.COMMAND_STOP,
+              Player.COMMAND_SEEK_TO_NEXT,
+              Player.COMMAND_SEEK_TO_PREVIOUS,
+              Player.COMMAND_GET_CURRENT_MEDIA_ITEM,
+              Player.COMMAND_GET_METADATA,
+            )
+            .build()
+          return MediaSession.ConnectionResult.AcceptedResultBuilder(session)
+            .setAvailableSessionCommands(androidx.media3.session.SessionCommands.EMPTY)
+            .setAvailablePlayerCommands(safePlayerCommands)
+            .build()
+        }
+      })
       .build()
   }
 

@@ -2,16 +2,20 @@ import { NextResponse } from 'next/server';
 import {
   ADMIN_COOKIE,
   ADMIN_TTL_MS,
-  createRateLimiter,
-  getClientIp,
   handleCorsPreflight,
+  revokeAdminSessionCookie,
   safeSecretEqual,
   signAdminSession,
   verifyAdminCookie,
   withCors,
 } from '@/lib/api-utils';
-
-const authAttempts = createRateLimiter(500, 15 * 60 * 1000);
+import { readJsonBody } from '@/lib/security';
+import {
+  applyRateLimit,
+  attachRateLimitHeaders,
+  RATE_LIMIT_POLICIES,
+  rateLimitExceededResponse,
+} from '@/lib/rate-limit';
 
 export async function OPTIONS(request: Request) {
   return handleCorsPreflight(request);
@@ -30,41 +34,42 @@ export async function GET(request: Request) {
 
 export async function POST(request: Request) {
   try {
-    const ip = getClientIp(request);
-    if (authAttempts.get(ip) >= 10) {
-      return withCors(
+    const rl = await applyRateLimit(request, RATE_LIMIT_POLICIES.AUTH_STRICT);
+    if (!rl.allowed) {
+      return rateLimitExceededResponse(
         request,
-        NextResponse.json(
-          { error: 'Too many login attempts. Please try again later.' },
-          { status: 429 }
-        )
+        rl,
+        'Too many login attempts. Please try again later.'
       );
     }
 
-    const body = await request.json();
-    const password = typeof body?.password === 'string' ? body.password : '';
+    const parsed = await readJsonBody(request, 8 * 1024);
+    if (!parsed.ok) {
+      return withCors(request, NextResponse.json({ error: parsed.error }, { status: parsed.status }));
+    }
+
+    const password = typeof parsed.data.password === 'string' ? parsed.data.password : '';
     if (!password) {
       return withCors(request, NextResponse.json({ error: 'Password is required' }, { status: 400 }));
     }
 
     const adminPassword = process.env.ADMIN_PASSWORD;
     if (!adminPassword) {
-      console.error('[API] Admin Auth Error: ADMIN_PASSWORD is not set in .env');
+      console.error('[API] Admin Auth Error: ADMIN_PASSWORD is missing in environment');
       return withCors(
         request,
-        NextResponse.json(
-          { error: 'Server misconfiguration. Admin password not set in environment.' },
-          { status: 500 }
-        )
+        NextResponse.json({ error: 'Authentication service unavailable.' }, { status: 503 })
       );
     }
 
     if (!safeSecretEqual(password, adminPassword)) {
-      authAttempts.increment(ip);
-      return withCors(request, NextResponse.json({ error: 'Invalid password' }, { status: 401 }));
+      const failRes = withCors(
+        request,
+        NextResponse.json({ error: 'Invalid credentials' }, { status: 401 })
+      );
+      return attachRateLimitHeaders(failRes, rl);
     }
 
-    authAttempts.reset(ip);
     const response = withCors(request, NextResponse.json({ success: true }));
     response.cookies.set(ADMIN_COOKIE, signAdminSession(adminPassword), {
       httpOnly: true,
@@ -73,7 +78,7 @@ export async function POST(request: Request) {
       secure: process.env.NODE_ENV === 'production',
       maxAge: ADMIN_TTL_MS / 1000,
     });
-    return response;
+    return attachRateLimitHeaders(response, rl);
   } catch (error) {
     console.error('[API] Admin Auth Error:', error);
     return withCors(request, NextResponse.json({ error: 'Authentication failed' }, { status: 500 }));
@@ -81,7 +86,14 @@ export async function POST(request: Request) {
 }
 
 export async function DELETE(request: Request) {
+  revokeAdminSessionCookie(request);
   const response = withCors(request, NextResponse.json({ success: true }));
-  response.cookies.set(ADMIN_COOKIE, '', { httpOnly: true, path: '/', maxAge: 0 });
+  response.cookies.set(ADMIN_COOKIE, '', {
+    httpOnly: true,
+    sameSite: 'lax',
+    secure: process.env.NODE_ENV === 'production',
+    path: '/',
+    maxAge: 0,
+  });
   return response;
 }

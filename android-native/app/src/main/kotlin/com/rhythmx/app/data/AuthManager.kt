@@ -13,12 +13,15 @@ import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.auth.GoogleAuthProvider
+import com.google.firebase.auth.OAuthProvider
 import com.google.firebase.auth.userProfileChangeRequest
 import com.rhythmx.app.R
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.suspendCancellableCoroutine
+import java.security.MessageDigest
+import java.security.SecureRandom
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
@@ -72,16 +75,23 @@ class AuthManager(private val context: Context) {
   }
 
   /**
-   * Launches Jetpack Credential Manager with Google ID token option (setFilterByAuthorizedAccounts = false
-   * so all device Google accounts appear smoothly), then authenticates into FirebaseAuth.
+   * Launches Jetpack Credential Manager with cryptographic SHA-256 nonce replay protection
+   * and signs into FirebaseAuth cleanly.
    */
   suspend fun signInWithGoogle(activity: Activity): AuthUserSnapshot {
     val clientId = activity.getString(R.string.server_client_id).trim()
     require(clientId.isNotBlank()) { "Google Sign-In server_client_id is not configured." }
 
+    val rawBytes = ByteArray(24).also { SecureRandom().nextBytes(it) }
+    val rawNonce = rawBytes.joinToString("") { "%02x".format(it) }
+    val hashedNonce = MessageDigest.getInstance("SHA-256")
+      .digest(rawNonce.toByteArray(Charsets.UTF_8))
+      .joinToString("") { "%02x".format(it) }
+
     val googleIdOption = GetGoogleIdOption.Builder()
       .setFilterByAuthorizedAccounts(false)
       .setServerClientId(clientId)
+      .setNonce(hashedNonce)
       .setAutoSelectEnabled(false)
       .build()
 
@@ -98,7 +108,9 @@ class AuthManager(private val context: Context) {
     }
 
     val googleCred = GoogleIdTokenCredential.createFrom(credential.data)
-    val firebaseCred = GoogleAuthProvider.getCredential(googleCred.idToken, null)
+    val firebaseCred = OAuthProvider.newCredentialBuilder(GoogleAuthProvider.PROVIDER_ID)
+      .setIdTokenWithRawNonce(googleCred.idToken, rawNonce)
+      .build()
     val authResult = auth.signInWithCredential(firebaseCred).awaitResult()
     return authResult.user?.toSnapshot() ?: error("Firebase Google Sign-In returned null user.")
   }
@@ -120,15 +132,18 @@ class AuthManager(private val context: Context) {
   }
 
   suspend fun deleteAccountFromBackendAndFirebase(api: RhythmXApi) {
-    val token = getIdToken(forceRefresh = true) ?: error("Please sign in again before deleting.")
+    val user = auth.currentUser ?: error("Please sign in again before deleting.")
+    val tokenResult = user.getIdToken(true).awaitResult()
+    val authAgeMs = System.currentTimeMillis() - (tokenResult.authTimestamp * 1000L)
+    if (tokenResult.authTimestamp > 0L && authAgeMs > 270_000L) {
+      auth.signOut()
+      error("Recent sign-in required for account security. Please sign back in and try again.")
+    }
+    val token = tokenResult.token ?: error("Please sign in again before deleting.")
     api.deleteAccount(token)
-    val user = auth.currentUser
-    if (user != null) {
-      runCatching { user.delete().awaitResult() }.onFailure {
-        // Backend already scrubbed user data; still ensure local sign-out if reauth is required.
-        auth.signOut()
-        throw it
-      }
+    runCatching { user.delete().awaitResult() }.onFailure {
+      auth.signOut()
+      throw it
     }
     runCatching { credentialManager.clearCredentialState(ClearCredentialStateRequest()) }
   }

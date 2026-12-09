@@ -34,6 +34,7 @@ class SpectrumAnd8DAudioProcessor : BaseAudioProcessor() {
   }
 
   @Volatile var is8DEnabled: Boolean = false
+  @Volatile var isVisualizerActive: Boolean = false
   @Volatile var stereoWidth: Float = 1.0f // 1.0 = neutral, 1.35 = Progenitor Stereo Widener
   @Volatile private var activeSampleRate: Int = 44100
 
@@ -142,7 +143,9 @@ class SpectrumAnd8DAudioProcessor : BaseAudioProcessor() {
             rawL = (mid + side).coerceIn(-1f, 1f)
             rawR = (mid - side).coerceIn(-1f, 1f)
           }
-          pushFftSample((rawL + rawR) * 0.5f)
+          if (isVisualizerActive) {
+            pushFftSample((rawL + rawR) * 0.5f)
+          }
           if (apply8D) {
             val pan = sin(panPhaseRad) * 0.80
             panPhaseRad += twoPiOver94s
@@ -157,13 +160,14 @@ class SpectrumAnd8DAudioProcessor : BaseAudioProcessor() {
             outBuffer.putFloat(rawR)
           }
         } else {
+          val analyzeSpectrum = isVisualizerActive
           var acc = 0f
           for (c in 0 until channels) {
             val s = inOrdered.float
-            acc += s
+            if (analyzeSpectrum) acc += s
             outBuffer.putFloat(s)
           }
-          pushFftSample(acc / channels)
+          if (analyzeSpectrum) pushFftSample(acc / channels)
         }
       } else if (isStereo) {
         var rawL = inOrdered.short.toInt()
@@ -174,8 +178,10 @@ class SpectrumAnd8DAudioProcessor : BaseAudioProcessor() {
           rawL = (mid + side).toInt().coerceIn(-32768, 32767)
           rawR = (mid - side).toInt().coerceIn(-32768, 32767)
         }
-        val mono = (rawL + rawR) * (0.5f / 32768f)
-        pushFftSample(mono)
+        if (isVisualizerActive) {
+          val mono = (rawL + rawR) * (0.5f / 32768f)
+          pushFftSample(mono)
+        }
 
         if (apply8D) {
           val pan = sin(panPhaseRad) * 0.80 // [-0.8 .. +0.8]
@@ -193,13 +199,14 @@ class SpectrumAnd8DAudioProcessor : BaseAudioProcessor() {
           outBuffer.putShort(rawR.toShort())
         }
       } else {
+        val analyzeSpectrum = isVisualizerActive
         var acc = 0f
         for (c in 0 until channels) {
           val s = inOrdered.short
-          acc += s / 32768f
+          if (analyzeSpectrum) acc += s / 32768f
           outBuffer.putShort(s)
         }
-        pushFftSample(acc / channels)
+        if (analyzeSpectrum) pushFftSample(acc / channels)
       }
     }
 

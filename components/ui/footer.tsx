@@ -89,8 +89,10 @@ export function Footer() {
           <div className="flex flex-col gap-4">
             <h3 className="font-semibold text-lg text-white">Account &amp; Legal</h3>
             <Link href="/signin" className="text-white/60 hover:text-white transition-colors text-sm">Sign In</Link>
-            <Link href="/signup" className="text-white/60 hover:text-white transition-colors text-sm">Create Account</Link>
+            <Link href="/privacy" className="text-white/60 hover:text-white transition-colors text-sm">Privacy Policy</Link>
             <Link href="/terms" className="text-white/60 hover:text-white transition-colors text-sm">Terms of Service</Link>
+            <Link href="/dmca" className="text-white/60 hover:text-white transition-colors text-sm">Copyright &amp; DMCA</Link>
+            <Link href="/account-deletion" className="text-white/60 hover:text-white transition-colors text-sm">Delete Account</Link>
           </div>
 
         </div>
@@ -167,9 +169,10 @@ export function Footer() {
         {/* Bottom Section - Legal & Copyright */}
         <div className="flex flex-col md:flex-row items-center justify-between gap-4 pt-8 border-t border-white/10 text-xs text-white/50">
           <p>© {new Date().getFullYear()} RhythmX / Reject all substitutes</p>
-          <div className="flex items-center gap-6">
+          <div className="flex flex-wrap items-center gap-6">
             <Link href="/privacy" className="hover:text-white transition-colors">Privacy policy</Link>
             <Link href="/terms" className="hover:text-white transition-colors">Terms of service</Link>
+            <Link href="/dmca" className="hover:text-white transition-colors">Copyright &amp; DMCA</Link>
             <Link href="/account-deletion" className="hover:text-white transition-colors">Delete account</Link>
             <Link href="/player" className="hover:text-white transition-colors">Launch player</Link>
           </div>

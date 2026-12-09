@@ -122,13 +122,19 @@ class CoreUtilsTest {
       buf.putShort(s)
     }
     buf.flip()
-    processor.queueInput(buf)
+    val wasActive = processor.isVisualizerActive
+    processor.isVisualizerActive = true
+    try {
+      processor.queueInput(buf)
 
-    val out = FloatArray(SpectrumAnd8DAudioProcessor.BAND_COUNT)
-    processor.readTargetBandsAt(System.nanoTime() + 500_000_000L, out)
-    val bassAvg = out.slice(4..16).average()
-    val trebleAvg = out.slice(45..60).average()
-    assertTrue("Expected 80 Hz bass energy ($bassAvg) > treble ($trebleAvg)", bassAvg > trebleAvg + 0.15)
+      val out = FloatArray(SpectrumAnd8DAudioProcessor.BAND_COUNT)
+      processor.readTargetBandsAt(System.nanoTime() + 500_000_000L, out)
+      val bassAvg = out.slice(4..16).average()
+      val trebleAvg = out.slice(45..60).average()
+      assertTrue("Expected 80 Hz bass energy ($bassAvg) > treble ($trebleAvg)", bassAvg > trebleAvg + 0.15)
+    } finally {
+      processor.isVisualizerActive = wasActive
+    }
   }
 
   @Test

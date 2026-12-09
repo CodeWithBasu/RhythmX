@@ -40,7 +40,7 @@ import {
 } from "@/lib/artwork-cache";
 import { useAuth } from "@/contexts/AuthContext";
 import { useDevice } from "@/hooks/use-device"
-import { getPusherClient } from "@/lib/pusher-client"
+import { getPusherClient, setPusherBearerToken, setPusherJoinToken } from "@/lib/pusher-client"
 import { toast } from "sonner"
 
 const getSongKey = (song: any): string => String(song?.id || song?._id || song?.title || '');
@@ -426,16 +426,26 @@ export default function Component() {
             const token = await user.getIdToken();
             if (token) headers['Authorization'] = `Bearer ${token}`;
           }
-          const guestId = getOrCreateGuestId();
-          const query = guestId ? `?guestId=${encodeURIComponent(guestId)}` : '';
-          const res = await fetch(`${API_BASE}/api/songs/like${query}`, {
+          let storedGuestToken = '';
+          try {
+            storedGuestToken = localStorage.getItem('rhythmx_guest_token') || '';
+          } catch {}
+          if (storedGuestToken) headers['x-guest-token'] = storedGuestToken;
+
+          const res = await fetch(`${API_BASE}/api/songs/like`, {
             headers,
+            credentials: 'include',
             cache: 'no-store',
           });
           if (!res.ok) return;
           const data = await res.json();
           if (cancelled) return;
 
+          if (typeof data.guestToken === 'string' && data.guestToken) {
+            try {
+              localStorage.setItem('rhythmx_guest_token', data.guestToken);
+            } catch {}
+          }
           if (Array.isArray(data.likedIds)) {
             setLikedSongs(data.likedIds);
             try {
@@ -454,7 +464,7 @@ export default function Component() {
       return () => {
         cancelled = true;
       };
-    }, [user, authLoading, getOrCreateGuestId]);
+    }, [user, authLoading]);
 
     const handleSongLike = useCallback(async (songObj: any, nextLiked: boolean, nextCount: number) => {
       const songKey = getSongKey(songObj);
@@ -483,15 +493,26 @@ export default function Component() {
           const token = await user.getIdToken();
           if (token) headers['Authorization'] = `Bearer ${token}`;
         }
-        const guestId = getOrCreateGuestId();
+        try {
+          const storedGuestToken = localStorage.getItem('rhythmx_guest_token');
+          if (storedGuestToken) headers['x-guest-token'] = storedGuestToken;
+        } catch {}
+
         const res = await fetch(`${API_BASE}/api/songs/like`, {
           method: 'POST',
+          credentials: 'include',
           headers,
-          body: JSON.stringify({ songId: mongoId, liked: nextLiked, guestId }),
+          body: JSON.stringify({ songId: mongoId, liked: nextLiked }),
         });
 
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const data = await res.json();
+
+        if (typeof data.guestToken === 'string' && data.guestToken) {
+          try {
+            localStorage.setItem('rhythmx_guest_token', data.guestToken);
+          } catch {}
+        }
 
         setLikedSongs(prev => {
           const next = data.liked
@@ -834,6 +855,7 @@ export default function Component() {
     }
     setPartyId(null);
     setPartyHostKey(null);
+    setPusherJoinToken(null);
     setIsHost(false);
     setHasJoinedMobile(false);
 
@@ -859,8 +881,13 @@ export default function Component() {
     if (!raw || partyJoining) return;
     let extractedId = raw;
     try {
-      const parsed = new URL(raw);
-      extractedId = parsed.searchParams.get('party') || raw;
+      const pathMatch = raw.match(/\/party\/([0-9a-fA-F]{24})/i);
+      if (pathMatch?.[1]) {
+        extractedId = pathMatch[1];
+      } else {
+        const parsed = new URL(raw);
+        extractedId = parsed.searchParams.get('party') || raw;
+      }
     } catch {}
 
     if (!/^[0-9a-fA-F]{24}$/.test(extractedId)) {
@@ -876,6 +903,7 @@ export default function Component() {
         toast.error(data?.error || 'Party room not found or has ended.');
         return;
       }
+      setPusherJoinToken(typeof data?.joinToken === 'string' ? data.joinToken : null);
       setPartyId(extractedId);
       setPartyHostKey(null);
       setIsHost(false);
@@ -988,6 +1016,45 @@ export default function Component() {
     lastAppliedSeqRef.current = 0;
     lastAppliedServerMsRef.current = 0;
 
+    const channelName = `private-party-${partyId}`;
+    let activeChannel: any = null;
+    let pusherInstance: any = null;
+
+    const connectPusherChannel = async () => {
+      if (user) {
+        try {
+          setPusherBearerToken(await user.getIdToken());
+        } catch {}
+      } else {
+        setPusherBearerToken(null);
+      }
+      if (!active) return;
+      const pusher = getPusherClient();
+      pusherInstance = pusher;
+      let channel = pusher.channel(channelName);
+      if (!channel) {
+        channel = pusher.subscribe(channelName);
+      }
+      activeChannel = channel;
+      channel.bind('client-sync', (data: any) => {
+        processSyncEvent(data, false);
+      });
+      channel.bind('sync', (data: any) => {
+        processSyncEvent(data, false);
+      });
+      channel.bind('client-reaction', (data: any) => {
+        addReaction(data.emoji);
+      });
+      channel.bind('client-chat', (data: any) => {
+        appendIncomingChatMessage(data);
+      });
+      channel.bind('party-ended', () => {
+        toast.info('Host ended this Party Sync room.');
+        leaveOrEndParty(false);
+      });
+      sharedChannelRef.current = channel;
+    };
+
     const fetchInitial = async () => {
       await calibrateServerClock(3);
       const t0 = performance.now();
@@ -1002,10 +1069,16 @@ export default function Component() {
           return;
         }
         const data = await res.json();
+        if (typeof data?.joinToken === 'string') {
+          setPusherJoinToken(data.joinToken);
+        }
         if (typeof data?.serverTime === 'number') {
           recordServerClockSample(t0, data.serverTime, t1);
         }
-        if (active) processSyncEvent(data, true);
+        if (active) {
+          processSyncEvent(data, true);
+          await connectPusherChannel();
+        }
       } catch (e) {
         console.error('Initial sync error', e);
       }
@@ -1028,45 +1101,20 @@ export default function Component() {
           const t1 = performance.now();
           if (!res.ok) return;
           const data = await res.json();
+          if (typeof data?.joinToken === 'string') setPusherJoinToken(data.joinToken);
           if (typeof data?.serverTime === 'number') recordServerClockSample(t0, data.serverTime, t1);
           if (active) processSyncEvent(data, true);
         })
         .catch(() => {});
-    }, 7500);
-
-    const pusher = getPusherClient();
-    const channelName = `private-party-${partyId}`;
-    let channel = pusher.channel(channelName);
-    if (!channel) {
-      channel = pusher.subscribe(channelName);
-    }
-
-    channel.bind('client-sync', (data: any) => {
-      processSyncEvent(data, false);
-    });
-    channel.bind('sync', (data: any) => {
-      processSyncEvent(data, false);
-    });
-    channel.bind('client-reaction', (data: any) => {
-      addReaction(data.emoji);
-    });
-    channel.bind('client-chat', (data: any) => {
-      appendIncomingChatMessage(data);
-    });
-    channel.bind('party-ended', () => {
-      toast.info('Host ended this Party Sync room.');
-      leaveOrEndParty(false);
-    });
-
-    sharedChannelRef.current = channel;
+    }, 12_000);
 
     return () => {
       active = false;
       clearInterval(phaseTicker);
       clearInterval(calInterval);
       clearInterval(pollFallback);
-      channel.unbind_all();
-      pusher.unsubscribe(channelName);
+      if (activeChannel) activeChannel.unbind_all();
+      if (pusherInstance) pusherInstance.unsubscribe(channelName);
     };
   }, [partyId, isHost, hasJoinedMobile, calibrateServerClock, recordServerClockSample, applyGuestPhaseLock]);
 
@@ -1217,9 +1265,9 @@ export default function Component() {
       if (!audioRef.current || !active) return;
       const srvMs = getEstimatedServerMs();
       const seq = ++hostSyncSeqRef.current;
+      // Never include partyHostKey in client-side Pusher broadcasts!
       const payload = {
         id: partyId,
-        hostKey: partyHostKey,
         song: currentSongObj,
         currentTime: audioRef.current.currentTime,
         isPlaying: !audioRef.current.paused,
@@ -1233,7 +1281,7 @@ export default function Component() {
       channelRef.current?.trigger('client-sync', payload);
 
       const nowPerf = performance.now();
-      if (forceRest || nowPerf - lastRestPutPerfRef.current >= 5000) {
+      if (forceRest || nowPerf - lastRestPutPerfRef.current >= 12_000) {
         lastRestPutPerfRef.current = nowPerf;
         try {
           const t0 = performance.now();
@@ -1259,7 +1307,7 @@ export default function Component() {
     void broadcast(true);
     const interval = setInterval(() => {
       if (audioRef.current && !audioRef.current.paused) void broadcast(false);
-    }, 1200);
+    }, 5000);
     const calInterval = setInterval(() => {
       void calibrateServerClock(2);
     }, 35_000);
@@ -1323,6 +1371,7 @@ export default function Component() {
       if (!res.ok || !data?.id) {
         throw new Error(data?.error || 'Party request failed');
       }
+      setPusherJoinToken(typeof data.joinToken === 'string' ? data.joinToken : null);
       setPartyId(data.id);
       setPartyHostKey(data.hostKey || null);
       setIsHost(true);

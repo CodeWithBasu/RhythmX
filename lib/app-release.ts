@@ -9,6 +9,7 @@ export interface AppReleaseMetadata {
   minRequiredVersionCode: number;
   releasedAt: string;
   apkSizeLabel: string;
+  apkSha256?: string;
   apkUrl: string;
   downloadPageUrl: string;
   summary: string;
@@ -20,18 +21,27 @@ const BASE_PUBLIC_URL = (process.env.NEXT_PUBLIC_BASE_URL || 'https://rhythm-x.v
   .replace(/\/+$/, '');
 
 export const LATEST_ANDROID_RELEASE: AppReleaseMetadata = {
-  latestVersionCode: 13,
-  latestVersionName: '2.2.0',
+  latestVersionCode: 14,
+  latestVersionName: '2.3.0',
   minRequiredVersionCode: 1,
   releasedAt: '2026-12-09',
   apkSizeLabel: '27.1 MB',
+  apkSha256: '8571058e653ef9909ba4b620a814336c6b2e7772facca9f228e2b9318275a71d',
   apkUrl: `${BASE_PUBLIC_URL}/downloads/RhythmX.apk`,
   downloadPageUrl: `${BASE_PUBLIC_URL}/listen`,
   summary:
-    'Every update makes RhythmX smoother and faster across your phone and speakers. Here is what changed in this pre-Play Store release.',
+    'Production-hardened release bringing distributed rate limiting, Play Store compliance, end-to-end Listen Together security, and silky 120Hz Android responsiveness.',
   sections: [
     {
-      title: 'What\'s New in v2.2.0',
+      title: 'What\'s New in v2.3.0',
+      items: [
+        '120Hz Silky Smoothness & Battery Win: Offloaded startup catalog/preferences JSON reads and equalizer tuning to background IO dispatchers, gated the 4096-pt FFT audio processor behind active Visualizer display, stabilized lazy scroll keys, and switched pulsing visualizers to GPU transform layers.',
+        'Production Security & SHA-256 Verified Updates: Added Google Play compliant app/build hardening (`AndroidKeyStore` AES-256-GCM token encryption, restricted third-party MediaSession controls, OAuth nonces, unexported internal alarm triggers, and cryptographic SHA-256 update verification).',
+        'Play Store Ready Backend, Legal & Scale: Distributed rate limiting across APIs, hardened Pusher sync room authorization without exposing host keys, SSRF/CORS protection, and dedicated Privacy Policy, Terms of Service, and DMCA Copyright Takedown portal.',
+      ],
+    },
+    {
+      title: 'v2.2.0 Highlights',
       items: [
         'Luxury Artist Edition: Bold jewel-toned obsidian palettes, colossal layered white watermark typography behind every faded artist portrait, and razor-sharp glow-free solid white artist names.',
         'Minimalist Listen Together Share Cards & Install Popup: Short /party/<roomId> links with bespoke dark luxury preview cards featuring RhythmX\'s Aura Fold mark + live track info, plus an effortless "Install RhythmX App First" popup when RhythmX isn\'t installed yet.',

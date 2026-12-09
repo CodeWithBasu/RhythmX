@@ -2,6 +2,9 @@ package com.rhythmx.app.data
 
 import android.content.Context
 import android.content.SharedPreferences
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
+import android.util.Base64
 import androidx.core.content.edit
 import com.rhythmx.app.model.DynamicPaletteMode
 import com.rhythmx.app.model.SongDto
@@ -10,7 +13,68 @@ import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.builtins.SetSerializer
 import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.Json
+import java.security.KeyStore
 import java.util.UUID
+import javax.crypto.Cipher
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
+import javax.crypto.spec.GCMParameterSpec
+
+private object AndroidKeyStoreSecretBox {
+  private const val KEYSTORE_PROVIDER = "AndroidKeyStore"
+  private const val ALIAS = "rhythmx_prefs_aes_v1"
+  private const val TRANSFORMATION = "AES/GCM/NoPadding"
+  private const val PREFIX = "enc_v1:"
+
+  private fun getOrCreateKey(): SecretKey? = runCatching {
+    val ks = KeyStore.getInstance(KEYSTORE_PROVIDER).apply { load(null) }
+    val existing = ks.getKey(ALIAS, null) as? SecretKey
+    if (existing != null) return@runCatching existing
+    val spec = KeyGenParameterSpec.Builder(
+      ALIAS,
+      KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT,
+    )
+      .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+      .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+      .setKeySize(256)
+      .build()
+    KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, KEYSTORE_PROVIDER).run {
+      init(spec)
+      generateKey()
+    }
+  }.getOrNull()
+
+  fun encrypt(plaintext: String): String {
+    if (plaintext.isEmpty()) return ""
+    val key = getOrCreateKey() ?: return plaintext
+    return runCatching {
+      val cipher = Cipher.getInstance(TRANSFORMATION)
+      cipher.init(Cipher.ENCRYPT_MODE, key)
+      val iv = cipher.iv
+      val enc = cipher.doFinal(plaintext.toByteArray(Charsets.UTF_8))
+      val combined = ByteArray(iv.size + enc.size).apply {
+        System.arraycopy(iv, 0, this, 0, iv.size)
+        System.arraycopy(enc, 0, this, iv.size, enc.size)
+      }
+      PREFIX + Base64.encodeToString(combined, Base64.NO_WRAP)
+    }.getOrDefault(plaintext)
+  }
+
+  fun decrypt(stored: String?): String? {
+    if (stored.isNullOrBlank()) return null
+    if (!stored.startsWith(PREFIX)) return stored // Legacy plaintext value -> caller migrates transparently
+    val key = getOrCreateKey() ?: return null
+    return runCatching {
+      val combined = Base64.decode(stored.removePrefix(PREFIX), Base64.NO_WRAP)
+      if (combined.size <= 12) return@runCatching null
+      val iv = combined.copyOfRange(0, 12)
+      val ciphertext = combined.copyOfRange(12, combined.size)
+      val cipher = Cipher.getInstance(TRANSFORMATION)
+      cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(128, iv))
+      String(cipher.doFinal(ciphertext), Charsets.UTF_8)
+    }.getOrNull()
+  }
+}
 
 enum class StreamingQuality(val id: String, val label: String) {
   HIGH("high", "320 kbps Ultra"),
@@ -28,8 +92,11 @@ enum class StreamingQuality(val id: String, val label: String) {
  * offline local tracks, and audio/visual preferences without blocking the UI thread.
  */
 class PreferencesStore(context: Context) {
+  private val appContext = context.applicationContext
   private val prefs: SharedPreferences =
-    context.getSharedPreferences("rhythmx_native_prefs", Context.MODE_PRIVATE)
+    appContext.getSharedPreferences("rhythmx_native_prefs", Context.MODE_PRIVATE)
+  private val securePrefs: SharedPreferences =
+    appContext.getSharedPreferences("rhythmx_secure_prefs", Context.MODE_PRIVATE)
 
   private val json = Json {
     ignoreUnknownKeys = true
@@ -38,13 +105,41 @@ class PreferencesStore(context: Context) {
     encodeDefaults = true
   }
 
+  private fun readSecureString(key: String, legacyKey: String? = null): String? {
+    val encryptedOrPlain = securePrefs.getString(key, null)
+    if (!encryptedOrPlain.isNullOrBlank()) {
+      return AndroidKeyStoreSecretBox.decrypt(encryptedOrPlain)
+    }
+    if (legacyKey != null) {
+      val legacy = prefs.getString(legacyKey, null)
+      if (!legacy.isNullOrBlank()) {
+        writeSecureString(key, legacy)
+        prefs.edit { remove(legacyKey) }
+        return legacy
+      }
+    }
+    return null
+  }
+
+  private fun writeSecureString(key: String, value: String?) {
+    if (value.isNullOrBlank()) {
+      securePrefs.edit { remove(key) }
+    } else {
+      securePrefs.edit { putString(key, AndroidKeyStoreSecretBox.encrypt(value)) }
+    }
+  }
+
   val guestId: String by lazy {
-    val existing = prefs.getString(KEY_GUEST_ID, null)
+    val existing = readSecureString(KEY_GUEST_ID, legacyKey = KEY_GUEST_ID)
     if (!existing.isNullOrBlank()) return@lazy existing
     val generated = "rx_${UUID.randomUUID().toString().replace("-", "").take(20)}"
-    prefs.edit { putString(KEY_GUEST_ID, generated) }
+    writeSecureString(KEY_GUEST_ID, generated)
     generated
   }
+
+  var signedGuestToken: String?
+    get() = readSecureString(KEY_SIGNED_GUEST_TOKEN)
+    set(value) = writeSecureString(KEY_SIGNED_GUEST_TOKEN, value?.trim())
 
   fun loadLikedIds(): Set<String> = readStringSet(KEY_LIKED_IDS)
   fun saveLikedIds(ids: Set<String>) = writeStringSet(KEY_LIKED_IDS, ids)
@@ -93,8 +188,8 @@ class PreferencesStore(context: Context) {
     set(value) = prefs.edit { putInt(KEY_CROSSFADE_SECONDS, value.coerceIn(0, 12)) }
 
   var partyUsername: String
-    get() = prefs.getString(KEY_PARTY_USERNAME, null).orEmpty()
-    set(value) = prefs.edit { putString(KEY_PARTY_USERNAME, value.trim()) }
+    get() = readSecureString(KEY_PARTY_USERNAME, legacyKey = KEY_PARTY_USERNAME).orEmpty()
+    set(value) = writeSecureString(KEY_PARTY_USERNAME, value.trim())
 
   var notificationsOptInShown: Boolean
     get() = prefs.getBoolean(KEY_NOTIF_OPTIN_SHOWN, false)
@@ -307,6 +402,7 @@ class PreferencesStore(context: Context) {
 
   companion object {
     private const val KEY_GUEST_ID = "guest_id"
+    private const val KEY_SIGNED_GUEST_TOKEN = "signed_guest_token_v1"
     private const val KEY_LIKED_IDS = "liked_ids"
     private const val KEY_FOLLOWED_ARTISTS = "followed_artists"
     private const val KEY_SAVED_ARTIST_TRACKS = "saved_artist_tracks_v1"

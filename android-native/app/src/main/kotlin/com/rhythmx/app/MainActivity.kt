@@ -90,20 +90,27 @@ class MainActivity : ComponentActivity() {
       navigationBarStyle = SystemBarStyle.dark(AndroidColor.TRANSPARENT),
     )
     super.onCreate(savedInstanceState)
-    preferHighestDisplayRefreshRate()
+    preferHighestDisplayRefreshRate(true)
     vm.handleDeepLinkIntent(intent)
     setContent {
-      RhythmXRootApp(vm)
+      RhythmXRootApp(
+        vm = vm,
+        onRefreshRatePreferenceChanged = ::preferHighestDisplayRefreshRate,
+      )
     }
   }
 
   @Suppress("DEPRECATION")
-  private fun preferHighestDisplayRefreshRate() {
+  private fun preferHighestDisplayRefreshRate(highRefreshEnabled: Boolean) {
     runCatching {
       val currentDisplay = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) display else windowManager.defaultDisplay
-      val bestMode = currentDisplay?.supportedModes?.maxByOrNull { it.refreshRate } ?: return
+      val targetModeId = if (highRefreshEnabled) {
+        currentDisplay?.supportedModes?.maxByOrNull { it.refreshRate }?.modeId ?: 0
+      } else {
+        0
+      }
       window.attributes = window.attributes.apply {
-        preferredDisplayModeId = bestMode.modeId
+        preferredDisplayModeId = targetModeId
       }
     }
   }
@@ -121,22 +128,25 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-private fun RhythmXRootApp(vm: RhythmXViewModel) {
+private fun RhythmXRootApp(
+  vm: RhythmXViewModel,
+  onRefreshRatePreferenceChanged: (Boolean) -> Unit = {},
+) {
   val playback by vm.playback.collectAsState()
   val catalog by vm.catalog.collectAsState()
-  val lyricsInsights by vm.lyricsInsights.collectAsState()
   val party by vm.party.collectAsState()
   val upload by vm.upload.collectAsState()
-  val modals by vm.modals.collectAsState()
   val audioSettings by vm.audioSettings.collectAsState()
   val artistState by vm.artistState.collectAsState()
   val latestRelease by vm.latestReleaseInfo.collectAsState()
   val authUser by vm.authUser.collectAsState()
   val rawTheme by vm.dynamicTheme.collectAsState()
-  val toastMessage by vm.toast.collectAsState()
 
   val context = LocalContext.current
   val hostActivity = context as? Activity
+  LaunchedEffect(audioSettings.highRefreshRateEnabled) {
+    onRefreshRatePreferenceChanged(audioSettings.highRefreshRateEnabled)
+  }
   LaunchedEffect(audioSettings.disableScreenshots) {
     val win = hostActivity?.window ?: return@LaunchedEffect
     if (audioSettings.disableScreenshots) {
@@ -479,6 +489,7 @@ private fun RhythmXRootApp(vm: RhythmXViewModel) {
           )
 
           AppTab.MUSIC_FLOW -> {
+            val lyricsInsights by vm.lyricsInsights.collectAsState()
             val flowSongs = remember(catalog.flowMixTracks, catalog.songs, catalog.homeWorldMix) {
               catalog.flowMixTracks.ifEmpty {
                 (catalog.songs + catalog.homeWorldMix).distinctBy { it.songKey }.shuffled()
@@ -528,20 +539,23 @@ private fun RhythmXRootApp(vm: RhythmXViewModel) {
             onShowToast = vm::showToast,
           )
 
-          AppTab.SETTINGS -> EchoSettingsHostScreen(
-            vm = vm,
-            catalog = catalog,
-            playback = playback,
-            audioSettings = audioSettings,
-            modals = modals,
-            authUser = authUser,
-            themeColors = themeColors,
-            latestRelease = latestRelease,
-            onBackFromRoot = vm::backFromSettings,
-            onOpenAuth = { vm.updateModals { it.copy(showAuthSheet = true) } },
-            onOpenSupport = { vm.updateModals { it.copy(showSupportSheet = true) } },
-            onRequestNotificationPermission = requestNotificationPermission,
-          )
+          AppTab.SETTINGS -> {
+            val modals by vm.modals.collectAsState()
+            EchoSettingsHostScreen(
+              vm = vm,
+              catalog = catalog,
+              playback = playback,
+              audioSettings = audioSettings,
+              modals = modals,
+              authUser = authUser,
+              themeColors = themeColors,
+              latestRelease = latestRelease,
+              onBackFromRoot = vm::backFromSettings,
+              onOpenAuth = { vm.updateModals { it.copy(showAuthSheet = true) } },
+              onOpenSupport = { vm.updateModals { it.copy(showSupportSheet = true) } },
+              onRequestNotificationPermission = requestNotificationPermission,
+            )
+          }
         }
         }
           }
@@ -578,56 +592,28 @@ private fun RhythmXRootApp(vm: RhythmXViewModel) {
         )
       }
 
-      // Full-Screen Album-Reactive Expanded Player Overlay
-      ExpandedPlayerOverlay(
-        visible = playback.isPlayerExpanded,
+      // Full-Screen Album-Reactive Expanded Player Overlay (collects lyricsInsights locally)
+      ExpandedPlayerOverlaySlot(
+        vm = vm,
         playback = playback,
-        positionMsFlow = vm.positionMs,
-        durationMsFlow = vm.durationMs,
         catalog = catalog,
-        lyricsInsights = lyricsInsights,
         reactions = party.reactions,
         isPartyActive = party.roomId != null,
         themeColors = themeColors,
-        resolveUrl = vm.api::resolveUrl,
-        onMinimize = vm::collapsePlayer,
-        onSetViewMode = vm::setPlayerViewMode,
-        onSetVisualizerTheme = vm::setVisualizerTheme,
-        onTogglePlayPause = vm::togglePlayPause,
-        onSeekToMs = vm::seekToMs,
-        onSkipPrevious = vm::skipPrevious,
-        onSkipNext = vm::skipNext,
-        onToggleShuffle = vm::toggleShuffle,
-        onCycleRepeat = vm::cycleRepeatMode,
-        onToggle8D = vm::toggle8DMode,
-        onToggleMute = vm::toggleMute,
-        onCycleSpeed = vm::cyclePlaybackSpeed,
-        onToggleLike = vm::toggleLike,
-        onToggleFollowArtist = vm::toggleFollowArtist,
-        onDownloadSong = vm::downloadTrack,
-        onShareSong = vm::shareSong,
-        onPlaySongFromUpNext = { s, list -> vm.playSong(s, list, openExpanded = false) },
-        onOpenQueue = { vm.updateModals { it.copy(showQueueSheet = true) } },
-        onOpenSleep = { vm.updateModals { it.copy(showSleepSheet = true) } },
-        onOpenControls = { vm.updateModals { it.copy(showControlsSheet = true) } },
         onOpenParty = {
           vm.collapsePlayer()
           isDockCollapsed = false
           vm.selectTab(AppTab.LISTEN_TOGETHER)
         },
-        onOpenSongDna = vm::openSongDnaSheet,
         onOpenArtist = { artistName ->
           isDockCollapsed = false
           vm.openArtistProfile(artistName, fromTab = catalog.activeTab)
         },
-        onAdjustLyricOffset = vm::adjustLyricOffset,
-        onResyncLyrics = vm::resyncLyrics,
       )
 
-      // Modals & Studio Control Bottom Sheets
-      RhythmXModalsHost(
+      // Modals & Studio Control Bottom Sheets (collects modals locally so progress ticks never recompose root)
+      RhythmModalsSlot(
         vm = vm,
-        modals = modals,
         playback = playback,
         catalog = catalog,
         party = party,
@@ -636,34 +622,120 @@ private fun RhythmXRootApp(vm: RhythmXViewModel) {
         onRequestNotificationPermission = requestNotificationPermission,
       )
 
-      // Floating Toast pill
-      AnimatedVisibility(
-        visible = !toastMessage.isNullOrBlank(),
-        enter = slideInVertically { -it } + fadeIn(),
-        exit = slideOutVertically { -it } + fadeOut(),
+      // Floating Toast pill (collects toast locally)
+      RhythmToastOverlay(
+        toastFlow = vm.toast,
         modifier = Modifier
           .align(Alignment.TopCenter)
           .statusBarsPadding()
           .padding(top = 18.dp, start = 20.dp, end = 20.dp),
-      ) {
-        Box(
-          modifier = Modifier
-            .clip(RoundedCornerShape(22.dp))
-            .background(Color(0xF2180207))
-            .border(1.dp, RhythmRose.copy(alpha = 0.55f), RoundedCornerShape(22.dp))
-            .padding(horizontal = 18.dp, vertical = 11.dp),
-        ) {
-          Text(
-            text = toastMessage.orEmpty(),
-            color = Color.White,
-            fontSize = 13.sp,
-            fontWeight = FontWeight.Bold,
-            textAlign = TextAlign.Center,
-            lineHeight = 18.sp,
-          )
-        }
+      )
       }
-      }
+    }
+  }
+}
+
+@Composable
+private fun ExpandedPlayerOverlaySlot(
+  vm: RhythmXViewModel,
+  playback: com.rhythmx.app.ui.PlaybackSlice,
+  catalog: com.rhythmx.app.ui.CatalogSlice,
+  reactions: List<com.rhythmx.app.model.FloatingReaction>,
+  isPartyActive: Boolean,
+  themeColors: DynamicThemeColors,
+  onOpenParty: () -> Unit,
+  onOpenArtist: (String) -> Unit,
+) {
+  val lyricsInsights by vm.lyricsInsights.collectAsState()
+  ExpandedPlayerOverlay(
+    visible = playback.isPlayerExpanded,
+    playback = playback,
+    positionMsFlow = vm.positionMs,
+    durationMsFlow = vm.durationMs,
+    catalog = catalog,
+    lyricsInsights = lyricsInsights,
+    reactions = reactions,
+    isPartyActive = isPartyActive,
+    themeColors = themeColors,
+    resolveUrl = vm.api::resolveUrl,
+    onMinimize = vm::collapsePlayer,
+    onSetViewMode = vm::setPlayerViewMode,
+    onSetVisualizerTheme = vm::setVisualizerTheme,
+    onTogglePlayPause = vm::togglePlayPause,
+    onSeekToMs = vm::seekToMs,
+    onSkipPrevious = vm::skipPrevious,
+    onSkipNext = vm::skipNext,
+    onToggleShuffle = vm::toggleShuffle,
+    onCycleRepeat = vm::cycleRepeatMode,
+    onToggle8D = vm::toggle8DMode,
+    onToggleMute = vm::toggleMute,
+    onCycleSpeed = vm::cyclePlaybackSpeed,
+    onToggleLike = vm::toggleLike,
+    onToggleFollowArtist = vm::toggleFollowArtist,
+    onDownloadSong = vm::downloadTrack,
+    onShareSong = vm::shareSong,
+    onPlaySongFromUpNext = { s, list -> vm.playSong(s, list, openExpanded = false) },
+    onOpenQueue = { vm.updateModals { it.copy(showQueueSheet = true) } },
+    onOpenSleep = { vm.updateModals { it.copy(showSleepSheet = true) } },
+    onOpenControls = { vm.updateModals { it.copy(showControlsSheet = true) } },
+    onOpenParty = onOpenParty,
+    onOpenSongDna = vm::openSongDnaSheet,
+    onOpenArtist = onOpenArtist,
+    onAdjustLyricOffset = vm::adjustLyricOffset,
+    onResyncLyrics = vm::resyncLyrics,
+  )
+}
+
+@Composable
+private fun RhythmModalsSlot(
+  vm: RhythmXViewModel,
+  playback: com.rhythmx.app.ui.PlaybackSlice,
+  catalog: com.rhythmx.app.ui.CatalogSlice,
+  party: com.rhythmx.app.ui.PartySlice,
+  authUser: com.rhythmx.app.data.AuthUserSnapshot?,
+  accentColor: Color,
+  onRequestNotificationPermission: () -> Unit,
+) {
+  val modals by vm.modals.collectAsState()
+  RhythmXModalsHost(
+    vm = vm,
+    modals = modals,
+    playback = playback,
+    catalog = catalog,
+    party = party,
+    authUser = authUser,
+    accentColor = accentColor,
+    onRequestNotificationPermission = onRequestNotificationPermission,
+  )
+}
+
+@Composable
+private fun RhythmToastOverlay(
+  toastFlow: kotlinx.coroutines.flow.StateFlow<String?>,
+  modifier: Modifier = Modifier,
+) {
+  val toastMessage by toastFlow.collectAsState()
+  AnimatedVisibility(
+    visible = !toastMessage.isNullOrBlank(),
+    enter = slideInVertically { -it } + fadeIn(),
+    exit = slideOutVertically { -it } + fadeOut(),
+    modifier = modifier,
+  ) {
+    Box(
+      modifier = Modifier
+        .clip(RoundedCornerShape(22.dp))
+        .background(Color(0xF2180207))
+        .border(1.dp, RhythmRose.copy(alpha = 0.55f), RoundedCornerShape(22.dp))
+        .padding(horizontal = 18.dp, vertical = 11.dp),
+    ) {
+      Text(
+        text = toastMessage.orEmpty(),
+        color = Color.White,
+        fontSize = 13.sp,
+        fontWeight = FontWeight.Bold,
+        textAlign = TextAlign.Center,
+        lineHeight = 18.sp,
+      )
     }
   }
 }

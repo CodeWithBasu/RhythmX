@@ -221,6 +221,7 @@ data class AudioSettingsSlice(
   val pauseListenHistory: Boolean = false,
   val pauseSearchHistory: Boolean = false,
   val disableScreenshots: Boolean = false,
+  val highRefreshRateEnabled: Boolean = true,
   val listenTogetherAutoApprove: Boolean = true,
   val listenTogetherSmartResync: Boolean = true,
   val dailyListeningSeconds: Map<String, Long> = emptyMap(),
@@ -257,19 +258,9 @@ class RhythmXViewModel(application: Application) : AndroidViewModel(application)
   private val _durationMs = MutableStateFlow(0L)
   val durationMs: StateFlow<Long> = _durationMs.asStateFlow()
 
-  private val initialCachedSongs = prefs.loadCachedCatalog().distinctBy { it.songKey }
-
   private val _catalog = MutableStateFlow(
     CatalogSlice(
-      songs = initialCachedSongs,
-      localSongs = prefs.loadLocalTracks().distinctBy { it.songKey },
-      downloadedSongs = prefs.loadDownloadedTracks().distinctBy { it.songKey },
-      recentSongs = prefs.loadRecentTracks().distinctBy { it.songKey },
-      likedIds = prefs.loadLikedIds(),
-      followedArtists = prefs.loadFollowedArtists(),
-      savedArtistTracks = prefs.loadSavedArtistTracks().distinctBy { it.songKey },
-      recentSearches = prefs.loadRecentSearches(),
-      isLoading = initialCachedSongs.isEmpty(),
+      isLoading = true,
       paletteMode = prefs.paletteMode,
       visualizerTheme = prefs.visualizerTheme,
       streamingQuality = prefs.streamingQuality,
@@ -334,6 +325,7 @@ class RhythmXViewModel(application: Application) : AndroidViewModel(application)
       pauseListenHistory = prefs.pauseListenHistory,
       pauseSearchHistory = prefs.pauseSearchHistory,
       disableScreenshots = prefs.disableScreenshots,
+      highRefreshRateEnabled = prefs.highRefreshRateEnabled,
       listenTogetherAutoApprove = prefs.listenTogetherAutoApprove,
       listenTogetherSmartResync = prefs.listenTogetherSmartResync,
       dailyListeningSeconds = prefs.loadDailyListeningSeconds(),
@@ -350,6 +342,7 @@ class RhythmXViewModel(application: Application) : AndroidViewModel(application)
   private var preSettingsTab: AppTab = AppTab.HOME
   private var artistSearchJob: Job? = null
   private var artistProfileJob: Job? = null
+  private var eqApplyJob: Job? = null
   private var playingAccumMs: Long = 0L
   private val backupJson = Json { ignoreUnknownKeys = true; encodeDefaults = true; prettyPrint = true }
 
@@ -486,7 +479,32 @@ class RhythmXViewModel(application: Application) : AndroidViewModel(application)
 
   init {
     RhythmNotifications.ensureChannels(getApplication())
-    PlaybackService.applyPreferences(getApplication())
+    viewModelScope.launch(Dispatchers.IO) {
+      val cachedSongs = prefs.loadCachedCatalog().distinctBy { it.songKey }
+      val localSongs = prefs.loadLocalTracks().distinctBy { it.songKey }
+      val downloaded = prefs.loadDownloadedTracks().distinctBy { it.songKey }
+      val recents = prefs.loadRecentTracks().distinctBy { it.songKey }
+      val liked = prefs.loadLikedIds()
+      val followed = prefs.loadFollowedArtists()
+      val savedArtists = prefs.loadSavedArtistTracks().distinctBy { it.songKey }
+      val searches = prefs.loadRecentSearches()
+      val stats = prefs.loadDailyListeningSeconds()
+      _catalog.update { cur ->
+        cur.copy(
+          songs = if (cur.songs.isEmpty()) cachedSongs else cur.songs,
+          localSongs = localSongs,
+          downloadedSongs = downloaded,
+          recentSongs = recents,
+          likedIds = liked + cur.likedIds,
+          followedArtists = followed + cur.followedArtists,
+          savedArtistTracks = savedArtists,
+          recentSearches = searches,
+          isLoading = cur.isLoading && cur.songs.isEmpty() && cachedSongs.isEmpty(),
+        )
+      }
+      _audioSettings.update { it.copy(dailyListeningSeconds = stats) }
+      PlaybackService.applyPreferences(getApplication())
+    }
     observeAuth()
     observeConnectivity()
     connectMediaController()
@@ -659,9 +677,10 @@ class RhythmXViewModel(application: Application) : AndroidViewModel(application)
 
   private suspend fun syncLikesFromServer() {
     val token = authManager.getIdToken()
-    val res = runCatching { api.fetchLikes(prefs.guestId, token) }.getOrNull() ?: return
+    val res = runCatching { api.fetchLikes(prefs.signedGuestToken, token) }.getOrNull() ?: return
+    res.guestToken?.takeIf { it.isNotBlank() }?.let { prefs.signedGuestToken = it }
     val merged = res.likedIds.toSet()
-    prefs.saveLikedIds(merged)
+    withContext(Dispatchers.IO) { prefs.saveLikedIds(merged) }
     _catalog.update { it.copy(likedIds = merged, likeCounts = res.counts) }
   }
 
@@ -854,8 +873,8 @@ class RhythmXViewModel(application: Application) : AndroidViewModel(application)
     _playback.update { it.copy(currentSong = song) }
     if (!prefs.pauseListenHistory) {
       val updatedRecent = (listOf(song) + _catalog.value.recentSongs.filterNot { it.songKey == song.songKey }).take(24)
-      prefs.saveRecentTracks(updatedRecent)
       _catalog.update { it.copy(recentSongs = updatedRecent) }
+      viewModelScope.launch(Dispatchers.IO) { prefs.saveRecentTracks(updatedRecent) }
     }
 
     updateDynamicThemeForSong(song)
@@ -1118,6 +1137,12 @@ class RhythmXViewModel(application: Application) : AndroidViewModel(application)
     }
   }
 
+  private fun syncVisualizerFftState() {
+    val snap = _playback.value
+    PlaybackService.audioProcessor.isVisualizerActive =
+      snap.isPlayerExpanded && snap.playerViewMode == PlayerViewMode.VISUALIZER
+  }
+
   fun expandPlayer() {
     if (_playback.value.currentSong != null) {
       _playback.update {
@@ -1127,20 +1152,24 @@ class RhythmXViewModel(application: Application) : AndroidViewModel(application)
           playerViewMode = if (_catalog.value.autoShowLyrics) PlayerViewMode.LYRICS else it.playerViewMode,
         )
       }
+      syncVisualizerFftState()
     }
   }
 
   fun collapsePlayer() {
     _playback.update { it.copy(isPlayerExpanded = false) }
+    syncVisualizerFftState()
   }
 
   fun dismissMiniPlayer() {
     controller?.pause()
     _playback.update { it.copy(isMiniDismissed = true, isPlayerExpanded = false) }
+    syncVisualizerFftState()
   }
 
   fun setPlayerViewMode(mode: PlayerViewMode) {
     _playback.update { it.copy(playerViewMode = mode) }
+    syncVisualizerFftState()
   }
 
   fun selectTab(tab: AppTab) {
@@ -1184,14 +1213,16 @@ class RhythmXViewModel(application: Application) : AndroidViewModel(application)
     val currentCount = _catalog.value.likeCounts[key] ?: song.likesCount
     val optimisticCounts = _catalog.value.likeCounts + (key to (currentCount + if (nextLiked) 1 else -1).coerceAtLeast(0))
 
-    prefs.saveLikedIds(optimisticIds)
     _catalog.update { it.copy(likedIds = optimisticIds, likeCounts = optimisticCounts) }
     showToast(if (nextLiked) "Liked \"${song.cleanTitle}\"" else "Removed \"${song.cleanTitle}\" from Liked")
 
-    if (song.isLocal) return
-    viewModelScope.launch {
+    viewModelScope.launch(Dispatchers.IO) {
+      prefs.saveLikedIds(optimisticIds)
+      if (song.isLocal) return@launch
       val token = authManager.getIdToken()
-      runCatching { api.toggleLike(key, nextLiked, prefs.guestId, token) }.onSuccess { res ->
+      val guestToken = prefs.signedGuestToken
+      runCatching { api.toggleLike(key, nextLiked, guestToken, token) }.onSuccess { res ->
+        res.guestToken?.takeIf { it.isNotBlank() }?.let { prefs.signedGuestToken = it }
         _catalog.update {
           it.copy(likeCounts = it.likeCounts + (key to res.likesCount))
         }
@@ -1218,8 +1249,6 @@ class RhythmXViewModel(application: Application) : AndroidViewModel(application)
       }
     }
 
-    prefs.saveFollowedArtists(next)
-    prefs.saveSavedArtistTracks(nextSavedTracks)
     val rotatedSeed = _catalog.value.homeMixSeed + 17L
     _catalog.update {
       it.copy(
@@ -1229,13 +1258,14 @@ class RhythmXViewModel(application: Application) : AndroidViewModel(application)
       )
     }
 
-    if (adding) {
-      showToast("Saved $clean — their songs will lead your Home feed!")
-      val matchedCount = nextSavedTracks.count {
-        com.rhythmx.app.model.HomeMixRotation.matchesSavedArtists(it, setOf(clean))
-      }
-      if (matchedCount < 5) {
-        viewModelScope.launch {
+    viewModelScope.launch(Dispatchers.IO) {
+      prefs.saveFollowedArtists(next)
+      prefs.saveSavedArtistTracks(nextSavedTracks)
+      if (adding) {
+        val matchedCount = nextSavedTracks.count {
+          com.rhythmx.app.model.HomeMixRotation.matchesSavedArtists(it, setOf(clean))
+        }
+        if (matchedCount < 5) {
           val fetched = runCatching { api.fetchArtistProfile(artistName = clean, page = 0) }.getOrNull()
           val extra = fetched?.topSongs.orEmpty().take(15)
           if (extra.isNotEmpty() && _catalog.value.followedArtists.any { it.equals(clean, true) }) {
@@ -1250,6 +1280,10 @@ class RhythmXViewModel(application: Application) : AndroidViewModel(application)
           }
         }
       }
+    }
+
+    if (adding) {
+      showToast("Saved $clean — their songs will lead your Home feed!")
     } else {
       showToast("Removed $clean from saved artists")
     }
@@ -1842,7 +1876,8 @@ class RhythmXViewModel(application: Application) : AndroidViewModel(application)
           syncOffsetMs = _party.value.syncOffsetMs,
           statusMessage = "Connecting live room...",
         )
-        pusherClient.connect(room.id)
+        val authToken = authManager.getIdToken()
+        pusherClient.connect(room.id, room.joinToken, authToken)
         startPartyHeartbeat()
         startPartyClockCalibration()
         syncHostRoomRestAsync(currentTimeSec = currentPosMs / 1000.0)
@@ -1860,8 +1895,8 @@ class RhythmXViewModel(application: Application) : AndroidViewModel(application)
       return
     }
     val displayName = _party.value.username.trim().ifBlank { _authUser.value?.displayName ?: "Listener" }
-    prefs.partyUsername = displayName
     viewModelScope.launch {
+      withContext(Dispatchers.IO) { prefs.partyUsername = displayName }
       api.calibrateServerClock(3)
       runCatching { api.fetchPartyRoom(roomId) }.onSuccess { room ->
         partyHeartbeatJob?.cancel()
@@ -1876,7 +1911,8 @@ class RhythmXViewModel(application: Application) : AndroidViewModel(application)
           syncOffsetMs = _party.value.syncOffsetMs,
           statusMessage = "Syncing with host...",
         )
-        pusherClient.connect(room.id)
+        val authToken = authManager.getIdToken()
+        pusherClient.connect(room.id, room.joinToken, authToken)
         startGuestPollingFallback(room.id)
         startPartyClockCalibration()
         room.song?.let { partySong ->
@@ -1988,11 +2024,11 @@ class RhythmXViewModel(application: Application) : AndroidViewModel(application)
     partyHeartbeatJob?.cancel()
     partyHeartbeatJob = viewModelScope.launch {
       while (isActive && _party.value.isHost) {
-        delay(1200L)
+        delay(5_000L)
         if (_playback.value.isPlaying) {
           pushHostSyncSnapshot()
           val now = System.currentTimeMillis()
-          if (now - lastRestSyncAtMs >= 6_000L) {
+          if (now - lastRestSyncAtMs >= 12_000L) {
             lastRestSyncAtMs = now
             syncHostRoomRestAsync()
           }
@@ -2005,7 +2041,7 @@ class RhythmXViewModel(application: Application) : AndroidViewModel(application)
     partyPollJob?.cancel()
     partyPollJob = viewModelScope.launch {
       while (isActive && !_party.value.isHost && _party.value.roomId == roomId) {
-        delay(if (_party.value.isConnected) 7_500L else 2_500L)
+        delay(if (_party.value.isConnected) 12_000L else 2_500L)
         if (_party.value.isHost || _party.value.roomId != roomId) break
         runCatching { api.fetchPartyRoom(roomId) }.onSuccess { room ->
           val anchorMs = room.updatedAt.takeIf { it > 0L } ?: room.serverTime
@@ -2275,13 +2311,15 @@ class RhythmXViewModel(application: Application) : AndroidViewModel(application)
   }
 
   fun clearLocalCache() {
-    runCatching {
-      getApplication<Application>().cacheDir?.listFiles()?.forEach { file ->
-        file.deleteRecursively()
-      }
-    }
-    prefs.saveRecentSearches(emptyList())
     _catalog.update { it.copy(recentSearches = emptyList()) }
+    viewModelScope.launch(Dispatchers.IO) {
+      runCatching {
+        getApplication<Application>().cacheDir?.listFiles()?.forEach { file ->
+          file.deleteRecursively()
+        }
+      }
+      prefs.saveRecentSearches(emptyList())
+    }
     showToast("Audio & image cache cleared")
   }
 
@@ -2364,31 +2402,35 @@ class RhythmXViewModel(application: Application) : AndroidViewModel(application)
   }
 
   fun handleDeepLinkIntent(intent: Intent?) {
-    if (intent?.getBooleanExtra(PlaybackService.EXTRA_OPEN_PLAYER, false) == true &&
+    val isInternalLaunch = intent?.data == null && intent?.scheme == null
+    if (isInternalLaunch &&
+      intent?.getBooleanExtra(PlaybackService.EXTRA_OPEN_PLAYER, false) == true &&
       _playback.value.currentSong != null
     ) {
       _playback.update { it.copy(isMiniDismissed = false, isPlayerExpanded = true) }
     }
-    when (intent?.getStringExtra(RhythmNotifications.EXTRA_NOTIF_ACTION)) {
-      "update" -> {
-        _modals.update { it.copy(showSettingsSheet = false) }
-        checkForAppUpdate(manual = true)
-      }
-      "trending" -> {
-        _catalog.update { it.copy(activeTab = AppTab.HOME, homeCategory = HomeCategory.ALL) }
-        val query = intent.getStringExtra(RhythmNotifications.EXTRA_NOTIF_SONG_QUERY).orEmpty()
-        if (query.isNotBlank()) {
-          val match = allKnownSongs().firstOrNull {
-            it.cleanTitle.contains(query, ignoreCase = true) || query.contains(it.cleanTitle, ignoreCase = true)
-          }
-          if (match != null) playSong(match, allKnownSongs(), openExpanded = true)
+    if (isInternalLaunch) {
+      when (intent?.getStringExtra(RhythmNotifications.EXTRA_NOTIF_ACTION)) {
+        "update" -> {
+          _modals.update { it.copy(showSettingsSheet = false) }
+          checkForAppUpdate(manual = true)
         }
-      }
-      "mood" -> {
-        val moodPool = categorizeSongs(allKnownSongs(), HomeCategory.FEEL_GOOD)
-        _catalog.update { it.copy(activeTab = AppTab.HOME, homeCategory = HomeCategory.FEEL_GOOD) }
-        if (moodPool.isNotEmpty() && !_playback.value.isPlaying) {
-          playSong(moodPool.first(), moodPool, openExpanded = false)
+        "trending" -> {
+          _catalog.update { it.copy(activeTab = AppTab.HOME, homeCategory = HomeCategory.ALL) }
+          val query = intent.getStringExtra(RhythmNotifications.EXTRA_NOTIF_SONG_QUERY).orEmpty()
+          if (query.isNotBlank()) {
+            val match = allKnownSongs().firstOrNull {
+              it.cleanTitle.contains(query, ignoreCase = true) || query.contains(it.cleanTitle, ignoreCase = true)
+            }
+            if (match != null) playSong(match, allKnownSongs(), openExpanded = true)
+          }
+        }
+        "mood" -> {
+          val moodPool = categorizeSongs(allKnownSongs(), HomeCategory.FEEL_GOOD)
+          _catalog.update { it.copy(activeTab = AppTab.HOME, homeCategory = HomeCategory.FEEL_GOOD) }
+          if (moodPool.isNotEmpty() && !_playback.value.isPlaying) {
+            playSong(moodPool.first(), moodPool, openExpanded = false)
+          }
         }
       }
     }
@@ -2514,8 +2556,11 @@ class RhythmXViewModel(application: Application) : AndroidViewModel(application)
             if (playingAccumMs >= 10_000L) {
               playingAccumMs -= 10_000L
               val dayIso = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
-              prefs.addListeningSeconds(dayIso, 10L)
-              _audioSettings.update { it.copy(dailyListeningSeconds = prefs.loadDailyListeningSeconds()) }
+              viewModelScope.launch(Dispatchers.IO) {
+                prefs.addListeningSeconds(dayIso, 10L)
+                val updatedStats = prefs.loadDailyListeningSeconds()
+                _audioSettings.update { it.copy(dailyListeningSeconds = updatedStats) }
+              }
             }
           }
         }
@@ -2551,7 +2596,21 @@ class RhythmXViewModel(application: Application) : AndroidViewModel(application)
   private var appUpdatePromptDismissedInSession = false
   private var appUpdateDownloadJob: Job? = null
 
+  private fun openPlayStoreListing(ctx: Context) {
+    val storeWebUrl = "https://play.google.com/store/apps/details?id=${ctx.packageName}"
+    runCatching {
+      ctx.startActivity(
+        Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=${ctx.packageName}"))
+          .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+      )
+    }.onFailure { openUpdateInBrowser(ctx, storeWebUrl) }
+  }
+
   fun checkForAppUpdate(manual: Boolean = false) {
+    if (!BuildConfig.ALLOW_SELF_UPDATE_APK) {
+      if (manual) openPlayStoreListing(getApplication())
+      return
+    }
     if (_modals.value.isCheckingAppUpdate) return
     viewModelScope.launch {
       _modals.update { it.copy(isCheckingAppUpdate = true) }
@@ -2678,23 +2737,53 @@ class RhythmXViewModel(application: Application) : AndroidViewModel(application)
   }
 
   fun startOrInstallAppUpdate(ctx: Context) {
-    val info = _modals.value.availableAppUpdate ?: return
-    val existingPath = _modals.value.downloadedApkPath
-    if (!existingPath.isNullOrBlank()) {
-      val cachedFile = java.io.File(existingPath)
-      if (cachedFile.exists() && cachedFile.length() > 1_000_000L) {
-        launchApkInstaller(ctx, cachedFile, info.apkUrl)
-        return
-      }
+    if (!BuildConfig.ALLOW_SELF_UPDATE_APK) {
+      openPlayStoreListing(ctx)
+      return
     }
+    val info = _modals.value.availableAppUpdate ?: return
     if (appUpdateDownloadJob?.isActive == true) return
+    val existingPath = _modals.value.downloadedApkPath
     val apkUrl = info.apkUrl.ifBlank { "${api.baseUrl}/downloads/RhythmX.apk" }
     appUpdateDownloadJob = viewModelScope.launch {
+      if (!existingPath.isNullOrBlank()) {
+        val cachedValid = withContext(Dispatchers.IO) {
+          val cachedFile = java.io.File(existingPath)
+          if (!cachedFile.exists() || cachedFile.length() <= 1_000_000L) return@withContext null
+          val expected = info.apkSha256?.trim()?.lowercase(Locale.ROOT).orEmpty()
+          if (expected.isNotBlank()) {
+            val digest = java.security.MessageDigest.getInstance("SHA-256")
+            cachedFile.inputStream().use { input ->
+              val buf = ByteArray(16 * 1024)
+              while (true) {
+                val n = input.read(buf)
+                if (n <= 0) break
+                digest.update(buf, 0, n)
+              }
+            }
+            val actual = digest.digest().joinToString("") { "%02x".format(it) }
+            if (actual != expected) {
+              cachedFile.delete()
+              return@withContext null
+            }
+          }
+          cachedFile
+        }
+        if (cachedValid != null) {
+          launchApkInstaller(ctx, cachedValid, apkUrl)
+          return@launch
+        }
+      }
       _modals.update {
         it.copy(appUpdateDownloadProgress = 0f, appUpdateDownloadedBytes = 0L, appUpdateTotalBytes = 0L)
       }
       runCatching {
-        api.downloadUpdateApk(ctx, apkUrl, info.latestVersionName.ifBlank { "latest" }) { frac, read, total ->
+        api.downloadUpdateApk(
+          ctx = ctx,
+          apkUrl = apkUrl,
+          versionName = info.latestVersionName.ifBlank { "latest" },
+          expectedSha256 = info.apkSha256,
+        ) { frac, read, total ->
           _modals.update {
             it.copy(
               appUpdateDownloadProgress = frac,
@@ -2722,6 +2811,10 @@ class RhythmXViewModel(application: Application) : AndroidViewModel(application)
   }
 
   private fun launchApkInstaller(ctx: Context, apkFile: java.io.File, fallbackUrl: String) {
+    if (!BuildConfig.ALLOW_SELF_UPDATE_APK) {
+      openPlayStoreListing(ctx)
+      return
+    }
     runCatching {
       val apkUri = FileProvider.getUriForFile(ctx, "${ctx.packageName}.fileprovider", apkFile)
       val intent = Intent(Intent.ACTION_VIEW).apply {
@@ -2784,35 +2877,33 @@ class RhythmXViewModel(application: Application) : AndroidViewModel(application)
     _audioSettings.update { it.copy(equalizerSimpleMode = simple) }
   }
 
-  fun selectEqPreset(presetId: String) {
-    val spec = RhythmEqPresets.findById(presetId) ?: RhythmEqPresets.ALL.first()
-    prefs.equalizerPresetId = spec.id
-    prefs.equalizerBandGains = spec.gains10
+  private fun applyEqualizerAsync(presetId: String, gains: List<Float>, debounceMs: Long) {
     _audioSettings.update {
       it.copy(
         equalizerEnabled = true,
-        equalizerPresetId = spec.id,
-        equalizerBandGains = spec.gains10,
+        equalizerPresetId = presetId,
+        equalizerBandGains = gains,
       )
     }
-    prefs.equalizerEnabled = true
-    applyPlaybackPreferences()
+    eqApplyJob?.cancel()
+    eqApplyJob = viewModelScope.launch(Dispatchers.IO) {
+      if (debounceMs > 0L) delay(debounceMs)
+      prefs.equalizerEnabled = true
+      prefs.equalizerPresetId = presetId
+      prefs.equalizerBandGains = gains
+      withContext(Dispatchers.Main) { applyPlaybackPreferences() }
+    }
+  }
+
+  fun selectEqPreset(presetId: String) {
+    val spec = RhythmEqPresets.findById(presetId) ?: RhythmEqPresets.ALL.first()
+    applyEqualizerAsync(presetId = spec.id, gains = spec.gains10, debounceMs = 0L)
     showToast("Equalizer: ${spec.title}")
   }
 
   fun setEqualizerCustomBands(gains: List<Float>) {
     val safe = List(10) { idx -> gains.getOrElse(idx) { 0f }.coerceIn(-600f, 600f) }
-    prefs.equalizerEnabled = true
-    prefs.equalizerPresetId = "custom"
-    prefs.equalizerBandGains = safe
-    _audioSettings.update {
-      it.copy(
-        equalizerEnabled = true,
-        equalizerPresetId = "custom",
-        equalizerBandGains = safe,
-      )
-    }
-    applyPlaybackPreferences()
+    applyEqualizerAsync(presetId = "custom", gains = safe, debounceMs = 45L)
   }
 
   fun setReverbPreset(presetName: String) {
@@ -2907,9 +2998,14 @@ class RhythmXViewModel(application: Application) : AndroidViewModel(application)
   }
 
   fun setDisableScreenshots(disabled: Boolean) {
-    prefs.disableScreenshots = disabled
+    viewModelScope.launch(Dispatchers.IO) { prefs.disableScreenshots = disabled }
     _audioSettings.update { it.copy(disableScreenshots = disabled) }
     showToast(if (disabled) "Screen capture protection enabled" else "Screen capture allowed")
+  }
+
+  fun setHighRefreshRateEnabled(enabled: Boolean) {
+    viewModelScope.launch(Dispatchers.IO) { prefs.highRefreshRateEnabled = enabled }
+    _audioSettings.update { it.copy(highRefreshRateEnabled = enabled) }
   }
 
   fun setListenTogetherAutoApprove(enabled: Boolean) {

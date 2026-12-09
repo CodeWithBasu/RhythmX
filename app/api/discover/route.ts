@@ -1,9 +1,16 @@
 import { NextResponse } from 'next/server';
-import clientPromise from '@/lib/mongodb';
+import clientPromise, { ensureIndexes } from '@/lib/mongodb';
 import { buildRotatingShelf, rankAndDeduplicateTracks } from '@/lib/track-ranking';
 import { LRUCache } from 'lru-cache';
 import { decryptDesEcbBase64 } from '@/lib/des-ecb';
 import { handleCorsPreflight, withCors } from '@/lib/api-utils';
+import { runSingleFlight } from '@/lib/security';
+import {
+  applyRateLimit,
+  attachRateLimitHeaders,
+  RATE_LIMIT_POLICIES,
+  rateLimitExceededResponse,
+} from '@/lib/rate-limit';
 
 export const dynamic = 'force-dynamic';
 
@@ -28,6 +35,7 @@ const discoverCache = new LRUCache<string, DiscoverTrack[]>({
   max: 300,
   ttl: 1000 * 60 * 10,
 });
+const inflightDiscover = new Map<string, Promise<DiscoverTrack[]>>();
 
 const CATEGORY_QUERY_LISTS: Record<string, string[]> = {
   trending: ['Arijit Singh', 'Pritam', 'Anuv Jain', 'Shreya Ghoshal', 'Vishal-Shekhar', 'Sachin-Jigar'],
@@ -203,6 +211,11 @@ export async function OPTIONS(request: Request) {
 
 export async function GET(request: Request) {
   try {
+    const rl = await applyRateLimit(request, RATE_LIMIT_POLICIES.DISCOVER);
+    if (!rl.allowed) {
+      return rateLimitExceededResponse(request, rl);
+    }
+
     const { searchParams } = new URL(request.url);
     const rawQuery = (searchParams.get('q') || '').trim().slice(0, 120);
     const category = (searchParams.get('category') || '').trim().toLowerCase();
@@ -210,7 +223,8 @@ export async function GET(request: Request) {
     const limit = Number.isInteger(limitParam) && limitParam > 0 ? Math.min(limitParam, 30) : 20;
     const seedParam = Number(searchParams.get('seed'));
     const timeSlot = Math.floor(Date.now() / 180_000);
-    const rotationSeed = Number.isFinite(seedParam) && seedParam > 0 ? Math.floor(seedParam) : timeSlot;
+    const rotationSeed =
+      Number.isInteger(seedParam) && seedParam > 0 ? seedParam % 24 : timeSlot;
 
     const fullCategoryList = CATEGORY_QUERY_LISTS[category] || CATEGORY_QUERY_LISTS.trending;
     const startIdx = rotationSeed % fullCategoryList.length;
@@ -227,122 +241,135 @@ export async function GET(request: Request) {
       ? `${rawQuery.toLowerCase()}::${limit}:v3`
       : `cat:${category || 'trending'}::slot:${rotationSeed % 24}::${limit}:v3`;
 
+    const edgeHeaders = {
+      'Cache-Control': 'public, s-maxage=180, stale-while-revalidate=900',
+    };
+
     const cached = discoverCache.get(cacheKey);
     if (cached) {
-      const res = NextResponse.json({ tracks: cached, query: resolvedQuery, cached: true });
-      return withCors(request, res);
+      const res = NextResponse.json({ tracks: cached, query: resolvedQuery, cached: true }, { headers: edgeHeaders });
+      return attachRateLimitHeaders(withCors(request, res), rl);
     }
 
-    const queryList = rawQuery ? [rawQuery] : categoryQueries;
-    const perQuerySaavnLimit = rawQuery
-      ? Math.min(32, Math.max(limit * 2, 24))
-      : Math.min(20, Math.ceil(limit / queryList.length) + 6);
-    const includeAudius =
-      !rawQuery && category === 'instrumental'
-        ? true
-        : /english|lofi|chill|edm|remix|pop|rock|rap|hip|indie|instrumental|piano|acoustic|sleep|focus/i.test(
-            resolvedQuery
+    const combined = await runSingleFlight(inflightDiscover, cacheKey, async () => {
+      const queryList = rawQuery ? [rawQuery] : categoryQueries;
+      const perQuerySaavnLimit = rawQuery
+        ? Math.min(32, Math.max(limit * 2, 24))
+        : Math.min(20, Math.ceil(limit / queryList.length) + 6);
+      const includeAudius =
+        !rawQuery && category === 'instrumental'
+          ? true
+          : /english|lofi|chill|edm|remix|pop|rock|rap|hip|indie|instrumental|piano|acoustic|sleep|focus/i.test(
+              resolvedQuery
+            );
+
+      const saavnSettled = await Promise.allSettled(
+        queryList.map((qItem) => querySaavnTracks(qItem, perQuerySaavnLimit))
+      );
+      let saavnTracks = saavnSettled.flatMap((r) => (r.status === 'fulfilled' ? r.value : []));
+
+      if (rawQuery && saavnTracks.length === 0) {
+        const words = rawQuery.split(/\s+/).filter((w) => w.length > 2);
+        if (words.length > 2) {
+          saavnTracks = await querySaavnTracks(words.slice(0, 2).join(' '), perQuerySaavnLimit).catch(
+            () => []
           );
-
-    const saavnSettled = await Promise.allSettled(
-      queryList.map((qItem) => querySaavnTracks(qItem, perQuerySaavnLimit))
-    );
-    let saavnTracks = saavnSettled.flatMap((r) => (r.status === 'fulfilled' ? r.value : []));
-
-    // If a long natural-language user query returns 0 hits, retry the core 2 words
-    if (rawQuery && saavnTracks.length === 0) {
-      const words = rawQuery.split(/\s+/).filter((w) => w.length > 2);
-      if (words.length > 2) {
-        saavnTracks = await querySaavnTracks(words.slice(0, 2).join(' '), perQuerySaavnLimit).catch(
-          () => []
-        );
-      }
-    }
-
-    const audiusTracks = includeAudius
-      ? await queryAudiusTracks(queryList[0], 8).catch(() => [])
-      : [];
-
-    let fallbackAudius = audiusTracks;
-    if (saavnTracks.length < 4 && !includeAudius) {
-      fallbackAudius = await queryAudiusTracks(queryList[0], 8).catch(() => []);
-    }
-
-    let catalogMatches: DiscoverTrack[] = [];
-    if (rawQuery) {
-      try {
-        const tokens = rawQuery
-          .split(/\s+/)
-          .map((t) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
-          .filter(Boolean)
-          .slice(0, 5);
-        if (tokens.length > 0) {
-          const client = await clientPromise;
-          const db = client.db('RhythmX');
-          const tokenFilters = tokens.flatMap((t) => {
-            const rx = new RegExp(t, 'i');
-            return [{ title: rx }, { artist: rx }];
-          });
-          const docs = await db
-            .collection('songs')
-            .find(
-              { $or: tokenFilters },
-              {
-                projection: {
-                  title: 1,
-                  artist: 1,
-                  language: 1,
-                  mood: 1,
-                  url: 1,
-                  imageUrl: 1,
-                  duration: 1,
-                  likesCount: 1,
-                },
-              }
-            )
-            .limit(40)
-            .toArray();
-          catalogMatches = docs.map((d) => ({
-            id: String(d._id),
-            _id: String(d._id),
-            title: String(d.title || 'Unknown Title'),
-            artist: String(d.artist || 'RhythmX'),
-            language: String(d.language || 'Hindi'),
-            mood: d.mood ? String(d.mood) : null,
-            url: String(d.url || ''),
-            imageUrl: d.imageUrl ? String(d.imageUrl) : null,
-            duration: Number(d.duration) || 0,
-            likesCount: Number(d.likesCount) || 0,
-            isExternal: false,
-            source: 'rhythmx',
-          }));
         }
-      } catch (dbErr) {
-        console.warn('[API] /api/discover Mongo match skipped:', dbErr);
       }
-    }
 
-    const mergedPool: DiscoverTrack[] = [...catalogMatches, ...saavnTracks, ...fallbackAudius];
-    const ranked: DiscoverTrack[] = rankAndDeduplicateTracks(
-      mergedPool,
-      rawQuery,
-      rawQuery ? limit : Math.min(36, limit + 10)
-    );
-    const combined: DiscoverTrack[] = rawQuery
-      ? ranked.slice(0, limit)
-      : buildRotatingShelf(ranked, rotationSeed, `discover:${category}`).slice(0, limit);
+      const audiusTracks = includeAudius
+        ? await queryAudiusTracks(queryList[0], 8).catch(() => [])
+        : [];
 
-    if (combined.length > 0) {
-      discoverCache.set(cacheKey, combined);
-    }
+      let fallbackAudius = audiusTracks;
+      if (saavnTracks.length < 4 && !includeAudius) {
+        fallbackAudius = await queryAudiusTracks(queryList[0], 8).catch(() => []);
+      }
 
-    return withCors(
-      request,
-      NextResponse.json({
-        tracks: combined,
-        query: resolvedQuery,
-        cached: false,
-      })
+      let catalogMatches: DiscoverTrack[] = [];
+      if (rawQuery) {
+        try {
+          const tokens = rawQuery
+            .split(/\s+/)
+            .map((t) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
+            .filter(Boolean)
+            .slice(0, 5);
+          if (tokens.length > 0) {
+            const client = await clientPromise;
+            const db = client.db('RhythmX');
+            await ensureIndexes(db);
+            const tokenFilters = tokens.flatMap((t) => {
+              const rx = new RegExp(t, 'i');
+              return [{ title: rx }, { artist: rx }];
+            });
+            const docs = await db
+              .collection('songs')
+              .find(
+                { moderationStatus: { $ne: 'removed' }, $or: tokenFilters },
+                {
+                  projection: {
+                    title: 1,
+                    artist: 1,
+                    language: 1,
+                    mood: 1,
+                    url: 1,
+                    imageUrl: 1,
+                    duration: 1,
+                    likesCount: 1,
+                  },
+                }
+              )
+              .limit(40)
+              .toArray();
+            catalogMatches = docs.map((d) => ({
+              id: String(d._id),
+              _id: String(d._id),
+              title: String(d.title || 'Unknown Title'),
+              artist: String(d.artist || 'RhythmX'),
+              language: String(d.language || 'Hindi'),
+              mood: d.mood ? String(d.mood) : null,
+              url: String(d.url || ''),
+              imageUrl: d.imageUrl ? String(d.imageUrl) : null,
+              duration: Number(d.duration) || 0,
+              likesCount: Number(d.likesCount) || 0,
+              isExternal: false,
+              source: 'rhythmx',
+            }));
+          }
+        } catch (dbErr) {
+          console.warn('[API] /api/discover Mongo match skipped:', dbErr);
+        }
+      }
+
+      const mergedPool: DiscoverTrack[] = [...catalogMatches, ...saavnTracks, ...fallbackAudius];
+      const ranked: DiscoverTrack[] = rankAndDeduplicateTracks(
+        mergedPool,
+        rawQuery,
+        rawQuery ? limit : Math.min(36, limit + 10)
+      );
+      const out = rawQuery
+        ? ranked.slice(0, limit)
+        : buildRotatingShelf(ranked, rotationSeed, `discover:${category}`).slice(0, limit);
+
+      if (out.length > 0) {
+        discoverCache.set(cacheKey, out);
+      }
+      return out;
+    });
+
+    return attachRateLimitHeaders(
+      withCors(
+        request,
+        NextResponse.json(
+          {
+            tracks: combined,
+            query: resolvedQuery,
+            cached: false,
+          },
+          { headers: edgeHeaders }
+        )
+      ),
+      rl
     );
   } catch (error) {
     console.error('[API] GET /api/discover Error:', error);

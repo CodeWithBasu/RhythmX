@@ -1,28 +1,50 @@
 import { ImageResponse } from 'next/og';
 import { getPartyPreview, sanitizePartyId } from '@/lib/party-server';
+import { assertSafeExternalHttpsUrl } from '@/lib/security';
+import {
+  applyRateLimit,
+  RATE_LIMIT_POLICIES,
+  rateLimitExceededResponse,
+} from '@/lib/rate-limit';
 
 export const runtime = 'nodejs';
 
 async function fetchArtworkDataUri(url?: string): Promise<string | null> {
-  if (!url || (!url.startsWith('https://') && !url.startsWith('http://'))) return null;
+  if (!url) return null;
   try {
+    const safeUrl = await assertSafeExternalHttpsUrl(url);
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 1600);
-    const res = await fetch(url, { signal: controller.signal, cache: 'force-cache' });
+    const res = await fetch(safeUrl.toString(), {
+      signal: controller.signal,
+      redirect: 'error',
+    });
     clearTimeout(timer);
     if (!res.ok) return null;
-    const contentType = res.headers.get('content-type') || 'image/jpeg';
-    if (!contentType.startsWith('image/')) return null;
+    const contentType = (res.headers.get('content-type') || '').toLowerCase();
+    if (
+      !contentType.startsWith('image/jpeg') &&
+      !contentType.startsWith('image/jpg') &&
+      !contentType.startsWith('image/png') &&
+      !contentType.startsWith('image/webp')
+    ) {
+      return null;
+    }
     const buf = await res.arrayBuffer();
     if (buf.byteLength === 0 || buf.byteLength > 2_000_000) return null;
     const b64 = Buffer.from(buf).toString('base64');
-    return `data:${contentType};base64,${b64}`;
+    return `data:${contentType.split(';')[0]};base64,${b64}`;
   } catch {
     return null;
   }
 }
 
 export async function GET(req: Request) {
+  const rl = await applyRateLimit(req, RATE_LIMIT_POLICIES.OG_IMAGE);
+  if (!rl.allowed) {
+    return rateLimitExceededResponse(req, rl);
+  }
+
   const { searchParams } = new URL(req.url);
   const id = sanitizePartyId(searchParams.get('id'));
   let title = (searchParams.get('title') || '').trim();

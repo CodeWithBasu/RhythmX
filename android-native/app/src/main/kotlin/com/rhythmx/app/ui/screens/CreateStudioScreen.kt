@@ -42,18 +42,25 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableDoubleStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import coil.request.ImageRequest
+import coil.size.Size as CoilSize
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import com.rhythmx.app.data.AuthUserSnapshot
 import com.rhythmx.app.model.MetadataCleaner
 import com.rhythmx.app.ui.BatchAudioDraft
@@ -86,6 +93,7 @@ fun CreateStudioScreen(
   ) -> Unit = { _, _ -> },
 ) {
   val context = LocalContext.current
+  val scope = rememberCoroutineScope()
   var audioUri by remember { mutableStateOf<Uri?>(null) }
   var coverUri by remember { mutableStateOf<Uri?>(null) }
   var title by remember { mutableStateOf("") }
@@ -95,66 +103,77 @@ fun CreateStudioScreen(
   var durationSec by remember { mutableDoubleStateOf(0.0) }
   var batchDrafts by remember { mutableStateOf<List<BatchAudioDraft>>(emptyList()) }
 
-  fun inspectDraftFromUri(uri: Uri, idx: Int): BatchAudioDraft {
-    val fallbackName = context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
-      ?.use { c ->
-        val col = c.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-        if (col >= 0 && c.moveToFirst()) c.getString(col) else null
-      }?.substringBeforeLast('.')?.ifBlank { "Track ${idx + 1}" } ?: "Track ${idx + 1}"
+  suspend fun inspectDraftFromUri(uri: Uri, idx: Int, defaultLang: String, defaultMood: String): BatchAudioDraft =
+    withContext(Dispatchers.IO) {
+      val fallbackName = context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
+        ?.use { c ->
+          val col = c.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+          if (col >= 0 && c.moveToFirst()) c.getString(col) else null
+        }?.substringBeforeLast('.')?.ifBlank { "Track ${idx + 1}" } ?: "Track ${idx + 1}"
 
-    var rawTitle = fallbackName
-    var rawArtist = ""
-    var durSec = 0.0
-    var extractedCover: Uri? = null
+      var rawTitle = fallbackName
+      var rawArtist = ""
+      var durSec = 0.0
+      var extractedCover: Uri? = null
 
-    val mmr = MediaMetadataRetriever()
-    runCatching {
-      mmr.setDataSource(context, uri)
-      mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_TITLE)?.takeIf { it.isNotBlank() }?.let { rawTitle = it }
-      mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ARTIST)?.takeIf { it.isNotBlank() }?.let { rawArtist = it }
-      durSec = (mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L) / 1000.0
-      mmr.embeddedPicture?.takeIf { it.isNotEmpty() }?.let { picBytes ->
-        val artDir = File(context.cacheDir, "studio_covers").apply { mkdirs() }
-        val artFile = File(artDir, "cover_${uri.toString().hashCode().toUInt()}.jpg")
-        artFile.writeBytes(picBytes)
-        extractedCover = Uri.fromFile(artFile)
+      val mmr = MediaMetadataRetriever()
+      runCatching {
+        mmr.setDataSource(context, uri)
+        mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_TITLE)?.takeIf { it.isNotBlank() }?.let { rawTitle = it }
+        mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ARTIST)?.takeIf { it.isNotBlank() }?.let { rawArtist = it }
+        durSec = (mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L) / 1000.0
+        mmr.embeddedPicture?.takeIf { it.isNotEmpty() }?.let { picBytes ->
+          val artDir = File(context.cacheDir, "studio_covers").apply { mkdirs() }
+          val artFile = File(artDir, "cover_${uri.toString().hashCode().toUInt()}.jpg")
+          artFile.writeBytes(picBytes)
+          extractedCover = Uri.fromFile(artFile)
+        }
       }
-    }
-    runCatching { mmr.release() }
+      runCatching { mmr.release() }
 
-    val cleaned = MetadataCleaner.clean(rawTitle, rawArtist)
-    return BatchAudioDraft(
-      title = cleaned.cleanTitle.ifBlank { fallbackName },
-      artist = cleaned.primaryArtist.ifBlank { cleaned.cleanArtist.ifBlank { "Unknown Artist" } },
-      language = language,
-      mood = mood,
-      audioUri = uri,
-      coverUri = extractedCover,
-      durationSec = durSec,
-    )
-  }
+      val cleaned = MetadataCleaner.clean(rawTitle, rawArtist)
+      BatchAudioDraft(
+        title = cleaned.cleanTitle.ifBlank { fallbackName },
+        artist = cleaned.primaryArtist.ifBlank { cleaned.cleanArtist.ifBlank { "Unknown Artist" } },
+        language = defaultLang,
+        mood = defaultMood,
+        audioUri = uri,
+        coverUri = extractedCover,
+        durationSec = durSec,
+      )
+    }
 
   val batchPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
     if (uris.isNotEmpty()) {
-      val parsed = uris.mapIndexed { idx, uri -> inspectDraftFromUri(uri, idx) }
-      batchDrafts = (batchDrafts + parsed).distinctBy { it.audioUri }
+      scope.launch {
+        val parsed = uris.mapIndexed { idx, uri -> inspectDraftFromUri(uri, idx, language, mood) }
+        batchDrafts = (batchDrafts + parsed).distinctBy { it.audioUri }
+      }
     }
   }
 
   val audioPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
     if (uri != null) {
       audioUri = uri
-      val mmr = MediaMetadataRetriever()
-      runCatching {
-        mmr.setDataSource(context, uri)
-        val t = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_TITLE)
-        val a = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ARTIST)
-        val d = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
-        if (title.isBlank() && !t.isNullOrBlank()) title = t
-        if (artist.isBlank() && !a.isNullOrBlank()) artist = a
-        durationSec = d / 1000.0
+      scope.launch {
+        val meta = withContext(Dispatchers.IO) {
+          val mmr = MediaMetadataRetriever()
+          var t: String? = null
+          var a: String? = null
+          var d = 0L
+          runCatching {
+            mmr.setDataSource(context, uri)
+            t = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_TITLE)
+            a = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ARTIST)
+            d = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
+          }
+          runCatching { mmr.release() }
+          Triple(t, a, d)
+        }
+        if (title.isBlank() && !meta.first.isNullOrBlank()) title = meta.first!!
+        if (artist.isBlank() && !meta.second.isNullOrBlank()) artist = meta.second!!
+        durationSec = meta.third / 1000.0
       }
-      runCatching { mmr.release() }
     }
   }
 
@@ -220,7 +239,15 @@ fun CreateStudioScreen(
           contentAlignment = Alignment.Center,
         ) {
           if (coverUri != null) {
-            AsyncImage(model = coverUri, contentDescription = "Cover", modifier = Modifier.fillMaxSize())
+            val coverRequest = remember(coverUri) {
+              ImageRequest.Builder(context).data(coverUri).size(CoilSize(800, 800)).crossfade(true).build()
+            }
+            AsyncImage(
+              model = coverRequest,
+              contentDescription = "Cover",
+              contentScale = ContentScale.Crop,
+              modifier = Modifier.fillMaxSize(),
+            )
           } else {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
               Icon(Icons.Rounded.MusicNote, contentDescription = null, tint = Color(0xFFFDA4AF))

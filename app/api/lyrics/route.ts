@@ -1,8 +1,22 @@
 import { NextResponse } from 'next/server';
+import { LRUCache } from 'lru-cache';
 import { handleCorsPreflight, withCors } from '@/lib/api-utils';
 import { cleanTrackMetadata } from '@/lib/metadata-cleaner';
+import { runSingleFlight } from '@/lib/security';
+import {
+  applyRateLimit,
+  attachRateLimitHeaders,
+  RATE_LIMIT_POLICIES,
+  rateLimitExceededResponse,
+} from '@/lib/rate-limit';
 
 export const dynamic = 'force-dynamic';
+
+const lyricsCache = new LRUCache<string, LyricsProviderResult | { notFound: true }>({
+  max: 500,
+  ttl: 1000 * 60 * 60 * 24,
+});
+const inflightLyrics = new Map<string, Promise<LyricsProviderResult | null>>();
 
 interface LyricsProviderResult {
   provider: 'lrclib' | 'betterlyrics' | 'youlyplus' | 'unison';
@@ -154,38 +168,48 @@ async function queryYouLyPlus(
     'https://lyricsplus.binimum.org',
   ];
 
-  for (const base of servers) {
-    const data = await fetchJsonWithTimeout(`${base}/v2/lyrics/get?${params.toString()}`);
-    if (!data) continue;
-    if (typeof data.syncedLyrics === 'string' && data.syncedLyrics.trim()) {
-      return {
-        provider: 'youlyplus',
-        syncedLyrics: data.syncedLyrics,
-        plainLyrics: typeof data.plainLyrics === 'string' ? data.plainLyrics : null,
-      };
-    }
-    if (Array.isArray(data.lyrics) && data.lyrics.length > 0) {
-      const lrcLines = data.lyrics
-        .map((item: any) => {
-          const text = typeof item?.text === 'string' ? item.text.trim() : '';
-          const timeMs = Number(item?.time);
-          if (!text || !Number.isFinite(timeMs)) return null;
-          return `${formatLrcTimestamp(timeMs / 1000)}${text}`;
-        })
-        .filter(Boolean);
-      if (lrcLines.length > 0) {
-        return {
-          provider: 'youlyplus',
-          syncedLyrics: lrcLines.join('\n'),
-          plainLyrics: typeof data.plainLyrics === 'string' ? data.plainLyrics : null,
-        };
-      }
-    }
-    if (typeof data.plainLyrics === 'string' && data.plainLyrics.trim()) {
-      return { provider: 'youlyplus', syncedLyrics: null, plainLyrics: data.plainLyrics };
-    }
+  try {
+    return await Promise.any(
+      servers.map(async (base) => {
+        const data = await fetchJsonWithTimeout(`${base}/v2/lyrics/get?${params.toString()}`);
+        if (!data) throw new Error('Empty response');
+        if (typeof data.syncedLyrics === 'string' && data.syncedLyrics.trim()) {
+          return {
+            provider: 'youlyplus' as const,
+            syncedLyrics: data.syncedLyrics,
+            plainLyrics: typeof data.plainLyrics === 'string' ? data.plainLyrics : null,
+          };
+        }
+        if (Array.isArray(data.lyrics) && data.lyrics.length > 0) {
+          const lrcLines = data.lyrics
+            .map((item: any) => {
+              const text = typeof item?.text === 'string' ? item.text.trim() : '';
+              const timeMs = Number(item?.time);
+              if (!text || !Number.isFinite(timeMs)) return null;
+              return `${formatLrcTimestamp(timeMs / 1000)}${text}`;
+            })
+            .filter(Boolean);
+          if (lrcLines.length > 0) {
+            return {
+              provider: 'youlyplus' as const,
+              syncedLyrics: lrcLines.join('\n'),
+              plainLyrics: typeof data.plainLyrics === 'string' ? data.plainLyrics : null,
+            };
+          }
+        }
+        if (typeof data.plainLyrics === 'string' && data.plainLyrics.trim()) {
+          return {
+            provider: 'youlyplus' as const,
+            syncedLyrics: null,
+            plainLyrics: data.plainLyrics,
+          };
+        }
+        throw new Error('No lyrics payload');
+      })
+    );
+  } catch {
+    return null;
   }
-  return null;
 }
 
 async function queryUnison(
@@ -212,10 +236,15 @@ export async function OPTIONS(request: Request) {
 }
 
 export async function GET(request: Request) {
+  const rl = await applyRateLimit(request, RATE_LIMIT_POLICIES.LYRICS);
+  if (!rl.allowed) {
+    return rateLimitExceededResponse(request, rl);
+  }
+
   const { searchParams } = new URL(request.url);
-  const rawTitle = searchParams.get('title')?.trim() || '';
-  const rawArtist = searchParams.get('artist')?.trim() || '';
-  const durationSec = Number(searchParams.get('duration')) || 0;
+  const rawTitle = (searchParams.get('title')?.trim() || '').slice(0, 140);
+  const rawArtist = (searchParams.get('artist')?.trim() || '').slice(0, 120);
+  const durationSec = Math.max(0, Math.min(86400, Number(searchParams.get('duration')) || 0));
 
   if (!rawTitle) {
     return withCors(
@@ -227,37 +256,67 @@ export async function GET(request: Request) {
   const cleaned = cleanTrackMetadata(rawTitle, rawArtist);
   const title = cleaned.cleanTitle || rawTitle;
   const artist = cleaned.primaryArtist || cleaned.cleanArtist || '';
+  const cacheKey = `${title.toLowerCase()}::${artist.toLowerCase()}::${Math.round(durationSec / 5)}`;
 
-  const settled = await Promise.allSettled([
-    queryLrcLib(title, artist, durationSec),
-    queryBetterLyrics(title, artist, durationSec),
-    queryYouLyPlus(title, artist, durationSec),
-    queryUnison(title, artist, durationSec),
-  ]);
+  const edgeHeaders = {
+    'Cache-Control': 'public, s-maxage=86400, stale-while-revalidate=604800',
+  };
 
-  const candidates = settled
-    .map((r) => (r.status === 'fulfilled' ? r.value : null))
-    .filter((v): v is LyricsProviderResult => Boolean(v));
-
-  const syncedCandidates = candidates.filter((c) => Boolean(c.syncedLyrics));
-  const bestSynced =
-    syncedCandidates.sort((a, b) => {
-      if (durationSec <= 5) return 0;
-      const aDiff = a.duration ? Math.abs(a.duration - durationSec) : 3;
-      const bDiff = b.duration ? Math.abs(b.duration - durationSec) : 3;
-      return aDiff - bDiff;
-    })[0] || null;
-  if (bestSynced) {
-    return withCors(request, NextResponse.json(bestSynced));
+  const cached = lyricsCache.get(cacheKey);
+  if (cached) {
+    if ('notFound' in cached) {
+      return attachRateLimitHeaders(
+        withCors(request, NextResponse.json({ error: 'No lyrics found across providers.' }, { status: 404 })),
+        rl
+      );
+    }
+    return attachRateLimitHeaders(withCors(request, NextResponse.json(cached, { headers: edgeHeaders })), rl);
   }
 
-  const bestPlain = candidates.find((c) => Boolean(c.plainLyrics));
-  if (bestPlain) {
-    return withCors(request, NextResponse.json(bestPlain));
+  const best = await runSingleFlight(inflightLyrics, cacheKey, async () => {
+    const settled = await Promise.allSettled([
+      queryLrcLib(title, artist, durationSec),
+      queryBetterLyrics(title, artist, durationSec),
+      queryYouLyPlus(title, artist, durationSec),
+      queryUnison(title, artist, durationSec),
+    ]);
+
+    const candidates = settled
+      .map((r) => (r.status === 'fulfilled' ? r.value : null))
+      .filter((v): v is LyricsProviderResult => Boolean(v));
+
+    const syncedCandidates = candidates.filter((c) => Boolean(c.syncedLyrics));
+    const bestSynced =
+      syncedCandidates.sort((a, b) => {
+        if (durationSec <= 5) return 0;
+        const aDiff = a.duration ? Math.abs(a.duration - durationSec) : 3;
+        const bDiff = b.duration ? Math.abs(b.duration - durationSec) : 3;
+        return aDiff - bDiff;
+      })[0] || null;
+    if (bestSynced) {
+      lyricsCache.set(cacheKey, bestSynced);
+      return bestSynced;
+    }
+
+    const bestPlain = candidates.find((c) => Boolean(c.plainLyrics)) || null;
+    if (bestPlain) {
+      lyricsCache.set(cacheKey, bestPlain);
+      return bestPlain;
+    }
+
+    lyricsCache.set(cacheKey, { notFound: true }, { ttl: 1000 * 60 * 10 });
+    return null;
+  });
+
+  if (best) {
+    return attachRateLimitHeaders(withCors(request, NextResponse.json(best, { headers: edgeHeaders })), rl);
   }
 
-  return withCors(
-    request,
-    NextResponse.json({ error: 'No lyrics found across providers.' }, { status: 404 })
+  return attachRateLimitHeaders(
+    withCors(
+      request,
+      NextResponse.json({ error: 'No lyrics found across providers.' }, { status: 404 })
+    ),
+    rl
   );
 }

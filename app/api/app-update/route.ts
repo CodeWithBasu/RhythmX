@@ -1,6 +1,12 @@
 import { NextResponse } from 'next/server';
 import { handleCorsPreflight, withCors } from '@/lib/api-utils';
 import { LATEST_ANDROID_RELEASE } from '@/lib/app-release';
+import {
+  applyRateLimit,
+  attachRateLimitHeaders,
+  RATE_LIMIT_POLICIES,
+  rateLimitExceededResponse,
+} from '@/lib/rate-limit';
 
 export const dynamic = 'force-dynamic';
 
@@ -9,7 +15,11 @@ export async function OPTIONS(request: Request) {
 }
 
 export async function GET(request: Request) {
-  return withCors(
+  const rl = await applyRateLimit(request, RATE_LIMIT_POLICIES.APP_UPDATE);
+  if (!rl.allowed) {
+    return rateLimitExceededResponse(request, rl);
+  }
+  const res = withCors(
     request,
     NextResponse.json(LATEST_ANDROID_RELEASE, {
       headers: {
@@ -17,4 +27,5 @@ export async function GET(request: Request) {
       },
     })
   );
+  return attachRateLimitHeaders(res, rl);
 }

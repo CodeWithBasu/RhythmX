@@ -507,22 +507,12 @@ fun TiltedArtwork3D(
         }
       },
   ) {
-    AnimatedContent(
-      targetState = "${imageUrl.orEmpty()}|$title",
-      transitionSpec = {
-        (fadeIn(tween(240)) + scaleIn(initialScale = 0.94f, animationSpec = tween(260))) togetherWith
-          (fadeOut(tween(180)) + scaleOut(targetScale = 0.96f, animationSpec = tween(180)))
-      },
-      label = "tiltedArtCrossfade",
+    RhythmArtwork(
+      imageUrl = imageUrl,
+      title = title,
+      accentColor = accentColor,
       modifier = Modifier.fillMaxSize(),
-    ) { _ ->
-      RhythmArtwork(
-        imageUrl = imageUrl,
-        title = title,
-        accentColor = accentColor,
-        modifier = Modifier.fillMaxSize(),
-      )
-    }
+    )
 
     Box(
       modifier = Modifier
@@ -780,17 +770,47 @@ fun PulsingEqBars(
     animationSpec = infiniteRepeatable(tween(370, easing = FastOutSlowInEasing), RepeatMode.Reverse),
     label = "eqB3",
   )
-  val h1 = if (isPlaying) (4f + 8f * b1) else 4f
-  val h2 = if (isPlaying) (4f + 8f * b2) else 6f
-  val h3 = if (isPlaying) (4f + 8f * b3) else 4f
+  val s1 = if (isPlaying) (0.33f + 0.67f * b1) else 0.34f
+  val s2 = if (isPlaying) (0.33f + 0.67f * b2) else 0.50f
+  val s3 = if (isPlaying) (0.33f + 0.67f * b3) else 0.34f
 
   Row(
     modifier = modifier.height(13.dp),
     horizontalArrangement = Arrangement.spacedBy(2.dp),
     verticalAlignment = Alignment.Bottom,
   ) {
-    Box(Modifier.width(2.5.dp).height(h1.dp).clip(CircleShape).background(color.copy(alpha = 0.88f)))
-    Box(Modifier.width(2.5.dp).height(h2.dp).clip(CircleShape).background(color))
-    Box(Modifier.width(2.5.dp).height(h3.dp).clip(CircleShape).background(color.copy(alpha = 0.80f)))
+    Box(
+      Modifier
+        .width(2.5.dp)
+        .height(12.dp)
+        .graphicsLayer {
+          scaleY = s1
+          transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 1f)
+        }
+        .clip(CircleShape)
+        .background(color.copy(alpha = 0.88f)),
+    )
+    Box(
+      Modifier
+        .width(2.5.dp)
+        .height(12.dp)
+        .graphicsLayer {
+          scaleY = s2
+          transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 1f)
+        }
+        .clip(CircleShape)
+        .background(color),
+    )
+    Box(
+      Modifier
+        .width(2.5.dp)
+        .height(12.dp)
+        .graphicsLayer {
+          scaleY = s3
+          transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 1f)
+        }
+        .clip(CircleShape)
+        .background(color.copy(alpha = 0.80f)),
+    )
   }
 }

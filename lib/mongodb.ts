@@ -11,13 +11,15 @@ const options = {
   },
   connectTimeoutMS: 10000,
   socketTimeoutMS: 45000,
-  maxPoolSize: 10,
+  maxPoolSize: 20,
+  minPoolSize: 2,
+  maxIdleTimeMS: 30000,
   family: 4,
 };
 
 declare global {
   var _mongoClientPromise: Promise<MongoClient> | undefined;
-  var _mongoIndexesReady: boolean | undefined;
+  var _mongoIndexesPromise: Promise<void> | undefined;
 }
 
 function getClientPromise(): Promise<MongoClient> {
@@ -36,11 +38,9 @@ function getClientPromise(): Promise<MongoClient> {
   return globalThis._mongoClientPromise;
 }
 
-export async function ensureIndexes(db: Db): Promise<void> {
-  if (globalThis._mongoIndexesReady) return;
-  globalThis._mongoIndexesReady = true;
-  try {
-    await Promise.all([
+export function ensureIndexes(db: Db): Promise<void> {
+  if (!globalThis._mongoIndexesPromise) {
+    globalThis._mongoIndexesPromise = Promise.all([
       db.collection('songs').createIndex({ createdAt: 1 }),
       db.collection('songs').createIndex({ createdAt: -1 }),
       db.collection('songs').createIndex({ title: 1 }),
@@ -48,15 +48,26 @@ export async function ensureIndexes(db: Db): Promise<void> {
       db.collection('songs').createIndex({ uploadedBy: 1 }),
       db.collection('songs').createIndex({ language: 1, mood: 1 }),
       db.collection('songs').createIndex({ likedBy: 1 }),
+      db.collection('songs').createIndex({ url: 1 }, { sparse: true }),
+      db.collection('songs').createIndex(
+        { title: 'text', artist: 'text', language: 'text', mood: 'text' },
+        { name: 'songs_search_text_idx' }
+      ),
+      db.collection('song_likes').createIndex({ songId: 1, actorKey: 1 }, { unique: true }),
+      db.collection('song_likes').createIndex({ actorKey: 1 }),
       db.collection('parties').createIndex({ updatedAt: 1 }, { expireAfterSeconds: 86400 }),
       db.collection('contacts').createIndex({ createdAt: -1 }),
-    ]);
-  } catch (err) {
-    globalThis._mongoIndexesReady = false;
-    console.warn('[MongoDB] Index creation deferred:', err);
+      db.collection('reports').createIndex({ createdAt: -1 }),
+      db.collection('rate_limits').createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 }),
+    ])
+      .then(() => undefined)
+      .catch((err) => {
+        globalThis._mongoIndexesPromise = undefined;
+        console.warn('[MongoDB] Index creation deferred:', err);
+      });
   }
+  return globalThis._mongoIndexesPromise;
 }
 
 const clientPromise = getClientPromise();
 export default clientPromise;
-

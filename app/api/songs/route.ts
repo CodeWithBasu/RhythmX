@@ -10,19 +10,35 @@ import {
   isValidObjectId,
   withCors,
 } from '@/lib/api-utils';
+import { readJsonBody } from '@/lib/security';
+import {
+  applyRateLimit,
+  attachRateLimitHeaders,
+  RATE_LIMIT_POLICIES,
+  rateLimitExceededResponse,
+} from '@/lib/rate-limit';
+import { deleteR2ObjectByPublicUrl, getR2Config } from '@/lib/r2-storage';
 
 export const dynamic = 'force-dynamic';
 
-function sanitizeSongForClient(song: Record<string, any>) {
-  const { likedBy, uploadedByEmail: _email, ...safe } = song;
+function sanitizeSongForClient(
+  song: Record<string, any>,
+  callerUid: string | null = null,
+  isAdmin = false
+) {
+  const { likedBy, uploadedByEmail: _email, uploadedBy, ...safe } = song;
   const resolvedId = song._id ? song._id.toString() : String(song.id || '');
   const rawUrl = typeof song.url === 'string' ? song.url : '';
+  const storedLikes = typeof song.likesCount === 'number' ? song.likesCount : null;
+  const legacyLikes = Array.isArray(likedBy) ? likedBy.length : 0;
+  const canManage = isAdmin || Boolean(callerUid && uploadedBy && uploadedBy === callerUid);
   return {
     ...safe,
     id: resolvedId,
     // Keep /api/songs lightweight by streaming inline data-URI audio through /api/songs/[id]/stream.
     url: rawUrl.startsWith('data:') && resolvedId ? `/api/songs/${resolvedId}/stream` : rawUrl,
-    likesCount: Array.isArray(likedBy) ? likedBy.length : 0,
+    likesCount: Math.max(0, storedLikes ?? legacyLikes),
+    ...(canManage ? { canManage: true } : {}),
   };
 }
 
@@ -34,8 +50,24 @@ function escapeRegex(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
+async function resolveOptionalUid(request: Request): Promise<string | null> {
+  const token = extractBearerToken(request);
+  if (!token) return null;
+  try {
+    const decoded = await verifyFirebaseToken(token);
+    return decoded.uid;
+  } catch {
+    return null;
+  }
+}
+
 export async function GET(request: Request) {
   try {
+    const rl = await applyRateLimit(request, RATE_LIMIT_POLICIES.SONGS_READ);
+    if (!rl.allowed) {
+      return rateLimitExceededResponse(request, rl);
+    }
+
     const { searchParams } = new URL(request.url);
     const limitParam = Number(searchParams.get('limit'));
     const skipParam = Number(searchParams.get('skip'));
@@ -45,11 +77,17 @@ export async function GET(request: Request) {
     const sortNewest = searchParams.get('sort') === 'newest';
     const includeMeta = searchParams.get('meta') === '1';
 
+    const hasAuthContext = Boolean(request.headers.get('authorization') || request.headers.get('x-admin-key'));
+    const isAdmin = hasAuthContext ? isValidAdminRequest(request) : false;
+    const callerUid = hasAuthContext && !isAdmin ? await resolveOptionalUid(request) : null;
+
     const client = await clientPromise;
     const db = client.db('RhythmX');
-    void ensureIndexes(db);
+    await ensureIndexes(db);
 
-    const filter: Record<string, any> = {};
+    const filter: Record<string, any> = {
+      moderationStatus: { $ne: 'removed' },
+    };
     if (q) {
       const rx = { $regex: escapeRegex(q), $options: 'i' };
       filter.$or = [{ title: rx }, { artist: rx }, { language: rx }, { mood: rx }];
@@ -61,31 +99,45 @@ export async function GET(request: Request) {
       filter.mood = { $regex: `^${escapeRegex(mood)}$`, $options: 'i' };
     }
 
-    const skip = Number.isInteger(skipParam) && skipParam > 0 ? skipParam : 0;
+    const skip = Number.isInteger(skipParam) && skipParam > 0 ? Math.min(skipParam, 10000) : 0;
     const limit =
-      Number.isInteger(limitParam) && limitParam > 0 ? Math.min(limitParam, 1000) : 0;
+      Number.isInteger(limitParam) && limitParam > 0 ? Math.min(limitParam, 200) : 120;
 
     const songsCol = db.collection('songs');
-    let cursor = songsCol.find(filter).sort({ createdAt: sortNewest ? -1 : 1 });
-    if (skip > 0) cursor = cursor.skip(skip);
-    if (limit > 0) cursor = cursor.limit(limit);
+    const projection: Record<string, number> = {
+      likedBy: 0,
+      uploadedByEmail: 0,
+    };
+    if (!callerUid && !isAdmin) {
+      projection.uploadedBy = 0;
+    }
+
+    const cursor = songsCol
+      .find(filter, { projection })
+      .sort({ createdAt: sortNewest ? -1 : 1 })
+      .skip(skip)
+      .limit(limit);
 
     const [songs, total] = await Promise.all([
       cursor.toArray(),
-      includeMeta || limit > 0 ? songsCol.countDocuments(filter) : Promise.resolve(-1),
+      songsCol.countDocuments(filter),
     ]);
-    const formattedSongs = songs.map(sanitizeSongForClient);
-    const resolvedTotal = total >= 0 ? total : formattedSongs.length;
-    const hasMore = limit > 0 ? skip + formattedSongs.length < resolvedTotal : false;
+    const formattedSongs = songs.map((s) => sanitizeSongForClient(s, callerUid, isAdmin));
+    const hasMore = skip + formattedSongs.length < total;
 
     const payload = includeMeta
-      ? { songs: formattedSongs, total: resolvedTotal, skip, limit: limit || formattedSongs.length, hasMore }
+      ? { songs: formattedSongs, total, skip, limit, hasMore }
       : formattedSongs;
 
     const res = NextResponse.json(payload);
-    res.headers.set('X-Total-Count', String(resolvedTotal));
+    res.headers.set('X-Total-Count', String(total));
     res.headers.set('X-Has-More', String(hasMore));
-    return withCors(request, res);
+    if (!hasAuthContext) {
+      res.headers.set('Cache-Control', 'public, s-maxage=60, stale-while-revalidate=300');
+    } else {
+      res.headers.set('Cache-Control', 'private, no-store');
+    }
+    return attachRateLimitHeaders(withCors(request, res), rl);
   } catch (error) {
     console.error('[API] GET /api/songs Error:', error);
     return withCors(request, NextResponse.json({ error: 'Failed to load songs.' }, { status: 500 }));
@@ -104,6 +156,8 @@ interface NormalizedSongDoc {
   uploadedBy: string;
   uploadedByEmail: string | null;
   likedBy: string[];
+  likesCount: number;
+  moderationStatus: 'approved' | 'pending' | 'removed';
 }
 
 function buildNormalizedSongDoc(
@@ -145,6 +199,8 @@ function buildNormalizedSongDoc(
     uploadedBy,
     uploadedByEmail,
     likedBy: [] as string[],
+    likesCount: 0,
+    moderationStatus: 'approved',
   };
 }
 
@@ -174,7 +230,25 @@ export async function POST(request: Request) {
       }
     }
 
-    const body = await request.json();
+    const rl = await applyRateLimit(
+      request,
+      RATE_LIMIT_POLICIES.SONGS_WRITE,
+      isAdmin ? 'admin' : `uid:${uploadedBy}`
+    );
+    if (!rl.allowed) {
+      return rateLimitExceededResponse(
+        request,
+        rl,
+        'Upload limit reached. Please wait a few minutes.'
+      );
+    }
+
+    const parsed = await readJsonBody<Record<string, any>>(request, 512 * 1024);
+    if (!parsed.ok) {
+      return withCors(request, NextResponse.json({ error: parsed.error }, { status: parsed.status }));
+    }
+    const body = parsed.data;
+
     const rawBatch = Array.isArray(body?.tracks)
       ? body.tracks
       : Array.isArray(body?.songs)
@@ -184,14 +258,15 @@ export async function POST(request: Request) {
     const client = await clientPromise;
     const db = client.db('RhythmX');
     const songsCol = db.collection('songs');
-    void ensureIndexes(db);
+    await ensureIndexes(db);
 
     if (rawBatch) {
-      if (rawBatch.length === 0 || rawBatch.length > 150) {
+      const maxBatch = isAdmin ? 150 : 25;
+      if (rawBatch.length === 0 || rawBatch.length > maxBatch) {
         return withCors(
           request,
           NextResponse.json(
-            { error: 'Batch upload accepts between 1 and 150 tracks at a time.' },
+            { error: `Batch upload accepts between 1 and ${maxBatch} tracks at a time.` },
             { status: 400 }
           )
         );
@@ -205,13 +280,12 @@ export async function POST(request: Request) {
         return withCors(
           request,
           NextResponse.json(
-            { error: 'No valid tracks with title and media URL were found in batch.' },
+            { error: 'No valid tracks with title and HTTPS media URL were found in batch.' },
             { status: 400 }
           )
         );
       }
 
-      // Skip duplicates already in MongoDB (by URL or exact lowercase title)
       const existingDocs = await songsCol
         .find(
           {
@@ -238,30 +312,36 @@ export async function POST(request: Request) {
       });
 
       if (uniqueNewDocs.length === 0) {
-        return withCors(
-          request,
-          NextResponse.json({
-            success: true,
-            insertedCount: 0,
-            skippedCount: candidates.length,
-            songs: [],
-          })
+        return attachRateLimitHeaders(
+          withCors(
+            request,
+            NextResponse.json({
+              success: true,
+              insertedCount: 0,
+              skippedCount: candidates.length,
+              songs: [],
+            })
+          ),
+          rl
         );
       }
 
       const insertRes = await songsCol.insertMany(uniqueNewDocs);
       const savedSongs = uniqueNewDocs.map((doc, idx) =>
-        sanitizeSongForClient({ ...doc, _id: insertRes.insertedIds[idx] })
+        sanitizeSongForClient({ ...doc, _id: insertRes.insertedIds[idx] }, uploadedBy, isAdmin)
       );
 
-      return withCors(
-        request,
-        NextResponse.json({
-          success: true,
-          insertedCount: savedSongs.length,
-          skippedCount: candidates.length - savedSongs.length,
-          songs: savedSongs,
-        })
+      return attachRateLimitHeaders(
+        withCors(
+          request,
+          NextResponse.json({
+            success: true,
+            insertedCount: savedSongs.length,
+            skippedCount: candidates.length - savedSongs.length,
+            songs: savedSongs,
+          })
+        ),
+        rl
       );
     }
 
@@ -270,7 +350,7 @@ export async function POST(request: Request) {
       return withCors(
         request,
         NextResponse.json(
-          { error: 'Valid track title and media URL are required.' },
+          { error: 'Valid track title and HTTPS media URL are required.' },
           { status: 400 }
         )
       );
@@ -286,26 +366,32 @@ export async function POST(request: Request) {
       ],
     });
     if (existingSingle) {
-      return withCors(
-        request,
-        NextResponse.json({
-          success: true,
-          alreadyExists: true,
-          id: existingSingle._id.toString(),
-          song: sanitizeSongForClient(existingSingle),
-        })
+      return attachRateLimitHeaders(
+        withCors(
+          request,
+          NextResponse.json({
+            success: true,
+            alreadyExists: true,
+            id: existingSingle._id.toString(),
+            song: sanitizeSongForClient(existingSingle, uploadedBy, isAdmin),
+          })
+        ),
+        rl
       );
     }
 
     const result = await songsCol.insertOne(singleDoc);
 
-    return withCors(
-      request,
-      NextResponse.json({
-        success: true,
-        id: result.insertedId.toString(),
-        song: sanitizeSongForClient({ ...singleDoc, _id: result.insertedId }),
-      })
+    return attachRateLimitHeaders(
+      withCors(
+        request,
+        NextResponse.json({
+          success: true,
+          id: result.insertedId.toString(),
+          song: sanitizeSongForClient({ ...singleDoc, _id: result.insertedId }, uploadedBy, isAdmin),
+        })
+      ),
+      rl
     );
   } catch (error) {
     console.error('[API] POST /api/songs Error:', error);
@@ -315,26 +401,42 @@ export async function POST(request: Request) {
 
 export async function PATCH(request: Request) {
   try {
-    const token = extractBearerToken(request);
+    const isAdmin = isValidAdminRequest(request);
     let uid: string | null = null;
-    if (token) {
-      try {
-        const decoded = await verifyFirebaseToken(token);
-        uid = decoded.uid;
-      } catch {
-        return withCors(
-          request,
-          NextResponse.json({ error: 'Invalid or expired session.' }, { status: 401 })
-        );
+    if (!isAdmin) {
+      const token = extractBearerToken(request);
+      if (token) {
+        try {
+          const decoded = await verifyFirebaseToken(token);
+          uid = decoded.uid;
+        } catch {
+          return withCors(
+            request,
+            NextResponse.json({ error: 'Invalid or expired session.' }, { status: 401 })
+          );
+        }
       }
     }
 
-    const isAdmin = isValidAdminRequest(request);
     if (!uid && !isAdmin) {
       return withCors(request, NextResponse.json({ error: 'Unauthorized.' }, { status: 401 }));
     }
 
-    const body = await request.json();
+    const rl = await applyRateLimit(
+      request,
+      RATE_LIMIT_POLICIES.SONGS_WRITE,
+      isAdmin ? 'admin' : `uid:${uid}`
+    );
+    if (!rl.allowed) {
+      return rateLimitExceededResponse(request, rl);
+    }
+
+    const parsed = await readJsonBody<Record<string, any>>(request, 32 * 1024);
+    if (!parsed.ok) {
+      return withCors(request, NextResponse.json({ error: parsed.error }, { status: parsed.status }));
+    }
+    const body = parsed.data;
+
     const id = typeof body?.id === 'string' ? body.id.trim() : '';
     if (!isValidObjectId(id)) {
       return withCors(request, NextResponse.json({ error: 'Invalid track ID.' }, { status: 400 }));
@@ -384,6 +486,11 @@ export async function PATCH(request: Request) {
       const img = typeof body.imageUrl === 'string' ? body.imageUrl.trim().slice(0, 2048) : '';
       updates.imageUrl = img && ALLOWED_MEDIA_URL_PATTERN.test(img) ? img : null;
     }
+    if (isAdmin && typeof body.moderationStatus === 'string') {
+      if (['approved', 'pending', 'removed'].includes(body.moderationStatus)) {
+        updates.moderationStatus = body.moderationStatus;
+      }
+    }
 
     const updated = await collection.findOneAndUpdate(
       { _id: new ObjectId(id) },
@@ -395,7 +502,13 @@ export async function PATCH(request: Request) {
       return withCors(request, NextResponse.json({ error: 'Track not found.' }, { status: 404 }));
     }
 
-    return withCors(request, NextResponse.json({ success: true, song: sanitizeSongForClient(updated) }));
+    return attachRateLimitHeaders(
+      withCors(
+        request,
+        NextResponse.json({ success: true, song: sanitizeSongForClient(updated, uid, isAdmin) })
+      ),
+      rl
+    );
   } catch (error) {
     console.error('[API] PATCH /api/songs Error:', error);
     return withCors(request, NextResponse.json({ error: 'Failed to update song.' }, { status: 500 }));
@@ -420,8 +533,8 @@ export async function DELETE(request: Request) {
         return withCors(
           request,
           NextResponse.json(
-            { error: 'Forbidden. Sign in as owner or admin to delete tracks.' },
-            { status: 403 }
+            { error: 'Unauthorized. Sign in as owner or admin to delete tracks.' },
+            { status: 401 }
           )
         );
       }
@@ -436,13 +549,21 @@ export async function DELETE(request: Request) {
       }
     }
 
+    const rl = await applyRateLimit(
+      request,
+      RATE_LIMIT_POLICIES.SONGS_WRITE,
+      isAdmin ? 'admin' : `uid:${uid}`
+    );
+    if (!rl.allowed) {
+      return rateLimitExceededResponse(request, rl);
+    }
+
     const client = await clientPromise;
     const db = client.db('RhythmX');
-    const filter = isAdmin
-      ? { _id: new ObjectId(id) }
-      : { _id: new ObjectId(id), uploadedBy: uid };
+    const existing = await db
+      .collection('songs')
+      .findOne({ _id: new ObjectId(id) }, { projection: { uploadedBy: 1, url: 1, imageUrl: 1 } });
 
-    const existing = await db.collection('songs').findOne({ _id: new ObjectId(id) }, { projection: { uploadedBy: 1 } });
     if (!existing) {
       return withCors(request, NextResponse.json({ error: 'Track not found.' }, { status: 404 }));
     }
@@ -456,12 +577,28 @@ export async function DELETE(request: Request) {
       );
     }
 
-    const result = await db.collection('songs').deleteOne(filter);
+    const r2 = getR2Config();
+    if (r2) {
+      const urls = [existing.url, existing.imageUrl].filter(
+        (u): u is string => typeof u === 'string' && u.startsWith(r2.publicBaseUrl + '/')
+      );
+      await Promise.allSettled(urls.map((u) => deleteR2ObjectByPublicUrl(r2, u)));
+    }
+
+    const filter = isAdmin
+      ? { _id: new ObjectId(id) }
+      : { _id: new ObjectId(id), uploadedBy: uid };
+
+    const [result] = await Promise.all([
+      db.collection('songs').deleteOne(filter),
+      db.collection('song_likes').deleteMany({ songId: id }),
+    ]);
+
     if (result.deletedCount === 0) {
       return withCors(request, NextResponse.json({ error: 'Track not found.' }, { status: 404 }));
     }
 
-    return withCors(request, NextResponse.json({ success: true }));
+    return attachRateLimitHeaders(withCors(request, NextResponse.json({ success: true })), rl);
   } catch (error) {
     console.error('[API] DELETE /api/songs Error:', error);
     return withCors(request, NextResponse.json({ error: 'Failed to delete song.' }, { status: 500 }));

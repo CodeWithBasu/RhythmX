@@ -293,7 +293,7 @@ object RhythmNotifications {
   }
 
   private fun alarmPendingIntent(ctx: Context): PendingIntent {
-    val intent = Intent(ctx, RhythmNotificationReceiver::class.java).apply {
+    val intent = Intent(ctx, RhythmAlarmReceiver::class.java).apply {
       action = ACTION_PERIODIC_ALARM
     }
     return PendingIntent.getBroadcast(
@@ -309,8 +309,8 @@ object RhythmNotifications {
     val prefs = PreferencesStore(ctx)
     val api = RhythmXApi(ctx)
 
-    // 1. Check for App Updates quickly so BroadcastReceiver goAsync() stays within window
-    if (prefs.appUpdateNotificationsEnabled) {
+    // 1. Check for self-hosted APK updates only in `direct` distribution builds
+    if (BuildConfig.ALLOW_SELF_UPDATE_APK && prefs.appUpdateNotificationsEnabled) {
       val update = withTimeoutOrNull(3_200L) {
         runCatching { api.fetchLatestAppRelease() }.getOrNull()
       }
@@ -350,20 +350,30 @@ class RhythmNotificationReceiver : BroadcastReceiver() {
       Intent.ACTION_MY_PACKAGE_REPLACED, -> {
         RhythmNotifications.schedulePeriodicWork(appCtx, forceReschedule = true)
       }
-      RhythmNotifications.ACTION_PERIODIC_ALARM -> {
-        // Re-arm next cycle immediately, then execute inside goAsync() so Samsung One UI never defers it
-        prefs.nextNotificationAlarmAtMs = 0L
-        RhythmNotifications.armNextAlarmIfNeeded(appCtx, forceReschedule = true)
-        val pendingResult = goAsync()
-        CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
-          try {
-            withTimeoutOrNull(8_500L) {
-              RhythmNotifications.executeCheckAndDispatch(appCtx)
-            }
-          } finally {
-            pendingResult.finish()
-          }
+    }
+  }
+}
+
+/**
+ * Unexported internal alarm receiver ensuring external packages cannot forge periodic alarm triggers.
+ */
+class RhythmAlarmReceiver : BroadcastReceiver() {
+  override fun onReceive(context: Context, intent: Intent?) {
+    val appCtx = context.applicationContext
+    val prefs = PreferencesStore(appCtx)
+    if (!prefs.appUpdateNotificationsEnabled && !prefs.trendingMoodNotificationsEnabled) return
+    if (intent?.action != RhythmNotifications.ACTION_PERIODIC_ALARM) return
+
+    prefs.nextNotificationAlarmAtMs = 0L
+    RhythmNotifications.armNextAlarmIfNeeded(appCtx, forceReschedule = true)
+    val pendingResult = goAsync()
+    CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+      try {
+        withTimeoutOrNull(8_500L) {
+          RhythmNotifications.executeCheckAndDispatch(appCtx)
         }
+      } finally {
+        pendingResult.finish()
       }
     }
   }

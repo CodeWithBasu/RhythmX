@@ -243,6 +243,7 @@ export async function uploadMediaAsset(params: {
       body: JSON.stringify({
         fileName: prepared.fileName,
         contentType: prepared.contentType,
+        fileSize: prepared.blob.size,
         resourceType: resourceType === 'image' ? 'image' : 'audio',
       }),
     });

@@ -86,13 +86,16 @@ export function sanitizeUploadObjectKey(
 
 /**
  * Generates an S3 AWS4-HMAC-SHA256 Presigned PUT URL for Cloudflare R2
- * with zero external SDK dependencies.
+ * with zero external SDK dependencies. Pins Content-Type (and Content-Length when supplied)
+ * so clients cannot upload arbitrary HTML/SVG payloads or oversized objects.
  */
 export function createR2PresignedPutUrl(params: {
   config: R2Config;
   objectKey: string;
+  contentType?: string;
+  contentLength?: number;
   expiresInSeconds?: number;
-}): { uploadUrl: string; publicUrl: string; expiresInSeconds: number } {
+}): { uploadUrl: string; publicUrl: string; expiresInSeconds: number; signedHeaders: string[] } {
   const { config, objectKey } = params;
   const expiresInSeconds = Math.max(60, Math.min(3600, params.expiresInSeconds ?? 900));
 
@@ -109,12 +112,25 @@ export function createR2PresignedPutUrl(params: {
   const canonicalUri = `/${encodedBucket}/${encodedKey}`;
   const credentialScope = `${dateStamp}/${region}/${service}/aws4_request`;
 
+  const headerEntries: Array<[string, string]> = [['host', host]];
+  if (params.contentType && params.contentType.trim()) {
+    headerEntries.push(['content-type', params.contentType.trim().toLowerCase()]);
+  }
+  if (typeof params.contentLength === 'number' && Number.isInteger(params.contentLength) && params.contentLength > 0) {
+    headerEntries.push(['content-length', String(params.contentLength)]);
+  }
+  headerEntries.sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
+
+  const signedHeaderNames = headerEntries.map(([k]) => k);
+  const signedHeaders = signedHeaderNames.join(';');
+  const canonicalHeaders = headerEntries.map(([k, v]) => `${k}:${v}\n`).join('');
+
   const queryPairs: Array<[string, string]> = [
     ['X-Amz-Algorithm', 'AWS4-HMAC-SHA256'],
     ['X-Amz-Credential', `${config.accessKeyId}/${credentialScope}`],
     ['X-Amz-Date', amzDate],
     ['X-Amz-Expires', String(expiresInSeconds)],
-    ['X-Amz-SignedHeaders', 'host'],
+    ['X-Amz-SignedHeaders', signedHeaders],
   ];
   queryPairs.sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
 
@@ -122,8 +138,6 @@ export function createR2PresignedPutUrl(params: {
     .map(([k, v]) => `${encodeRfc3986(k)}=${encodeRfc3986(v)}`)
     .join('&');
 
-  const canonicalHeaders = `host:${host}\n`;
-  const signedHeaders = 'host';
   const canonicalRequest = [
     'PUT',
     canonicalUri,
@@ -149,5 +163,75 @@ export function createR2PresignedPutUrl(params: {
   const uploadUrl = `https://${host}${canonicalUri}?${canonicalQuery}&X-Amz-Signature=${signature}`;
   const publicUrl = `${config.publicBaseUrl}/${encodedKey}`;
 
-  return { uploadUrl, publicUrl, expiresInSeconds };
+  return { uploadUrl, publicUrl, expiresInSeconds, signedHeaders: signedHeaderNames };
+}
+
+/**
+ * Deletes an object from R2 via signed S3 DELETE when its publicUrl belongs to our R2 CDN.
+ */
+export async function deleteR2ObjectByPublicUrl(
+  config: R2Config,
+  publicUrl: string
+): Promise<boolean> {
+  const cleanUrl = publicUrl.trim();
+  if (!cleanUrl.startsWith(config.publicBaseUrl + '/')) return false;
+  const encodedKeyPath = cleanUrl.slice(config.publicBaseUrl.length + 1).split('?')[0];
+  if (!encodedKeyPath || encodedKeyPath.includes('..')) return false;
+
+  const now = new Date();
+  const dateStamp = now.toISOString().slice(0, 10).replace(/-/g, '');
+  const timePart = now.toISOString().slice(11, 19).replace(/:/g, '');
+  const amzDate = `${dateStamp}T${timePart}Z`;
+
+  const region = 'auto';
+  const service = 's3';
+  const host = `${config.accountId}.r2.cloudflarestorage.com`;
+  const canonicalUri = `/${encodeRfc3986(config.bucket)}/${encodedKeyPath}`;
+  const credentialScope = `${dateStamp}/${region}/${service}/aws4_request`;
+  const payloadHash = sha256Hex('');
+
+  const canonicalHeaders = `host:${host}\nx-amz-content-sha256:${payloadHash}\nx-amz-date:${amzDate}\n`;
+  const signedHeaders = 'host;x-amz-content-sha256;x-amz-date';
+
+  const canonicalRequest = [
+    'DELETE',
+    canonicalUri,
+    '',
+    canonicalHeaders,
+    signedHeaders,
+    payloadHash,
+  ].join('\n');
+
+  const stringToSign = [
+    'AWS4-HMAC-SHA256',
+    amzDate,
+    credentialScope,
+    sha256Hex(canonicalRequest),
+  ].join('\n');
+
+  const kDate = hmacSha256(`AWS4${config.secretAccessKey}`, dateStamp);
+  const kRegion = hmacSha256(kDate, region);
+  const kService = hmacSha256(kRegion, service);
+  const kSigning = hmacSha256(kService, 'aws4_request');
+  const signature = hmacSha256(kSigning, stringToSign).toString('hex');
+
+  const authHeader =
+    `AWS4-HMAC-SHA256 Credential=${config.accessKeyId}/${credentialScope}, ` +
+    `SignedHeaders=${signedHeaders}, Signature=${signature}`;
+
+  try {
+    const res = await fetch(`https://${host}${canonicalUri}`, {
+      method: 'DELETE',
+      headers: {
+        Host: host,
+        'x-amz-date': amzDate,
+        'x-amz-content-sha256': payloadHash,
+        Authorization: authHeader,
+      },
+      signal: AbortSignal.timeout(4000),
+    });
+    return res.ok || res.status === 204 || res.status === 404;
+  } catch {
+    return false;
+  }
 }
