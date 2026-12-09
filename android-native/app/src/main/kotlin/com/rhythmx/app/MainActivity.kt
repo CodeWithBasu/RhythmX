@@ -114,7 +114,9 @@ private fun RhythmXRootApp(vm: RhythmXViewModel) {
   val context = LocalContext.current
   val notifLauncher = rememberLauncherForActivityResult(
     ActivityResultContracts.RequestPermission(),
-  ) {}
+  ) { granted ->
+    if (granted) vm.onNotificationPermissionGranted()
+  }
 
   LaunchedEffect(Unit) {
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {

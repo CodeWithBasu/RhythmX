@@ -589,7 +589,26 @@ class RhythmXViewModel(application: Application) : AndroidViewModel(application)
     viewModelScope.launch {
       runCatching {
         val art = api.resolveUrl(song.imageUrl).takeIf { it.isNotBlank() }
-          ?: api.lookupArtworkCached(song.searchCleanTitle)
+          ?: RhythmXApi.lookupArtworkCached(song.searchCleanTitle, song.resolvedArtist)
+        if (!art.isNullOrBlank()) {
+          val mc = controller
+          if (mc != null) {
+            val idx = mc.currentMediaItemIndex
+            val cur = if (idx in 0 until mc.mediaItemCount) mc.getMediaItemAt(idx) else null
+            if (cur != null && cur.mediaId == song.songKey && cur.mediaMetadata.artworkUri == null) {
+              mc.replaceMediaItem(
+                idx,
+                cur.buildUpon()
+                  .setMediaMetadata(
+                    cur.mediaMetadata.buildUpon()
+                      .setArtworkUri(Uri.parse(art))
+                      .build(),
+                  )
+                  .build(),
+              )
+            }
+          }
+        }
         val palette = extractArtworkPalette(getApplication(), art, song.cleanTitle)
         if (_playback.value.currentSong?.songKey == song.songKey || _playback.value.currentSong == null) {
           lastArtworkPalette = palette
@@ -1896,6 +1915,11 @@ class RhythmXViewModel(application: Application) : AndroidViewModel(application)
   }
 
   fun handleDeepLinkIntent(intent: Intent?) {
+    if (intent?.getBooleanExtra(PlaybackService.EXTRA_OPEN_PLAYER, false) == true &&
+      _playback.value.currentSong != null
+    ) {
+      _playback.update { it.copy(isMiniDismissed = false, isPlayerExpanded = true) }
+    }
     val data = intent?.data ?: return
     val partyParam = data.getQueryParameter("party")
       ?: extractPartyRoomId(data.toString())
@@ -1927,16 +1951,35 @@ class RhythmXViewModel(application: Application) : AndroidViewModel(application)
     (_playback.value.queue + allKnownSongs() + _catalog.value.homeWorldMix + _catalog.value.discoverResults)
       .firstOrNull { it.songKey == key || it.id == key }
 
-  private fun SongDto.toMediaItem(): MediaItem {
+  fun onNotificationPermissionGranted() {
+    val mc = controller ?: return
+    val idx = mc.currentMediaItemIndex
+    val curSong = _playback.value.currentSong ?: return
+    if (idx in 0 until mc.mediaItemCount) {
+      val cur = mc.getMediaItemAt(idx)
+      val existingArt = cur.mediaMetadata.artworkUri?.toString()
+      val refreshedMeta = curSong.toMediaItem(artworkOverride = existingArt).mediaMetadata
+      mc.replaceMediaItem(idx, cur.buildUpon().setMediaMetadata(refreshedMeta).build())
+    }
+  }
+
+  private fun SongDto.toMediaItem(artworkOverride: String? = null): MediaItem {
+    val artist = resolvedArtist.ifBlank { "RhythmX" }
     val metaBuilder = MediaMetadata.Builder()
       .setTitle(cleanTitle)
-      .setArtist(resolvedArtist)
+      .setDisplayTitle(cleanTitle)
+      .setSubtitle(artist)
+      .setArtist(artist)
       .setAlbumTitle(language)
+      .setMediaType(MediaMetadata.MEDIA_TYPE_MUSIC)
+      .setIsPlayable(true)
+      .setIsBrowsable(false)
     val offlineMatch = _catalog.value.downloadedSongs.firstOrNull {
       it.id == "dl-${this.songKey}" || it.songKey == this.songKey
     }
-    val art = api.resolveUrl(offlineMatch?.imageUrl ?: imageUrl).takeIf { it.isNotBlank() }
-      ?: RhythmXApi.cachedArtworkForTitle(cleanTitle)
+    val art = artworkOverride?.takeIf { it.isNotBlank() }
+      ?: api.resolveUrl(offlineMatch?.imageUrl ?: imageUrl).takeIf { it.isNotBlank() }
+      ?: RhythmXApi.cachedArtworkForTitle(cleanTitle, resolvedArtist)
     if (art != null) metaBuilder.setArtworkUri(Uri.parse(art))
     val extras = Bundle().apply { putString("songKey", songKey) }
     metaBuilder.setExtras(extras)

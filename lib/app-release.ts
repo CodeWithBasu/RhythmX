@@ -20,8 +20,8 @@ const BASE_PUBLIC_URL = (process.env.NEXT_PUBLIC_BASE_URL || 'https://rhythm-x.v
   .replace(/\/+$/, '');
 
 export const LATEST_ANDROID_RELEASE: AppReleaseMetadata = {
-  latestVersionCode: 4,
-  latestVersionName: '2.1.1',
+  latestVersionCode: 5,
+  latestVersionName: '2.1.2',
   minRequiredVersionCode: 1,
   releasedAt: '2026-12-09',
   apkSizeLabel: '~27 MB',
@@ -33,6 +33,7 @@ export const LATEST_ANDROID_RELEASE: AppReleaseMetadata = {
     {
       title: 'Highlights',
       items: [
+        'One UI Now Bar & Status Bar Pill: Upgraded PlaybackService with setSessionActivity, public IMPORTANCE_DEFAULT playback channel (silent), monochrome notification icon, MediaBrowserService/MediaButtonReceiver hooks, and live artwork metadata sync for Samsung S25 Ultra status bar pill and lock-screen controls.',
         'Smart Offline Messages: Replaced raw technical ExoPlayer network codes with clean human-readable messages ("Please check your internet connection") and automatic playback fallback to Offline Downloads when disconnected.',
         'In-App Updater: Automatically notifies older APK versions when a fresh release ships and downloads + installs directly inside RhythmX until Play Store launch.',
         'Trending Carousel: Expanded to 18 curated rotating tracks that refresh over time across Today’s biggest hits, Feel Good & Relax, and Romance & Relief.',

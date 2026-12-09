@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">RhythmX</string>
+    <string name="media_notification_channel_name">Now Playing</string>
     <string name="server_client_id">726045183628-e41faml74bgci08qhog4gkc3eedhiq68.apps.googleusercontent.com</string>
 </resources>
