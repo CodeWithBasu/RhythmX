@@ -52,8 +52,10 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.automirrored.rounded.Send
+import androidx.compose.material.icons.rounded.Verified
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AddCircle
 import androidx.compose.material.icons.rounded.Album
@@ -126,11 +128,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.rhythmx.app.BuildConfig
 import com.rhythmx.app.data.AuthUserSnapshot
+import com.rhythmx.app.model.ArtistSummaryDto
 import com.rhythmx.app.model.HomeCategory
 import com.rhythmx.app.model.HomeMixRotation
 import com.rhythmx.app.model.LibraryFilter
 import com.rhythmx.app.model.SongDto
 import com.rhythmx.app.model.categorizeSongs
+import com.rhythmx.app.model.formatCompactCount
 import com.rhythmx.app.ui.LyricsInsightsSlice
 import com.rhythmx.app.ui.PartySlice
 import com.rhythmx.app.ui.components.HeroMoodCarousel
@@ -1003,6 +1007,8 @@ fun SearchScreen(
   discoverResults: List<SongDto> = emptyList(),
   discoverCategory: String = "trending",
   isDiscoverLoading: Boolean = false,
+  artistSearchResults: List<ArtistSummaryDto> = emptyList(),
+  isSearchingArtists: Boolean = false,
   savedUrlSet: Set<String> = emptySet(),
   savedTitleSet: Set<String> = emptySet(),
   savingExternalKeys: Set<String> = emptySet(),
@@ -1017,6 +1023,7 @@ fun SearchScreen(
   onToggleLike: (SongDto) -> Unit,
   onQueryUnlimited: (String, String) -> Unit = { _, _ -> },
   onSaveExternalTrack: (SongDto) -> Unit = {},
+  onOpenArtist: (String, String?, String?) -> Unit = { _, _, _ -> },
   onRecordSearch: (String) -> Unit,
   onRemoveSearch: (String) -> Unit,
   onClearSearches: () -> Unit,
@@ -1214,7 +1221,10 @@ fun SearchScreen(
                     .clip(RoundedCornerShape(16.dp))
                     .background(Color.White.copy(alpha = 0.06f))
                     .border(1.dp, Color.White.copy(alpha = 0.1f), RoundedCornerShape(16.dp))
-                    .clickable { query = artist; onRecordSearch(artist) }
+                    .clickable {
+                      onRecordSearch(artist)
+                      onOpenArtist(artist, null, null)
+                    }
                     .padding(horizontal = 12.dp, vertical = 7.dp),
                   horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
@@ -1223,6 +1233,72 @@ fun SearchScreen(
                 }
               }
             }
+          }
+        }
+      }
+
+      if (query.trim().length >= 2 && (artistSearchResults.isNotEmpty() || isSearchingArtists)) {
+        item(key = "artist-search-header") {
+          Row(
+            modifier = Modifier.fillMaxWidth().padding(start = 18.dp, end = 18.dp, top = 12.dp, bottom = 6.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
+            Text(
+              text = "ARTISTS",
+              color = Color.White.copy(alpha = 0.72f),
+              fontSize = 12.sp,
+              fontWeight = FontWeight.Bold,
+              letterSpacing = 0.8.sp,
+            )
+            if (isSearchingArtists) {
+              Text("Matching...", color = Color.White.copy(alpha = 0.52f), fontSize = 11.sp)
+            }
+          }
+        }
+
+        itemsIndexed(artistSearchResults, key = { idx, a -> "art-$idx-${a.id}-${a.name}" }) { _, artist ->
+          Row(
+            modifier = Modifier
+              .fillMaxWidth()
+              .padding(horizontal = 18.dp, vertical = 5.dp)
+              .clip(RoundedCornerShape(18.dp))
+              .background(themeColors.accent.copy(alpha = 0.1f))
+              .border(0.75.dp, themeColors.accent.copy(alpha = 0.28f), RoundedCornerShape(18.dp))
+              .clickable {
+                onRecordSearch(artist.name)
+                onOpenArtist(artist.name, artist.id, artist.imageUrl)
+              }
+              .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+          ) {
+            RhythmArtwork(
+              imageUrl = artist.imageUrl?.takeIf { it.isNotBlank() },
+              title = artist.name,
+              accentColor = themeColors.accent,
+              modifier = Modifier
+                .size(52.dp)
+                .clip(CircleShape)
+                .border(1.dp, themeColors.accent.copy(alpha = 0.45f), CircleShape),
+            )
+            Column(modifier = Modifier.weight(1f)) {
+              Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                Text(artist.name, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                if (artist.isVerified) {
+                  Icon(Icons.Rounded.Verified, contentDescription = "Verified", tint = themeColors.accent, modifier = Modifier.size(15.dp))
+                }
+              }
+              val meta = buildList {
+                val fol = formatCompactCount(artist.followerCount)
+                if (fol.isNotBlank()) add("$fol followers")
+                val lst = formatCompactCount(artist.monthlyListeners)
+                if (lst.isNotBlank()) add("$lst listeners")
+                if (isEmpty()) add(artist.subtitle.ifBlank { "Artist" })
+              }.joinToString(" · ")
+              Text(meta, color = Color.White.copy(alpha = 0.62f), fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = "Open artist", tint = themeColors.accent)
           }
         }
       }
@@ -1384,6 +1460,7 @@ fun LibraryScreen(
   onOpenCreate: () -> Unit,
   downloadedCount: Int = 0,
   onOpenDownloads: () -> Unit = {},
+  onOpenArtist: (String) -> Unit = {},
   onSelectFilter: (LibraryFilter) -> Unit,
   onImportLocalUris: (List<Uri>) -> Unit,
   onPlaySong: (SongDto, List<SongDto>) -> Unit,
@@ -1630,6 +1707,7 @@ fun LibraryScreen(
                     .clip(CircleShape)
                     .background(Color.White.copy(alpha = 0.09f))
                     .border(1.dp, Color.White.copy(alpha = 0.15f), CircleShape)
+                    .clickable { onOpenArtist(artist) }
                     .padding(horizontal = 12.dp, vertical = 6.dp),
                 ) {
                   Text(artist, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)

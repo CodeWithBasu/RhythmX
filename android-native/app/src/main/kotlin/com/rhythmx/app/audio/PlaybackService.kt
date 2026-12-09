@@ -44,6 +44,23 @@ class PlaybackService : MediaSessionService() {
     const val MEDIA_CHANNEL_ID = "rhythmx_media_playback_v2"
     const val EXTRA_OPEN_PLAYER = "rhythmx_open_player"
     val audioProcessor = SpectrumAnd8DAudioProcessor()
+    val effectsController = RhythmAudioEffectsController()
+    @Volatile private var activePlayerRef: ExoPlayer? = null
+
+    fun applyPreferences(ctx: Context) {
+      val prefs = com.rhythmx.app.data.PreferencesStore(ctx)
+      audioProcessor.stereoWidth = if (prefs.stereoWidenerEnabled) 1.35f else 1.0f
+      activePlayerRef?.let { player ->
+        player.skipSilenceEnabled = prefs.skipSilenceEnabled
+        effectsController.bindSession(
+          audioSessionId = player.audioSessionId,
+          eqEnabled = prefs.equalizerEnabled,
+          bandGains10 = prefs.equalizerBandGains,
+          reverbPreset = ProgenitorReverbPreset.fromName(prefs.reverbPreset),
+          normalizationEnabled = prefs.audioNormalizationEnabled,
+        )
+      }
+    }
   }
 
   private var mediaSession: MediaSession? = null
@@ -101,6 +118,14 @@ class PlaybackService : MediaSessionService() {
       .setWakeMode(C.WAKE_MODE_NETWORK)
       .build()
 
+    activePlayerRef = player
+    player.addListener(object : Player.Listener {
+      override fun onAudioSessionIdChanged(audioSessionId: Int) {
+        applyPreferences(this@PlaybackService)
+      }
+    })
+    applyPreferences(this)
+
     mediaSession = MediaSession.Builder(this, player)
       .setSessionActivity(createSessionActivityPendingIntent())
       .setBitmapLoader(CacheBitmapLoader(DataSourceBitmapLoader(this)))
@@ -117,6 +142,8 @@ class PlaybackService : MediaSessionService() {
   }
 
   override fun onDestroy() {
+    activePlayerRef = null
+    effectsController.release()
     mediaSession?.run {
       player.release()
       release()

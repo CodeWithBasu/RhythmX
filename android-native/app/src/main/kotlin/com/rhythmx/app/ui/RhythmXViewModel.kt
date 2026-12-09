@@ -23,6 +23,8 @@ import androidx.media3.session.SessionToken
 import com.google.common.util.concurrent.ListenableFuture
 import com.rhythmx.app.BuildConfig
 import com.rhythmx.app.audio.PlaybackService
+import com.rhythmx.app.audio.ProgenitorReverbPreset
+import com.rhythmx.app.audio.RhythmEqPresets
 import com.rhythmx.app.data.AuthManager
 import com.rhythmx.app.data.AuthUserSnapshot
 import com.rhythmx.app.data.PreferencesStore
@@ -32,6 +34,9 @@ import com.rhythmx.app.data.StreamingQuality
 import com.rhythmx.app.model.AppTab
 import com.rhythmx.app.model.AppUpdateChecker
 import com.rhythmx.app.model.AppUpdateMetadataDto
+import com.rhythmx.app.model.ArtistAlbumDto
+import com.rhythmx.app.model.ArtistProfileDto
+import com.rhythmx.app.model.ArtistSummaryDto
 import com.rhythmx.app.model.ChatMessageItem
 import com.rhythmx.app.model.DynamicPaletteMode
 import com.rhythmx.app.model.EqualPowerCurve
@@ -44,6 +49,7 @@ import com.rhythmx.app.model.NotificationContentPlanner
 import com.rhythmx.app.model.PartySyncEngine
 import com.rhythmx.app.model.PartySyncEvent
 import com.rhythmx.app.model.PlayerViewMode
+import com.rhythmx.app.model.RhythmBackupPayload
 import com.rhythmx.app.model.SongDto
 import com.rhythmx.app.model.TrackInsights
 import com.rhythmx.app.model.VisualizerTheme
@@ -55,10 +61,12 @@ import com.rhythmx.app.ui.theme.Rgb
 import com.rhythmx.app.ui.theme.deriveSeededRgb
 import com.rhythmx.app.ui.theme.extractArtworkPalette
 import com.rhythmx.app.ui.theme.generateDynamicThemeColors
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -68,6 +76,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.serialization.json.Json
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -124,6 +133,8 @@ data class CatalogSlice(
   val trendingMoodNotificationsEnabled: Boolean = true,
   val notificationsGranted: Boolean = false,
   val isPullRefreshing: Boolean = false,
+  val artistSearchResults: List<ArtistSummaryDto> = emptyList(),
+  val isSearchingArtists: Boolean = false,
 )
 
 data class LyricsInsightsSlice(
@@ -184,6 +195,50 @@ data class AppModalsSlice(
   val appUpdateTotalBytes: Long = 0L,
   val downloadedApkPath: String? = null,
   val showNotificationConsentDialog: Boolean = false,
+)
+
+data class AudioSettingsSlice(
+  val equalizerEnabled: Boolean = false,
+  val equalizerPresetId: String = "flat",
+  val equalizerSimpleMode: Boolean = true,
+  val equalizerBandGains: List<Float> = List(10) { 0f },
+  val reverbPreset: String = ProgenitorReverbPreset.OFF.name,
+  val stereoWidenerEnabled: Boolean = false,
+  val audioNormalizationEnabled: Boolean = false,
+  val skipSilenceEnabled: Boolean = false,
+  val keepScreenOn: Boolean = false,
+  val autoLoadMore: Boolean = true,
+  val pauseOnMute: Boolean = false,
+  val downloadWifiOnly: Boolean = false,
+  val flowAutoplay: Boolean = true,
+  val flowAutoNext: Boolean = false,
+  val flowHideRecent: Boolean = false,
+  val flowAnimatedBackground: Boolean = true,
+  val flowShowLyrics: Boolean = true,
+  val contentLanguageFilter: String = "all",
+  val hideExplicitContent: Boolean = false,
+  val pauseListenHistory: Boolean = false,
+  val pauseSearchHistory: Boolean = false,
+  val disableScreenshots: Boolean = false,
+  val listenTogetherAutoApprove: Boolean = true,
+  val listenTogetherSmartResync: Boolean = true,
+  val dailyListeningSeconds: Map<String, Long> = emptyMap(),
+)
+
+data class ArtistSlice(
+  val artistId: String = "",
+  val artistName: String = "",
+  val avatarHint: String? = null,
+  val isLoading: Boolean = false,
+  val isLoadingMore: Boolean = false,
+  val profile: ArtistProfileDto? = null,
+  val allSongs: List<SongDto> = emptyList(),
+  val currentPage: Int = 0,
+  val selectedAlbumTitle: String? = null,
+  val selectedAlbumArtUrl: String? = null,
+  val selectedAlbumSongs: List<SongDto> = emptyList(),
+  val isLoadingAlbum: Boolean = false,
+  val previousTab: AppTab = AppTab.SEARCH,
 )
 
 class RhythmXViewModel(application: Application) : AndroidViewModel(application) {
@@ -251,6 +306,49 @@ class RhythmXViewModel(application: Application) : AndroidViewModel(application)
 
   private val _toast = MutableStateFlow<String?>(null)
   val toast: StateFlow<String?> = _toast.asStateFlow()
+
+  private val _audioSettings = MutableStateFlow(
+    AudioSettingsSlice(
+      equalizerEnabled = prefs.equalizerEnabled,
+      equalizerPresetId = prefs.equalizerPresetId,
+      equalizerSimpleMode = prefs.equalizerSimpleMode,
+      equalizerBandGains = prefs.equalizerBandGains,
+      reverbPreset = prefs.reverbPreset,
+      stereoWidenerEnabled = prefs.stereoWidenerEnabled,
+      audioNormalizationEnabled = prefs.audioNormalizationEnabled,
+      skipSilenceEnabled = prefs.skipSilenceEnabled,
+      keepScreenOn = prefs.keepScreenOn,
+      autoLoadMore = prefs.autoLoadMore,
+      pauseOnMute = prefs.pauseOnMute,
+      downloadWifiOnly = prefs.downloadWifiOnly,
+      flowAutoplay = prefs.flowAutoplay,
+      flowAutoNext = prefs.flowAutoNext,
+      flowHideRecent = prefs.flowHideRecent,
+      flowAnimatedBackground = prefs.flowAnimatedBackground,
+      flowShowLyrics = prefs.flowShowLyrics,
+      contentLanguageFilter = prefs.contentLanguageFilter,
+      hideExplicitContent = prefs.hideExplicitContent,
+      pauseListenHistory = prefs.pauseListenHistory,
+      pauseSearchHistory = prefs.pauseSearchHistory,
+      disableScreenshots = prefs.disableScreenshots,
+      listenTogetherAutoApprove = prefs.listenTogetherAutoApprove,
+      listenTogetherSmartResync = prefs.listenTogetherSmartResync,
+      dailyListeningSeconds = prefs.loadDailyListeningSeconds(),
+    ),
+  )
+  val audioSettings: StateFlow<AudioSettingsSlice> = _audioSettings.asStateFlow()
+
+  private val _artistState = MutableStateFlow(ArtistSlice())
+  val artistState: StateFlow<ArtistSlice> = _artistState.asStateFlow()
+
+  private val _latestReleaseInfo = MutableStateFlow<AppUpdateMetadataDto?>(null)
+  val latestReleaseInfo: StateFlow<AppUpdateMetadataDto?> = _latestReleaseInfo.asStateFlow()
+
+  private var preSettingsTab: AppTab = AppTab.HOME
+  private var artistSearchJob: Job? = null
+  private var artistProfileJob: Job? = null
+  private var playingAccumMs: Long = 0L
+  private val backupJson = Json { ignoreUnknownKeys = true; encodeDefaults = true; prettyPrint = true }
 
   private var controllerFuture: ListenableFuture<MediaController>? = null
   private var controller: MediaController? = null
@@ -338,6 +436,9 @@ class RhythmXViewModel(application: Application) : AndroidViewModel(application)
       val mediaId = mediaItem?.mediaId ?: return
       val matched = findSongByKey(mediaId) ?: return
       onActiveSongUpdated(matched)
+      if (mcHasEndedQueueAndCanAutoLoad()) {
+        maybeAutoLoadMoreSongs(matched)
+      }
       if (_party.value.isHost && reason != Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED) {
         val srvMs = api.estimatedServerNowMs()
         val seq = ++hostSyncSeq
@@ -382,6 +483,7 @@ class RhythmXViewModel(application: Application) : AndroidViewModel(application)
 
   init {
     RhythmNotifications.ensureChannels(getApplication())
+    PlaybackService.applyPreferences(getApplication())
     observeAuth()
     observeConnectivity()
     connectMediaController()
@@ -746,9 +848,11 @@ class RhythmXViewModel(application: Application) : AndroidViewModel(application)
     _positionMs.value = 0L
     _durationMs.value = (song.duration * 1000.0).toLong().coerceAtLeast(0L)
     _playback.update { it.copy(currentSong = song) }
-    val updatedRecent = (listOf(song) + _catalog.value.recentSongs.filterNot { it.songKey == song.songKey }).take(24)
-    prefs.saveRecentTracks(updatedRecent)
-    _catalog.update { it.copy(recentSongs = updatedRecent) }
+    if (!prefs.pauseListenHistory) {
+      val updatedRecent = (listOf(song) + _catalog.value.recentSongs.filterNot { it.songKey == song.songKey }).take(24)
+      prefs.saveRecentTracks(updatedRecent)
+      _catalog.update { it.copy(recentSongs = updatedRecent) }
+    }
 
     updateDynamicThemeForSong(song)
     loadLyricsForSong(song)
@@ -957,6 +1061,9 @@ class RhythmXViewModel(application: Application) : AndroidViewModel(application)
   fun toggleMute() {
     val next = !_playback.value.isMuted
     controller?.volume = if (next) 0f else 1f
+    if (next && prefs.pauseOnMute) {
+      controller?.pause()
+    }
     _playback.update { it.copy(isMuted = next) }
   }
 
@@ -1033,8 +1140,18 @@ class RhythmXViewModel(application: Application) : AndroidViewModel(application)
   }
 
   fun selectTab(tab: AppTab) {
+    if (tab == AppTab.SETTINGS && _catalog.value.activeTab != AppTab.SETTINGS) {
+      val cur = _catalog.value.activeTab
+      if (cur != AppTab.ARTIST) preSettingsTab = cur
+    }
     if (tab == AppTab.MUSIC_FLOW) {
-      val pool = (_catalog.value.songs + _catalog.value.homeWorldMix).distinctBy { it.songKey }
+      val recentKeys = if (prefs.flowHideRecent) _catalog.value.recentSongs.map { it.songKey }.toSet() else emptySet()
+      val basePool = (_catalog.value.songs + _catalog.value.homeWorldMix).distinctBy { it.songKey }
+      val pool = if (recentKeys.isNotEmpty()) {
+        basePool.filterNot { it.songKey in recentKeys }.ifEmpty { basePool }
+      } else {
+        basePool
+      }
       val active = _playback.value.currentSong
       val shuffled = if (active != null && _playback.value.isPlaying) {
         listOf(active) + pool.filterNot { it.songKey == active.songKey }.shuffled()
@@ -1087,6 +1204,7 @@ class RhythmXViewModel(application: Application) : AndroidViewModel(application)
   }
 
   fun recordRecentSearch(query: String) {
+    if (prefs.pauseSearchHistory) return
     val clean = query.trim()
     if (clean.isBlank()) return
     val next = (listOf(clean) + _catalog.value.recentSearches.filterNot { it.equals(clean, true) }).take(8)
@@ -1105,6 +1223,19 @@ class RhythmXViewModel(application: Application) : AndroidViewModel(application)
     _catalog.update { it.copy(recentSearches = emptyList()) }
   }
 
+  fun clearSearchHistory() {
+    clearRecentSearches()
+    showToast("Search history cleared")
+  }
+
+  fun clearListenHistory() {
+    prefs.saveRecentTracks(emptyList())
+    prefs.clearDailyListeningStats()
+    _catalog.update { it.copy(recentSongs = emptyList()) }
+    _audioSettings.update { it.copy(dailyListeningSeconds = emptyMap()) }
+    showToast("Listen history & stats cleared")
+  }
+
   private var discoverJob: Job? = null
 
   fun searchUnlimitedCatalog(
@@ -1114,18 +1245,36 @@ class RhythmXViewModel(application: Application) : AndroidViewModel(application)
     val cleanQuery = query.trim()
     val safeCat = category.ifBlank { "trending" }
     discoverJob?.cancel()
-    _catalog.update { it.copy(discoverCategory = safeCat, isDiscoverLoading = true) }
+    artistSearchJob?.cancel()
+    _catalog.update {
+      it.copy(
+        discoverCategory = safeCat,
+        isDiscoverLoading = true,
+        isSearchingArtists = cleanQuery.length >= 2,
+        artistSearchResults = if (cleanQuery.length < 2) emptyList() else it.artistSearchResults,
+      )
+    }
     discoverJob = viewModelScope.launch {
       if (cleanQuery.length == 1) {
-        _catalog.update { it.copy(isDiscoverLoading = false) }
+        _catalog.update { it.copy(isDiscoverLoading = false, isSearchingArtists = false) }
         return@launch
       }
       if (cleanQuery.length >= 2) {
-        delay(320)
+        delay(280)
       }
-      val tracks = runCatching {
-        api.searchUnlimitedCatalog(query = cleanQuery, category = safeCat, limit = 24)
-      }.getOrDefault(emptyList())
+      val (tracks, artists) = coroutineScope {
+        val tracksDeferred = async {
+          runCatching { api.searchUnlimitedCatalog(query = cleanQuery, category = safeCat, limit = 24) }.getOrDefault(emptyList())
+        }
+        val artistsDeferred = async {
+          if (cleanQuery.length >= 2) {
+            runCatching { api.searchArtists(cleanQuery) }.getOrDefault(emptyList())
+          } else {
+            emptyList()
+          }
+        }
+        tracksDeferred.await() to artistsDeferred.await()
+      }
       val ranked = com.rhythmx.app.model.TrackRanking.rankAndDeduplicate(
         songs = tracks,
         rawQuery = cleanQuery,
@@ -1135,6 +1284,8 @@ class RhythmXViewModel(application: Application) : AndroidViewModel(application)
         state.copy(
           discoverResults = ranked,
           isDiscoverLoading = false,
+          artistSearchResults = artists,
+          isSearchingArtists = false,
         )
       }
     }
@@ -1279,6 +1430,10 @@ class RhythmXViewModel(application: Application) : AndroidViewModel(application)
     }
     if (song.isLocal && !song.url.startsWith("http")) {
       showToast("Track is already stored locally on device")
+      return
+    }
+    if (prefs.downloadWifiOnly && !isOnUnmeteredWifi(getApplication())) {
+      showToast("Wi-Fi only downloads active — disable in Storage settings to download over mobile data")
       return
     }
 
@@ -2184,8 +2339,14 @@ class RhythmXViewModel(application: Application) : AndroidViewModel(application)
     (_catalog.value.songs + _catalog.value.downloadedSongs + _catalog.value.localSongs).distinctBy { it.songKey }
 
   fun findSongByKey(key: String): SongDto? =
-    (_playback.value.queue + allKnownSongs() + _catalog.value.homeWorldMix + _catalog.value.discoverResults)
-      .firstOrNull { it.songKey == key || it.id == key }
+    (
+      _playback.value.queue +
+        allKnownSongs() +
+        _catalog.value.homeWorldMix +
+        _catalog.value.discoverResults +
+        _artistState.value.allSongs +
+        _artistState.value.selectedAlbumSongs
+      ).firstOrNull { it.songKey == key || it.id == key }
 
   fun onNotificationPermissionGranted() {
     val mc = controller ?: return
@@ -2265,6 +2426,16 @@ class RhythmXViewModel(application: Application) : AndroidViewModel(application)
           if (!_party.value.isHost && _party.value.roomId != null) {
             applyGuestPhaseLock(isSnapWindow = pendingGuestSnap)
           }
+
+          if (!prefs.pauseListenHistory) {
+            playingAccumMs += 140L
+            if (playingAccumMs >= 10_000L) {
+              playingAccumMs -= 10_000L
+              val dayIso = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
+              prefs.addListeningSeconds(dayIso, 10L)
+              _audioSettings.update { it.copy(dailyListeningSeconds = prefs.loadDailyListeningSeconds()) }
+            }
+          }
         }
         delay(140L)
       }
@@ -2308,6 +2479,7 @@ class RhythmXViewModel(application: Application) : AndroidViewModel(application)
         if (manual) showToast("Unable to check updates right now")
         return@launch
       }
+      _latestReleaseInfo.value = info
       if (AppUpdateChecker.isUpdateAvailable(BuildConfig.VERSION_CODE, info)) {
         RhythmNotifications.showUpdateAvailableNotification(getApplication(), info, force = false)
       }
@@ -2477,6 +2649,441 @@ class RhythmXViewModel(application: Application) : AndroidViewModel(application)
       ctx.startActivity(intent)
     }.onFailure {
       openUpdateInBrowser(ctx, fallbackUrl)
+    }
+  }
+
+  // ---- Echo Audio Effects, Settings, Backup & Artist Navigation ----
+
+  private fun applyPlaybackPreferences() {
+    PlaybackService.applyPreferences(getApplication())
+  }
+
+  private fun isOnUnmeteredWifi(ctx: Context): Boolean {
+    val cm = ctx.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return true
+    val active = cm.activeNetwork ?: return false
+    val caps = cm.getNetworkCapabilities(active) ?: return false
+    return caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ||
+      caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
+  }
+
+  private fun mcHasEndedQueueAndCanAutoLoad(): Boolean {
+    val mc = controller ?: return false
+    return _audioSettings.value.autoLoadMore &&
+      _party.value.roomId == null &&
+      mc.mediaItemCount > 0 &&
+      mc.currentMediaItemIndex >= mc.mediaItemCount - 1
+  }
+
+  private fun maybeAutoLoadMoreSongs(current: SongDto) {
+    val mc = controller ?: return
+    val existingKeys = _playback.value.queue.map { it.songKey }.toHashSet()
+    val candidates = allKnownSongs()
+      .filter { it.songKey !in existingKeys }
+      .sortedByDescending { cand ->
+        var score = 0
+        if (cand.language.equals(current.language, ignoreCase = true)) score += 2
+        if (!current.mood.isNullOrBlank() && cand.mood.equals(current.mood, ignoreCase = true)) score += 2
+        score
+      }
+      .take(5)
+    if (candidates.isEmpty()) return
+    mc.addMediaItems(candidates.map { it.toMediaItem() })
+    _playback.update { it.copy(queue = (it.queue + candidates).distinctBy { s -> s.songKey }) }
+  }
+
+  fun setEqualizerEnabled(enabled: Boolean) {
+    prefs.equalizerEnabled = enabled
+    _audioSettings.update { it.copy(equalizerEnabled = enabled) }
+    applyPlaybackPreferences()
+  }
+
+  fun setEqualizerSimpleMode(simple: Boolean) {
+    prefs.equalizerSimpleMode = simple
+    _audioSettings.update { it.copy(equalizerSimpleMode = simple) }
+  }
+
+  fun selectEqPreset(presetId: String) {
+    val spec = RhythmEqPresets.findById(presetId) ?: RhythmEqPresets.ALL.first()
+    prefs.equalizerPresetId = spec.id
+    prefs.equalizerBandGains = spec.gains10
+    _audioSettings.update {
+      it.copy(
+        equalizerEnabled = true,
+        equalizerPresetId = spec.id,
+        equalizerBandGains = spec.gains10,
+      )
+    }
+    prefs.equalizerEnabled = true
+    applyPlaybackPreferences()
+    showToast("Equalizer: ${spec.title}")
+  }
+
+  fun setEqualizerCustomBands(gains: List<Float>) {
+    val safe = List(10) { idx -> gains.getOrElse(idx) { 0f }.coerceIn(-600f, 600f) }
+    prefs.equalizerEnabled = true
+    prefs.equalizerPresetId = "custom"
+    prefs.equalizerBandGains = safe
+    _audioSettings.update {
+      it.copy(
+        equalizerEnabled = true,
+        equalizerPresetId = "custom",
+        equalizerBandGains = safe,
+      )
+    }
+    applyPlaybackPreferences()
+  }
+
+  fun setReverbPreset(presetName: String) {
+    val safe = ProgenitorReverbPreset.fromName(presetName)
+    prefs.reverbPreset = safe.name
+    _audioSettings.update { it.copy(reverbPreset = safe.name) }
+    applyPlaybackPreferences()
+  }
+
+  fun setStereoWidener(enabled: Boolean) {
+    prefs.stereoWidenerEnabled = enabled
+    _audioSettings.update { it.copy(stereoWidenerEnabled = enabled) }
+    applyPlaybackPreferences()
+  }
+
+  fun setAudioNormalization(enabled: Boolean) {
+    prefs.audioNormalizationEnabled = enabled
+    _audioSettings.update { it.copy(audioNormalizationEnabled = enabled) }
+    applyPlaybackPreferences()
+  }
+
+  fun setSkipSilence(enabled: Boolean) {
+    prefs.skipSilenceEnabled = enabled
+    _audioSettings.update { it.copy(skipSilenceEnabled = enabled) }
+    applyPlaybackPreferences()
+  }
+
+  fun setKeepScreenOn(enabled: Boolean) {
+    prefs.keepScreenOn = enabled
+    _audioSettings.update { it.copy(keepScreenOn = enabled) }
+  }
+
+  fun setAutoLoadMore(enabled: Boolean) {
+    prefs.autoLoadMore = enabled
+    _audioSettings.update { it.copy(autoLoadMore = enabled) }
+  }
+
+  fun setPauseOnMute(enabled: Boolean) {
+    prefs.pauseOnMute = enabled
+    _audioSettings.update { it.copy(pauseOnMute = enabled) }
+  }
+
+  fun setDownloadWifiOnly(enabled: Boolean) {
+    prefs.downloadWifiOnly = enabled
+    _audioSettings.update { it.copy(downloadWifiOnly = enabled) }
+  }
+
+  fun setFlowAutoplay(enabled: Boolean) {
+    prefs.flowAutoplay = enabled
+    _audioSettings.update { it.copy(flowAutoplay = enabled) }
+  }
+
+  fun setFlowAutoNext(enabled: Boolean) {
+    prefs.flowAutoNext = enabled
+    _audioSettings.update { it.copy(flowAutoNext = enabled) }
+  }
+
+  fun setFlowHideRecent(enabled: Boolean) {
+    prefs.flowHideRecent = enabled
+    _audioSettings.update { it.copy(flowHideRecent = enabled) }
+  }
+
+  fun setFlowAnimatedBackground(enabled: Boolean) {
+    prefs.flowAnimatedBackground = enabled
+    _audioSettings.update { it.copy(flowAnimatedBackground = enabled) }
+  }
+
+  fun setFlowShowLyrics(enabled: Boolean) {
+    prefs.flowShowLyrics = enabled
+    _audioSettings.update { it.copy(flowShowLyrics = enabled) }
+  }
+
+  fun setContentLanguageFilter(lang: String) {
+    val clean = lang.trim().lowercase().ifBlank { "all" }
+    prefs.contentLanguageFilter = clean
+    _audioSettings.update { it.copy(contentLanguageFilter = clean) }
+  }
+
+  fun setHideExplicitContent(hide: Boolean) {
+    prefs.hideExplicitContent = hide
+    _audioSettings.update { it.copy(hideExplicitContent = hide) }
+  }
+
+  fun setPauseListenHistory(paused: Boolean) {
+    prefs.pauseListenHistory = paused
+    _audioSettings.update { it.copy(pauseListenHistory = paused) }
+  }
+
+  fun setPauseSearchHistory(paused: Boolean) {
+    prefs.pauseSearchHistory = paused
+    _audioSettings.update { it.copy(pauseSearchHistory = paused) }
+  }
+
+  fun setDisableScreenshots(disabled: Boolean) {
+    prefs.disableScreenshots = disabled
+    _audioSettings.update { it.copy(disableScreenshots = disabled) }
+    showToast(if (disabled) "Screen capture protection enabled" else "Screen capture allowed")
+  }
+
+  fun setListenTogetherAutoApprove(enabled: Boolean) {
+    prefs.listenTogetherAutoApprove = enabled
+    _audioSettings.update { it.copy(listenTogetherAutoApprove = enabled) }
+  }
+
+  fun setListenTogetherSmartResync(enabled: Boolean) {
+    prefs.listenTogetherSmartResync = enabled
+    _audioSettings.update { it.copy(listenTogetherSmartResync = enabled) }
+  }
+
+  fun openSettingsTab() {
+    _modals.update { it.copy(showSettingsSheet = false) }
+    selectTab(AppTab.SETTINGS)
+  }
+
+  fun backFromSettings() {
+    val target = if (preSettingsTab == AppTab.SETTINGS) AppTab.HOME else preSettingsTab
+    _catalog.update { it.copy(activeTab = target) }
+  }
+
+  fun exportBackupToUri(ctx: Context, uri: Uri) {
+    viewModelScope.launch {
+      val saved = withContext(Dispatchers.IO) {
+        runCatching {
+          val payload = RhythmBackupPayload(
+            exportedAt = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US).format(Date()),
+            appVersion = BuildConfig.VERSION_NAME,
+            likedIds = _catalog.value.likedIds,
+            followedArtists = _catalog.value.followedArtists,
+            recentSearches = _catalog.value.recentSearches,
+            recentTracks = _catalog.value.recentSongs.take(24),
+            savedExternalTracks = emptyList(),
+            paletteMode = _catalog.value.paletteMode.id,
+            visualizerTheme = _catalog.value.visualizerTheme.id,
+            equalizerPresetId = _audioSettings.value.equalizerPresetId,
+            equalizerBandGains = _audioSettings.value.equalizerBandGains,
+          )
+          val text = backupJson.encodeToString(RhythmBackupPayload.serializer(), payload)
+          ctx.contentResolver.openOutputStream(uri)?.use { out ->
+            out.write(text.toByteArray(Charsets.UTF_8))
+            out.flush()
+          } ?: error("Cannot write backup file")
+          true
+        }.getOrDefault(false)
+      }
+      showToast(if (saved) "Backup saved successfully!" else "Could not write backup file")
+    }
+  }
+
+  fun importBackupFromUri(ctx: Context, uri: Uri) {
+    viewModelScope.launch {
+      val payload = withContext(Dispatchers.IO) {
+        runCatching {
+          val raw = ctx.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }.orEmpty()
+          if (raw.isBlank()) null else backupJson.decodeFromString(RhythmBackupPayload.serializer(), raw)
+        }.getOrNull()
+      }
+      if (payload == null) {
+        showToast("Invalid or unsupported backup JSON file")
+        return@launch
+      }
+      val mergedLikes = _catalog.value.likedIds + payload.likedIds
+      val mergedArtists = _catalog.value.followedArtists + payload.followedArtists
+      val mergedSearches = (payload.recentSearches + _catalog.value.recentSearches).distinct().take(8)
+      val mergedRecent = (payload.recentTracks + _catalog.value.recentSongs).distinctBy { it.songKey }.take(24)
+      prefs.saveLikedIds(mergedLikes)
+      prefs.saveFollowedArtists(mergedArtists)
+      prefs.saveRecentSearches(mergedSearches)
+      prefs.saveRecentTracks(mergedRecent)
+      if (payload.equalizerBandGains.size == 10) {
+        prefs.equalizerPresetId = payload.equalizerPresetId.ifBlank { "custom" }
+        prefs.equalizerBandGains = payload.equalizerBandGains
+      }
+      val restoredPalette = DynamicPaletteMode.fromId(payload.paletteMode)
+      val restoredViz = VisualizerTheme.entries.firstOrNull { it.id == payload.visualizerTheme } ?: VisualizerTheme.NEON
+      prefs.paletteMode = restoredPalette
+      prefs.visualizerTheme = restoredViz
+
+      _catalog.update {
+        it.copy(
+          likedIds = mergedLikes,
+          followedArtists = mergedArtists,
+          recentSearches = mergedSearches,
+          recentSongs = mergedRecent,
+          paletteMode = restoredPalette,
+          visualizerTheme = restoredViz,
+        )
+      }
+      _audioSettings.update {
+        it.copy(
+          equalizerPresetId = prefs.equalizerPresetId,
+          equalizerBandGains = prefs.equalizerBandGains,
+        )
+      }
+      applyPlaybackPreferences()
+      showToast("Restored ${payload.likedIds.size} likes & ${payload.followedArtists.size} artists!")
+    }
+  }
+
+  fun openArtistProfile(
+    artistName: String,
+    artistId: String? = null,
+    avatarHint: String? = null,
+    fromTab: AppTab = _catalog.value.activeTab,
+  ) {
+    val cleanName = artistName.trim()
+    val cleanId = artistId?.trim().orEmpty()
+    if (cleanName.isBlank() && cleanId.isBlank()) return
+
+    if (_playback.value.isPlayerExpanded) collapsePlayer()
+    val safePrev = if (fromTab == AppTab.ARTIST || fromTab == AppTab.SETTINGS) _artistState.value.previousTab else fromTab
+    artistProfileJob?.cancel()
+    _catalog.update { it.copy(activeTab = AppTab.ARTIST) }
+
+    val localMatching = allKnownSongs().filter { song ->
+      cleanName.isNotBlank() && (
+        song.resolvedArtist.contains(cleanName, ignoreCase = true) ||
+          song.title.contains(cleanName, ignoreCase = true)
+        )
+    }
+
+    _artistState.value = ArtistSlice(
+      artistId = cleanId,
+      artistName = cleanName,
+      avatarHint = avatarHint,
+      isLoading = true,
+      allSongs = localMatching,
+      previousTab = safePrev,
+    )
+
+    artistProfileJob = viewModelScope.launch {
+      val fetched = runCatching {
+        api.fetchArtistProfile(artistId = cleanId.ifBlank { null }, artistName = cleanName, page = 0)
+      }.getOrNull()
+
+      if (fetched == null) {
+        _artistState.update { state ->
+          val fallbackName = state.artistName.ifBlank { cleanName }
+          state.copy(
+            artistName = fallbackName,
+            isLoading = false,
+            profile = ArtistProfileDto(
+              id = cleanId,
+              name = fallbackName,
+              imageUrl = avatarHint ?: state.allSongs.firstOrNull()?.imageUrl,
+              topSongs = state.allSongs,
+              hasMoreSongs = false,
+            ),
+          )
+        }
+        return@launch
+      }
+
+      val resolvedSongs = (fetched.topSongs + localMatching).distinctBy { it.songKey }
+      _artistState.update { state ->
+        state.copy(
+          artistId = fetched.id.ifBlank { state.artistId },
+          artistName = fetched.name.ifBlank { state.artistName },
+          avatarHint = fetched.imageUrl ?: state.avatarHint,
+          isLoading = false,
+          profile = fetched,
+          allSongs = resolvedSongs,
+          currentPage = 0,
+        )
+      }
+    }
+  }
+
+  fun loadMoreArtistSongs() {
+    val cur = _artistState.value
+    if (cur.isLoading || cur.isLoadingMore) return
+    val profile = cur.profile ?: return
+    if (!profile.hasMoreSongs) return
+    val nextPage = cur.currentPage + 1
+    _artistState.update { it.copy(isLoadingMore = true) }
+    viewModelScope.launch {
+      val more = runCatching {
+        api.fetchArtistProfile(
+          artistId = cur.artistId.ifBlank { null },
+          artistName = cur.artistName,
+          page = nextPage,
+        )
+      }.getOrNull()
+      if (more != null) {
+        _artistState.update { state ->
+          val merged = (state.allSongs + more.topSongs).distinctBy { it.songKey }
+          state.copy(
+            isLoadingMore = false,
+            currentPage = nextPage,
+            allSongs = merged,
+            profile = state.profile?.copy(hasMoreSongs = more.hasMoreSongs && more.topSongs.isNotEmpty()),
+          )
+        }
+      } else {
+        _artistState.update { it.copy(isLoadingMore = false) }
+      }
+    }
+  }
+
+  fun openArtistAlbum(album: ArtistAlbumDto) {
+    if (album.id.isBlank()) return
+    _artistState.update {
+      it.copy(
+        selectedAlbumTitle = album.title,
+        selectedAlbumArtUrl = album.imageUrl,
+        selectedAlbumSongs = emptyList(),
+        isLoadingAlbum = true,
+      )
+    }
+    viewModelScope.launch {
+      val tracks = runCatching { api.fetchAlbumTracks(album.id) }.getOrDefault(emptyList())
+      _artistState.update { it.copy(selectedAlbumSongs = tracks, isLoadingAlbum = false) }
+      if (tracks.isEmpty()) showToast("No playable tracks found in ${album.title}")
+    }
+  }
+
+  fun closeArtistAlbum() {
+    _artistState.update {
+      it.copy(
+        selectedAlbumTitle = null,
+        selectedAlbumArtUrl = null,
+        selectedAlbumSongs = emptyList(),
+        isLoadingAlbum = false,
+      )
+    }
+  }
+
+  fun playArtistAll(shuffle: Boolean = false) {
+    val songs = _artistState.value.allSongs
+    if (songs.isEmpty()) {
+      showToast("Loading tracks for ${_artistState.value.artistName}...")
+      return
+    }
+    val queue = if (shuffle) songs.shuffled() else songs
+    playSong(queue.first(), queue, openExpanded = true)
+  }
+
+  fun backFromArtist() {
+    val st = _artistState.value
+    if (st.selectedAlbumTitle != null) {
+      closeArtistAlbum()
+      return
+    }
+    val target = if (st.previousTab == AppTab.ARTIST || st.previousTab == AppTab.SETTINGS) AppTab.SEARCH else st.previousTab
+    _catalog.update { it.copy(activeTab = target) }
+  }
+
+  fun checkDueNotificationsOnForeground() {
+    val ctx = getApplication<Application>()
+    val granted = RhythmNotifications.hasNotificationPermission(ctx)
+    _catalog.update { it.copy(notificationsGranted = granted) }
+    if (granted && (prefs.appUpdateNotificationsEnabled || prefs.trendingMoodNotificationsEnabled)) {
+      RhythmNotifications.schedulePeriodicWork(ctx)
+      RhythmNotifications.triggerDueWorkNow(ctx)
     }
   }
 

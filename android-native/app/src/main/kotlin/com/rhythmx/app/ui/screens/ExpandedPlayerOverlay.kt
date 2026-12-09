@@ -156,6 +156,7 @@ fun ExpandedPlayerOverlay(
   onOpenControls: () -> Unit,
   onOpenParty: () -> Unit,
   onOpenSongDna: () -> Unit = {},
+  onOpenArtist: (String) -> Unit = {},
   onAdjustLyricOffset: (Long) -> Unit = {},
   onResyncLyrics: (Boolean) -> Unit = {},
 ) {
@@ -484,7 +485,12 @@ fun ExpandedPlayerOverlay(
                   maxLines = 1,
                   overflow = TextOverflow.Ellipsis,
                   modifier = Modifier.clickable {
-                    scope.launch { scrollState.animateScrollTo(scrollState.maxValue) }
+                    val artistName = song.resolvedArtist.trim()
+                    if (artistName.isNotBlank() && !artistName.equals("Unknown Artist", true)) {
+                      onOpenArtist(artistName)
+                    } else {
+                      scope.launch { scrollState.animateScrollTo(scrollState.maxValue) }
+                    }
                   },
                 )
               }

@@ -34,6 +34,7 @@ class SpectrumAnd8DAudioProcessor : BaseAudioProcessor() {
   }
 
   @Volatile var is8DEnabled: Boolean = false
+  @Volatile var stereoWidth: Float = 1.0f // 1.0 = neutral, 1.35 = Progenitor Stereo Widener
   @Volatile private var activeSampleRate: Int = 44100
 
   private val bandEnergies = FloatArray(BAND_COUNT) { 0.02f }
@@ -127,12 +128,20 @@ class SpectrumAnd8DAudioProcessor : BaseAudioProcessor() {
     val twoPiOver94s = (2.0 * PI) / (9.42 * sr) // Smooth 8D orbit ~9.4s period matching Web Audio
     val isStereo = channels == 2
     val apply8D = is8DEnabled && isStereo
+    val width = stereoWidth.coerceIn(0.8f, 1.6f)
+    val applyWidth = isStereo && kotlin.math.abs(width - 1f) > 0.02f
 
     while (inOrdered.remaining() >= channels * bytesPerSample) {
       if (isFloatPcm) {
         if (isStereo) {
-          val rawL = inOrdered.float
-          val rawR = inOrdered.float
+          var rawL = inOrdered.float
+          var rawR = inOrdered.float
+          if (applyWidth) {
+            val mid = (rawL + rawR) * 0.5f
+            val side = (rawL - rawR) * 0.5f * width
+            rawL = (mid + side).coerceIn(-1f, 1f)
+            rawR = (mid - side).coerceIn(-1f, 1f)
+          }
           pushFftSample((rawL + rawR) * 0.5f)
           if (apply8D) {
             val pan = sin(panPhaseRad) * 0.80
@@ -157,8 +166,14 @@ class SpectrumAnd8DAudioProcessor : BaseAudioProcessor() {
           pushFftSample(acc / channels)
         }
       } else if (isStereo) {
-        val rawL = inOrdered.short.toInt()
-        val rawR = inOrdered.short.toInt()
+        var rawL = inOrdered.short.toInt()
+        var rawR = inOrdered.short.toInt()
+        if (applyWidth) {
+          val mid = (rawL + rawR) * 0.5f
+          val side = (rawL - rawR) * 0.5f * width
+          rawL = (mid + side).toInt().coerceIn(-32768, 32767)
+          rawR = (mid - side).toInt().coerceIn(-32768, 32767)
+        }
         val mono = (rawL + rawR) * (0.5f / 32768f)
         pushFftSample(mono)
 

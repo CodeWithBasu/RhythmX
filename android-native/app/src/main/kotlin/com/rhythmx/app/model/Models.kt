@@ -214,6 +214,89 @@ enum class AppTab(val label: String) {
   DOWNLOADS("Downloads"),
   LISTEN_TOGETHER("Listen Together"),
   MUSIC_FLOW("Music Flow"),
+  ARTIST("Artist"),
+  SETTINGS("Settings"),
+}
+
+@Serializable
+data class ArtistSummaryDto(
+  val id: String = "",
+  val name: String = "",
+  val imageUrl: String? = null,
+  val subtitle: String = "Artist",
+  val followerCount: String = "",
+  val monthlyListeners: String = "",
+  val isVerified: Boolean = false,
+  val dominantLanguage: String = "",
+  val shareUrl: String? = null,
+)
+
+@Serializable
+data class ArtistAlbumDto(
+  val id: String = "",
+  val title: String = "",
+  val subtitle: String = "",
+  val imageUrl: String? = null,
+  val year: String = "",
+  val language: String = "",
+  val isSingle: Boolean = false,
+)
+
+@Serializable
+data class ArtistProfileDto(
+  val id: String = "",
+  val name: String = "",
+  val imageUrl: String? = null,
+  val subtitle: String = "Artist",
+  val followerCount: String = "",
+  val monthlyListeners: String = "",
+  val isVerified: Boolean = false,
+  val dominantLanguage: String = "",
+  val bio: String? = null,
+  val dob: String? = null,
+  val shareUrl: String? = null,
+  val availableLanguages: List<String> = emptyList(),
+  val topSongs: List<SongDto> = emptyList(),
+  val latestReleases: List<ArtistAlbumDto> = emptyList(),
+  val topAlbums: List<ArtistAlbumDto> = emptyList(),
+  val singles: List<ArtistAlbumDto> = emptyList(),
+  val hasMoreSongs: Boolean = true,
+)
+
+@Serializable
+data class ArtistSearchApiResponse(
+  val artists: List<ArtistSummaryDto> = emptyList(),
+)
+
+@Serializable
+data class ArtistProfileApiResponse(
+  val profile: ArtistProfileDto? = null,
+  val tracks: List<SongDto> = emptyList(),
+)
+
+@Serializable
+data class RhythmBackupPayload(
+  val exportedAt: String = "",
+  val appVersion: String = "",
+  val likedIds: Set<String> = emptySet(),
+  val followedArtists: Set<String> = emptySet(),
+  val recentSearches: List<String> = emptyList(),
+  val recentTracks: List<SongDto> = emptyList(),
+  val savedExternalTracks: List<SongDto> = emptyList(),
+  val paletteMode: String = "expressive",
+  val visualizerTheme: String = "neon",
+  val equalizerPresetId: String = "flat",
+  val equalizerBandGains: List<Float> = emptyList(),
+)
+
+fun formatCompactCount(raw: String?): String {
+  val n = raw?.trim()?.replace(",", "")?.toLongOrNull() ?: return raw.orEmpty().trim()
+  return when {
+    n >= 1_000_000_000L -> String.format(java.util.Locale.US, "%.1fB", n / 1_000_000_000.0)
+    n >= 1_000_000L -> String.format(java.util.Locale.US, "%.1fM", n / 1_000_000.0)
+    n >= 1_000L -> String.format(java.util.Locale.US, "%.1fK", n / 1_000.0)
+    else -> n.toString()
+  }
 }
 
 enum class HomeCategory(val id: String, val label: String) {

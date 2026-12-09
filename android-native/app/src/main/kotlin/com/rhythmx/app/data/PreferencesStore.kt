@@ -117,6 +117,149 @@ class PreferencesStore(context: Context) {
     get() = prefs.getInt(KEY_NOTIF_CYCLE_INDEX, 0)
     set(value) = prefs.edit { putInt(KEY_NOTIF_CYCLE_INDEX, value) }
 
+  // Echo-Music Audio DSP & Playback preferences
+  var equalizerEnabled: Boolean
+    get() = prefs.getBoolean(KEY_EQ_ENABLED, false)
+    set(value) = prefs.edit { putBoolean(KEY_EQ_ENABLED, value) }
+
+  var equalizerPresetId: String
+    get() = prefs.getString(KEY_EQ_PRESET, "flat").orEmpty().ifBlank { "flat" }
+    set(value) = prefs.edit { putString(KEY_EQ_PRESET, value) }
+
+  var equalizerSimpleMode: Boolean
+    get() = prefs.getBoolean(KEY_EQ_SIMPLE_MODE, true)
+    set(value) = prefs.edit { putBoolean(KEY_EQ_SIMPLE_MODE, value) }
+
+  var equalizerBandGains: List<Float>
+    get() {
+      val raw = prefs.getString(KEY_EQ_BANDS, null) ?: return List(10) { 0f }
+      val parsed = raw.split(",").mapNotNull { it.trim().toFloatOrNull() }
+      return List(10) { idx -> parsed.getOrElse(idx) { 0f }.coerceIn(-600f, 600f) }
+    }
+    set(values) {
+      val serialized = List(10) { idx ->
+        values.getOrElse(idx) { 0f }.coerceIn(-600f, 600f).toInt().toString()
+      }.joinToString(",")
+      prefs.edit { putString(KEY_EQ_BANDS, serialized) }
+    }
+
+  var reverbPreset: String
+    get() = prefs.getString(KEY_REVERB_PRESET, "OFF").orEmpty().ifBlank { "OFF" }
+    set(value) = prefs.edit { putString(KEY_REVERB_PRESET, value) }
+
+  var stereoWidenerEnabled: Boolean
+    get() = prefs.getBoolean(KEY_STEREO_WIDENER, false)
+    set(value) = prefs.edit { putBoolean(KEY_STEREO_WIDENER, value) }
+
+  var audioNormalizationEnabled: Boolean
+    get() = prefs.getBoolean(KEY_AUDIO_NORM, true)
+    set(value) = prefs.edit { putBoolean(KEY_AUDIO_NORM, value) }
+
+  var skipSilenceEnabled: Boolean
+    get() = prefs.getBoolean(KEY_SKIP_SILENCE, false)
+    set(value) = prefs.edit { putBoolean(KEY_SKIP_SILENCE, value) }
+
+  var keepScreenOn: Boolean
+    get() = prefs.getBoolean(KEY_KEEP_SCREEN_ON, false)
+    set(value) = prefs.edit { putBoolean(KEY_KEEP_SCREEN_ON, value) }
+
+  var autoLoadMore: Boolean
+    get() = prefs.getBoolean(KEY_AUTO_LOAD_MORE, true)
+    set(value) = prefs.edit { putBoolean(KEY_AUTO_LOAD_MORE, value) }
+
+  var pauseOnMute: Boolean
+    get() = prefs.getBoolean(KEY_PAUSE_ON_MUTE, false)
+    set(value) = prefs.edit { putBoolean(KEY_PAUSE_ON_MUTE, value) }
+
+  var downloadWifiOnly: Boolean
+    get() = prefs.getBoolean(KEY_DOWNLOAD_WIFI_ONLY, false)
+    set(value) = prefs.edit { putBoolean(KEY_DOWNLOAD_WIFI_ONLY, value) }
+
+  // Music Flow settings
+  var flowAutoplay: Boolean
+    get() = prefs.getBoolean(KEY_FLOW_AUTOPLAY, true)
+    set(value) = prefs.edit { putBoolean(KEY_FLOW_AUTOPLAY, value) }
+
+  var flowAutoNext: Boolean
+    get() = prefs.getBoolean(KEY_FLOW_AUTO_NEXT, true)
+    set(value) = prefs.edit { putBoolean(KEY_FLOW_AUTO_NEXT, value) }
+
+  var flowHideRecent: Boolean
+    get() = prefs.getBoolean(KEY_FLOW_HIDE_RECENT, false)
+    set(value) = prefs.edit { putBoolean(KEY_FLOW_HIDE_RECENT, value) }
+
+  var flowAnimatedBackground: Boolean
+    get() = prefs.getBoolean(KEY_FLOW_ANIMATED_BG, true)
+    set(value) = prefs.edit { putBoolean(KEY_FLOW_ANIMATED_BG, value) }
+
+  var flowShowLyrics: Boolean
+    get() = prefs.getBoolean(KEY_FLOW_LYRICS, true)
+    set(value) = prefs.edit { putBoolean(KEY_FLOW_LYRICS, value) }
+
+  // Content & Privacy settings
+  var contentLanguageFilter: String
+    get() = prefs.getString(KEY_CONTENT_LANG, "all").orEmpty().ifBlank { "all" }
+    set(value) = prefs.edit { putString(KEY_CONTENT_LANG, value) }
+
+  var hideExplicitContent: Boolean
+    get() = prefs.getBoolean(KEY_HIDE_EXPLICIT, false)
+    set(value) = prefs.edit { putBoolean(KEY_HIDE_EXPLICIT, value) }
+
+  var pauseListenHistory: Boolean
+    get() = prefs.getBoolean(KEY_PAUSE_LISTEN_HISTORY, false)
+    set(value) = prefs.edit { putBoolean(KEY_PAUSE_LISTEN_HISTORY, value) }
+
+  var pauseSearchHistory: Boolean
+    get() = prefs.getBoolean(KEY_PAUSE_SEARCH_HISTORY, false)
+    set(value) = prefs.edit { putBoolean(KEY_PAUSE_SEARCH_HISTORY, value) }
+
+  var disableScreenshots: Boolean
+    get() = prefs.getBoolean(KEY_DISABLE_SCREENSHOTS, false)
+    set(value) = prefs.edit { putBoolean(KEY_DISABLE_SCREENSHOTS, value) }
+
+  var listenTogetherAutoApprove: Boolean
+    get() = prefs.getBoolean(KEY_LT_AUTO_APPROVE, true)
+    set(value) = prefs.edit { putBoolean(KEY_LT_AUTO_APPROVE, value) }
+
+  var listenTogetherSmartResync: Boolean
+    get() = prefs.getBoolean(KEY_LT_SMART_RESYNC, true)
+    set(value) = prefs.edit { putBoolean(KEY_LT_SMART_RESYNC, value) }
+
+  var highRefreshRateEnabled: Boolean
+    get() = prefs.getBoolean(KEY_HIGH_REFRESH_RATE, true)
+    set(value) = prefs.edit { putBoolean(KEY_HIGH_REFRESH_RATE, value) }
+
+  // Listening summary daily buckets: `"YYYY-MM-DD:seconds,YYYY-MM-DD:seconds"`
+  fun loadDailyListeningSeconds(): Map<String, Long> {
+    val raw = prefs.getString(KEY_DAILY_LISTEN_STATS, null).orEmpty()
+    if (raw.isBlank()) return emptyMap()
+    val out = linkedMapOf<String, Long>()
+    raw.split(",").forEach { entry ->
+      val parts = entry.split(":")
+      if (parts.size == 2) {
+        val sec = parts[1].toLongOrNull()
+        if (parts[0].isNotBlank() && sec != null && sec > 0L) {
+          out[parts[0]] = sec
+        }
+      }
+    }
+    return out
+  }
+
+  fun addListeningSeconds(dayIso: String, deltaSeconds: Long) {
+    if (dayIso.isBlank() || deltaSeconds <= 0L) return
+    val current = loadDailyListeningSeconds().toMutableMap()
+    current[dayIso] = (current[dayIso] ?: 0L) + deltaSeconds
+    // Keep last 14 days
+    val trimmed = current.entries.sortedBy { it.key }.takeLast(14)
+    val serialized = trimmed.joinToString(",") { "${it.key}:${it.value}" }
+    prefs.edit { putString(KEY_DAILY_LISTEN_STATS, serialized) }
+  }
+
+  fun clearDailyListeningStats() {
+    prefs.edit { remove(KEY_DAILY_LISTEN_STATS) }
+  }
+
   private fun readStringSet(key: String): Set<String> {
     val raw = prefs.getString(key, null) ?: return emptySet()
     return runCatching { json.decodeFromString(SetSerializer(String.serializer()), raw) }
@@ -168,5 +311,31 @@ class PreferencesStore(context: Context) {
     private const val KEY_LAST_NOTIFIED_VERSION_CODE = "notif_last_update_ver_code"
     private const val KEY_LAST_TRENDING_NOTIF_AT = "notif_last_trending_at_ms"
     private const val KEY_NOTIF_CYCLE_INDEX = "notif_cycle_idx"
+    private const val KEY_EQ_ENABLED = "eq_enabled_v1"
+    private const val KEY_EQ_PRESET = "eq_preset_v1"
+    private const val KEY_EQ_SIMPLE_MODE = "eq_simple_mode_v1"
+    private const val KEY_EQ_BANDS = "eq_bands_v1"
+    private const val KEY_REVERB_PRESET = "reverb_preset_v1"
+    private const val KEY_STEREO_WIDENER = "stereo_widener_v1"
+    private const val KEY_AUDIO_NORM = "audio_normalization_v1"
+    private const val KEY_SKIP_SILENCE = "skip_silence_v1"
+    private const val KEY_KEEP_SCREEN_ON = "keep_screen_on_v1"
+    private const val KEY_AUTO_LOAD_MORE = "auto_load_more_v1"
+    private const val KEY_PAUSE_ON_MUTE = "pause_on_mute_v1"
+    private const val KEY_DOWNLOAD_WIFI_ONLY = "download_wifi_only_v1"
+    private const val KEY_FLOW_AUTOPLAY = "flow_autoplay_v1"
+    private const val KEY_FLOW_AUTO_NEXT = "flow_autonext_v1"
+    private const val KEY_FLOW_HIDE_RECENT = "flow_hide_recent_v1"
+    private const val KEY_FLOW_ANIMATED_BG = "flow_anim_bg_v1"
+    private const val KEY_FLOW_LYRICS = "flow_lyrics_v1"
+    private const val KEY_CONTENT_LANG = "content_lang_v1"
+    private const val KEY_HIDE_EXPLICIT = "hide_explicit_v1"
+    private const val KEY_PAUSE_LISTEN_HISTORY = "pause_listen_history_v1"
+    private const val KEY_PAUSE_SEARCH_HISTORY = "pause_search_history_v1"
+    private const val KEY_DISABLE_SCREENSHOTS = "disable_screenshots_v1"
+    private const val KEY_LT_AUTO_APPROVE = "lt_auto_approve_v1"
+    private const val KEY_LT_SMART_RESYNC = "lt_smart_resync_v1"
+    private const val KEY_HIGH_REFRESH_RATE = "high_refresh_rate_v1"
+    private const val KEY_DAILY_LISTEN_STATS = "daily_listen_stats_v1"
   }
 }

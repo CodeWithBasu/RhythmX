@@ -3,6 +3,8 @@ package com.rhythmx.app
 import androidx.compose.ui.graphics.Color
 import androidx.media3.common.C
 import androidx.media3.common.audio.AudioProcessor.AudioFormat
+import com.rhythmx.app.audio.ProgenitorReverbPreset
+import com.rhythmx.app.audio.RhythmEqPresets
 import com.rhythmx.app.audio.SpectrumAnd8DAudioProcessor
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -23,6 +25,7 @@ import com.rhythmx.app.model.SongDto
 import com.rhythmx.app.model.TrackRanking
 import com.rhythmx.app.model.categorizeSongs
 import com.rhythmx.app.model.extractPartyRoomId
+import com.rhythmx.app.model.formatCompactCount
 import com.rhythmx.app.ui.theme.Rgb
 import com.rhythmx.app.ui.theme.deriveSeededRgb
 import com.rhythmx.app.ui.theme.generateDynamicThemeColors
@@ -392,5 +395,20 @@ class CoreUtilsTest {
     assertTrue(items[0].body.contains("Alfaaz"))
     assertTrue(items[2].body.contains("Blinding Lights"))
     assertTrue(items.all { it.title.isNotBlank() && it.body.isNotBlank() })
+  }
+
+  @Test
+  fun `formatCompactCount and Echo equalizer reverb presets match expected bounds`() {
+    assertEquals("15.6M", formatCompactCount("15642123"))
+    assertEquals("2.7M", formatCompactCount("2,740,000"))
+    assertEquals("942.0K", formatCompactCount("942000"))
+    assertEquals("720", formatCompactCount("720"))
+
+    assertTrue(RhythmEqPresets.ALL.size >= 15)
+    assertTrue(RhythmEqPresets.ALL.all { it.gains10.size == 10 })
+    val dolby = RhythmEqPresets.findById("dolby_open") ?: error("Missing Dolby preset")
+    assertEquals("Dolby", dolby.group)
+    assertEquals(ProgenitorReverbPreset.ARENA, ProgenitorReverbPreset.fromName("ARENA"))
+    assertEquals(ProgenitorReverbPreset.OFF, ProgenitorReverbPreset.fromName("nonexistent"))
   }
 }

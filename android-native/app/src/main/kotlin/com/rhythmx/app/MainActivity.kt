@@ -7,6 +7,7 @@ import android.content.pm.PackageManager
 import android.graphics.Color as AndroidColor
 import android.os.Build
 import android.os.Bundle
+import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
@@ -60,13 +61,15 @@ import com.rhythmx.app.model.LibraryFilter
 import com.rhythmx.app.ui.RhythmXViewModel
 import com.rhythmx.app.ui.components.BottomChromesDock
 import com.rhythmx.app.ui.components.RhythmPullToRefreshBox
+import com.rhythmx.app.ui.screens.ArtistProfileScreen
 import com.rhythmx.app.ui.screens.CreateStudioScreen
 import com.rhythmx.app.ui.screens.DownloadsScreen
+import com.rhythmx.app.ui.screens.EchoSettingsHostScreen
 import com.rhythmx.app.ui.screens.ExpandedPlayerOverlay
 import com.rhythmx.app.ui.screens.HomeScreen
 import com.rhythmx.app.ui.screens.LibraryScreen
 import com.rhythmx.app.ui.screens.LikedScreen
-import com.rhythmx.app.ui.screens.ListenTogetherScreen
+import com.rhythmx.app.ui.screens.ListenTogetherEchoScreen
 import com.rhythmx.app.ui.screens.LoadingPulseScreen
 import com.rhythmx.app.ui.screens.MusicFlowScreen
 import com.rhythmx.app.ui.screens.RhythmXModalsHost
@@ -98,6 +101,11 @@ class MainActivity : ComponentActivity() {
     setIntent(intent)
     vm.handleDeepLinkIntent(intent)
   }
+
+  override fun onResume() {
+    super.onResume()
+    vm.checkDueNotificationsOnForeground()
+  }
 }
 
 @Composable
@@ -108,11 +116,31 @@ private fun RhythmXRootApp(vm: RhythmXViewModel) {
   val party by vm.party.collectAsState()
   val upload by vm.upload.collectAsState()
   val modals by vm.modals.collectAsState()
+  val audioSettings by vm.audioSettings.collectAsState()
+  val artistState by vm.artistState.collectAsState()
+  val latestRelease by vm.latestReleaseInfo.collectAsState()
   val authUser by vm.authUser.collectAsState()
   val rawTheme by vm.dynamicTheme.collectAsState()
   val toastMessage by vm.toast.collectAsState()
 
   val context = LocalContext.current
+  val hostActivity = context as? Activity
+  LaunchedEffect(audioSettings.disableScreenshots) {
+    val win = hostActivity?.window ?: return@LaunchedEffect
+    if (audioSettings.disableScreenshots) {
+      win.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+    } else {
+      win.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+    }
+  }
+  LaunchedEffect(audioSettings.keepScreenOn, playback.isPlayerExpanded) {
+    val win = hostActivity?.window ?: return@LaunchedEffect
+    if (audioSettings.keepScreenOn && playback.isPlayerExpanded) {
+      win.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+    } else {
+      win.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+    }
+  }
   val notifLauncher = rememberLauncherForActivityResult(
     ActivityResultContracts.RequestPermission(),
   ) { granted ->
@@ -171,6 +199,8 @@ private fun RhythmXRootApp(vm: RhythmXViewModel) {
   BackHandler(enabled = true) {
     when {
       playback.isPlayerExpanded -> vm.collapsePlayer()
+      catalog.activeTab == AppTab.ARTIST -> vm.backFromArtist()
+      catalog.activeTab == AppTab.SETTINGS -> vm.backFromSettings()
       catalog.activeTab != AppTab.HOME -> {
         isDockCollapsed = false
         vm.selectTab(AppTab.HOME)
@@ -212,8 +242,11 @@ private fun RhythmXRootApp(vm: RhythmXViewModel) {
         ) {
           RhythmPullToRefreshBox(
             isRefreshing = catalog.isPullRefreshing,
-            enabled = catalog.activeTab != AppTab.MUSIC_FLOW && !playback.isPlayerExpanded,
-            accentColor = themeColors.accent,
+            enabled = catalog.activeTab != AppTab.MUSIC_FLOW &&
+              catalog.activeTab != AppTab.ARTIST &&
+              catalog.activeTab != AppTab.SETTINGS &&
+              !playback.isPlayerExpanded,
+            themeColors = themeColors,
             onRefresh = { vm.pullToRefresh(catalog.activeTab) },
             modifier = Modifier.fillMaxSize(),
           ) {
@@ -277,7 +310,10 @@ private fun RhythmXRootApp(vm: RhythmXViewModel) {
                 isDockCollapsed = false
                 vm.selectTab(AppTab.LISTEN_TOGETHER)
               },
-              onOpenSettings = { vm.updateModals { it.copy(showSettingsSheet = true) } },
+              onOpenSettings = {
+                isDockCollapsed = false
+                vm.openSettingsTab()
+              },
               onOpenAuth = { vm.updateModals { it.copy(showAuthSheet = true) } },
               onOpenFlow = {
                 isDockCollapsed = false
@@ -294,6 +330,8 @@ private fun RhythmXRootApp(vm: RhythmXViewModel) {
               discoverResults = catalog.discoverResults,
               discoverCategory = catalog.discoverCategory,
               isDiscoverLoading = catalog.isDiscoverLoading,
+              artistSearchResults = catalog.artistSearchResults,
+              isSearchingArtists = catalog.isSearchingArtists,
               savedUrlSet = savedUrlSet,
               savedTitleSet = savedTitleSet,
               savingExternalKeys = catalog.savingExternalKeys,
@@ -308,6 +346,10 @@ private fun RhythmXRootApp(vm: RhythmXViewModel) {
               onToggleLike = vm::toggleLike,
               onQueryUnlimited = vm::searchUnlimitedCatalog,
               onSaveExternalTrack = vm::saveDiscoverTrackToLibrary,
+              onOpenArtist = { name, id, avatar ->
+                isDockCollapsed = false
+                vm.openArtistProfile(name, id, avatar, AppTab.SEARCH)
+              },
               onRecordSearch = vm::recordRecentSearch,
               onRemoveSearch = vm::removeRecentSearch,
               onClearSearches = vm::clearRecentSearches,
@@ -339,6 +381,10 @@ private fun RhythmXRootApp(vm: RhythmXViewModel) {
             onOpenDownloads = {
               isDockCollapsed = false
               vm.selectTab(AppTab.DOWNLOADS)
+            },
+            onOpenArtist = { artistName ->
+              isDockCollapsed = false
+              vm.openArtistProfile(artistName, fromTab = AppTab.LIBRARY)
             },
             onSelectFilter = vm::selectLibraryFilter,
             onImportLocalUris = vm::importLocalAudioUris,
@@ -394,11 +440,13 @@ private fun RhythmXRootApp(vm: RhythmXViewModel) {
             onDeleteDownload = vm::deleteDownloadedTrack,
           )
 
-          AppTab.LISTEN_TOGETHER -> ListenTogetherScreen(
+          AppTab.LISTEN_TOGETHER -> ListenTogetherEchoScreen(
             party = party,
             currentSong = playback.currentSong,
             isPlaying = playback.isPlaying,
             themeColors = themeColors,
+            smartResyncEnabled = audioSettings.listenTogetherSmartResync,
+            autoApproveEnabled = audioSettings.listenTogetherAutoApprove,
             resolveUrl = vm.api::resolveUrl,
             onBackHome = {
               isDockCollapsed = false
@@ -411,6 +459,8 @@ private fun RhythmXRootApp(vm: RhythmXViewModel) {
             onSendReaction = vm::sendPartyReaction,
             onSendChat = vm::sendPartyChat,
             onAdjustOffsetMs = vm::adjustPartySyncOffset,
+            onToggleSmartResync = vm::setListenTogetherSmartResync,
+            onToggleAutoApprove = vm::setListenTogetherAutoApprove,
             onShowToast = vm::showToast,
           )
 
@@ -422,23 +472,57 @@ private fun RhythmXRootApp(vm: RhythmXViewModel) {
             }
             MusicFlowScreen(
               songs = flowSongs,
-            currentSongKey = playback.currentSong?.songKey,
-            isPlaying = playback.isPlaying,
-            lyricsInsights = lyricsInsights,
-            likedIds = catalog.likedIds,
-            likeCounts = catalog.likeCounts,
-            themeColors = themeColors,
-            resolveUrl = vm.api::resolveUrl,
-            onBackHome = {
-              isDockCollapsed = false
-              vm.selectTab(AppTab.HOME)
-            },
-            onSelectTrack = { song, list -> vm.playSong(song, list, openExpanded = false) },
-            onTogglePlayPause = vm::togglePlayPause,
+              currentSongKey = playback.currentSong?.songKey,
+              isPlaying = playback.isPlaying,
+              lyricsInsights = lyricsInsights,
+              likedIds = catalog.likedIds,
+              likeCounts = catalog.likeCounts,
+              themeColors = themeColors,
+              resolveUrl = vm.api::resolveUrl,
+              onBackHome = {
+                isDockCollapsed = false
+                vm.selectTab(AppTab.HOME)
+              },
+              onSelectTrack = { song, list -> vm.playSong(song, list, openExpanded = false) },
+              onTogglePlayPause = vm::togglePlayPause,
               onToggleLike = vm::toggleLike,
               onOpenExpanded = vm::expandPlayer,
             )
           }
+
+          AppTab.ARTIST -> ArtistProfileScreen(
+            artistState = artistState,
+            followedArtists = catalog.followedArtists,
+            likedIds = catalog.likedIds,
+            currentSongKey = playback.currentSong?.songKey,
+            isPlaying = playback.isPlaying,
+            fallbackTheme = themeColors,
+            resolveUrl = vm.api::resolveUrl,
+            onBack = vm::backFromArtist,
+            onToggleFollow = vm::toggleFollowArtist,
+            onPlaySong = { song, list -> vm.playSong(song, list, openExpanded = true) },
+            onPlayAll = vm::playArtistAll,
+            onToggleLike = vm::toggleLike,
+            onAddToQueue = vm::addToQueue,
+            onOpenAlbum = vm::openArtistAlbum,
+            onCloseAlbum = vm::closeArtistAlbum,
+            onLoadMoreSongs = vm::loadMoreArtistSongs,
+          )
+
+          AppTab.SETTINGS -> EchoSettingsHostScreen(
+            vm = vm,
+            catalog = catalog,
+            playback = playback,
+            audioSettings = audioSettings,
+            modals = modals,
+            authUser = authUser,
+            themeColors = themeColors,
+            latestRelease = latestRelease,
+            onBackFromRoot = vm::backFromSettings,
+            onOpenAuth = { vm.updateModals { it.copy(showAuthSheet = true) } },
+            onOpenSupport = { vm.updateModals { it.copy(showSupportSheet = true) } },
+            onRequestNotificationPermission = requestNotificationPermission,
+          )
         }
         }
           }
@@ -513,6 +597,10 @@ private fun RhythmXRootApp(vm: RhythmXViewModel) {
           vm.selectTab(AppTab.LISTEN_TOGETHER)
         },
         onOpenSongDna = vm::openSongDnaSheet,
+        onOpenArtist = { artistName ->
+          isDockCollapsed = false
+          vm.openArtistProfile(artistName, fromTab = catalog.activeTab)
+        },
         onAdjustLyricOffset = vm::adjustLyricOffset,
         onResyncLyrics = vm::resyncLyrics,
       )

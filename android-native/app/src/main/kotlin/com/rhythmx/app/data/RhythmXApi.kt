@@ -9,6 +9,11 @@ import android.os.SystemClock
 import android.provider.OpenableColumns
 import com.rhythmx.app.BuildConfig
 import com.rhythmx.app.model.AppUpdateMetadataDto
+import com.rhythmx.app.model.ArtistAlbumDto
+import com.rhythmx.app.model.ArtistProfileApiResponse
+import com.rhythmx.app.model.ArtistProfileDto
+import com.rhythmx.app.model.ArtistSearchApiResponse
+import com.rhythmx.app.model.ArtistSummaryDto
 import com.rhythmx.app.model.LikeToggleResponse
 import com.rhythmx.app.model.LikesResponse
 import com.rhythmx.app.model.LyricLine
@@ -382,6 +387,205 @@ class RhythmXApi(
       .replace("&#039;", "'")
       .replace("&apos;", "'")
       .trim()
+
+  private fun upgradeSaavnImage(raw: String?): String? {
+    val clean = raw?.trim().orEmpty()
+    if (clean.isBlank() || clean.contains("artist-default-music.png")) return null
+    return clean
+      .replace("http://", "https://")
+      .replace(Regex("_\\d+x\\d+\\."), "_500x500.")
+      .replace(Regex("-\\d+x\\d+\\."), "-500x500.")
+  }
+
+  /** Searches artists (supporting misspelled/fuzzy artist names cleanly) via `/api/artist` with JioSaavn fallback. */
+  suspend fun searchArtists(query: String): List<ArtistSummaryDto> = withContext(Dispatchers.IO) {
+    val q = query.trim()
+    if (q.length < 2) return@withContext emptyList()
+    val url = "$baseUrl/api/artist?q=${encodeParam(q)}"
+    val backend = runCatching {
+      val req = Request.Builder().url(url).header("Accept", "application/json").get().build()
+      executeJson(req) { raw -> json.decodeFromString(ArtistSearchApiResponse.serializer(), raw).artists }
+    }.getOrNull()
+    if (!backend.isNullOrEmpty()) return@withContext backend
+
+    // Direct client fallback if backend cold-starts or offline
+    runCatching {
+      val ua = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"
+      val autoReq = Request.Builder()
+        .url("https://www.jiosaavn.com/api.php?__call=autocomplete.get&_format=json&_marker=0&cc=in&query=${encodeParam(q)}")
+        .header("User-Agent", ua)
+        .get()
+        .build()
+      val raw = executeMetadataRaw(autoReq) ?: return@runCatching emptyList()
+      val root = json.parseToJsonElement(raw).jsonObject
+      val list = mutableListOf<ArtistSummaryDto>()
+      val seen = HashSet<String>()
+      fun collectArray(arr: JsonArray?) {
+        arr?.forEach { elem ->
+          val obj = elem.jsonObject
+          if (obj["type"]?.jsonPrimitive?.content != "artist") return@forEach
+          val id = obj["id"]?.jsonPrimitive?.content?.trim().orEmpty()
+          val name = decodeBasicHtml(obj["title"]?.jsonPrimitive?.content ?: obj["name"]?.jsonPrimitive?.content.orEmpty())
+          if (id.isNotBlank() && name.isNotBlank() && seen.add(id)) {
+            list += ArtistSummaryDto(
+              id = id,
+              name = name,
+              imageUrl = upgradeSaavnImage(obj["image"]?.jsonPrimitive?.content),
+              subtitle = decodeBasicHtml(obj["description"]?.jsonPrimitive?.content ?: "Artist"),
+              isVerified = obj["entity"]?.jsonPrimitive?.content == "1",
+              shareUrl = obj["url"]?.jsonPrimitive?.content,
+            )
+          }
+        }
+      }
+      collectArray(root["topquery"]?.jsonObject?.get("data")?.jsonArray)
+      collectArray(root["artists"]?.jsonObject?.get("data")?.jsonArray)
+      list.take(6)
+    }.getOrDefault(emptyList())
+  }
+
+  /** Fetches full artist details, latest releases, albums, singles, bio & paginated songs. */
+  suspend fun fetchArtistProfile(
+    artistId: String? = null,
+    artistName: String = "",
+    page: Int = 0,
+  ): ArtistProfileDto? = withContext(Dispatchers.IO) {
+    val cleanId = artistId?.trim().orEmpty()
+    val cleanName = artistName.trim()
+    if (cleanId.isBlank() && cleanName.isBlank()) return@withContext null
+
+    val url = buildString {
+      append("$baseUrl/api/artist?page=$page")
+      if (cleanId.isNotBlank()) append("&id=${encodeParam(cleanId)}")
+      if (cleanName.isNotBlank()) append("&name=${encodeParam(cleanName)}")
+    }
+    val backend = runCatching {
+      val req = Request.Builder().url(url).header("Accept", "application/json").get().build()
+      executeJson(req) { raw -> json.decodeFromString(ArtistProfileApiResponse.serializer(), raw).profile }
+    }.getOrNull()
+    if (backend != null) return@withContext backend
+
+    // Direct JioSaavn fallback
+    runCatching {
+      val targetId = cleanId.ifBlank { searchArtists(cleanName).firstOrNull()?.id.orEmpty() }
+      if (targetId.isBlank()) return@runCatching null
+      val ua = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"
+      val req = Request.Builder()
+        .url("https://www.jiosaavn.com/api.php?__call=artist.getArtistPageDetails&_format=json&_marker=0&api_version=4&ctx=web6dot0&artistId=${encodeParam(targetId)}&n_song=40&n_album=18&page=$page")
+        .header("User-Agent", ua)
+        .get()
+        .build()
+      val raw = executeMetadataRaw(req) ?: return@runCatching null
+      val obj = json.parseToJsonElement(raw).jsonObject
+      val name = decodeBasicHtml(obj["name"]?.jsonPrimitive?.content.orEmpty()).ifBlank { return@runCatching null }
+
+      fun parseSongElem(el: JsonObject): SongDto? {
+        val sid = el["id"]?.jsonPrimitive?.content?.trim().orEmpty()
+        val sTitle = decodeBasicHtml(el["title"]?.jsonPrimitive?.content ?: el["song"]?.jsonPrimitive?.content.orEmpty())
+        val more = el["more_info"]?.jsonObject ?: el
+        val enc = more["encrypted_media_url"]?.jsonPrimitive?.content ?: el["encrypted_media_url"]?.jsonPrimitive?.content.orEmpty()
+        val is320 = (more["320kbps"]?.jsonPrimitive?.content ?: el["320kbps"]?.jsonPrimitive?.content).equals("true", true)
+        val dec = decryptDesBase64("38346591", enc)?.replace("http://", "https://")
+          ?.replace("_96.mp4", if (is320) "_320.mp4" else "_160.mp4") ?: return null
+        if (sid.isBlank() || sTitle.isBlank()) return null
+        val artistLine = decodeBasicHtml(more["music"]?.jsonPrimitive?.content ?: name).ifBlank { name }
+        val lang = el["language"]?.jsonPrimitive?.content?.replaceFirstChar { it.uppercase() } ?: "Unknown"
+        val dur = more["duration"]?.jsonPrimitive?.content?.toDoubleOrNull()
+          ?: el["duration"]?.jsonPrimitive?.content?.toDoubleOrNull() ?: 0.0
+        val year = el["year"]?.jsonPrimitive?.content?.trim()?.takeIf { it.isNotBlank() }
+        return SongDto(
+          id = "saavn-$sid",
+          title = sTitle,
+          artist = artistLine,
+          language = lang,
+          mood = year,
+          url = dec,
+          imageUrl = upgradeSaavnImage(el["image"]?.jsonPrimitive?.content),
+          duration = dur,
+          isExternal = true,
+        )
+      }
+
+      fun parseAlbums(arr: JsonArray?, single: Boolean): List<ArtistAlbumDto> =
+        arr?.mapNotNull { elem ->
+          val o = elem.jsonObject
+          val aid = o["id"]?.jsonPrimitive?.content?.trim().orEmpty()
+          val atitle = decodeBasicHtml(o["title"]?.jsonPrimitive?.content.orEmpty())
+          if (aid.isBlank() || atitle.isBlank()) return@mapNotNull null
+          ArtistAlbumDto(
+            id = aid,
+            title = atitle,
+            subtitle = decodeBasicHtml(o["subtitle"]?.jsonPrimitive?.content.orEmpty()),
+            imageUrl = upgradeSaavnImage(o["image"]?.jsonPrimitive?.content),
+            year = o["year"]?.jsonPrimitive?.content.orEmpty(),
+            language = o["language"]?.jsonPrimitive?.content.orEmpty(),
+            isSingle = single,
+          )
+        }.orEmpty()
+
+      val songs = obj["topSongs"]?.jsonArray?.mapNotNull { parseSongElem(it.jsonObject) }.orEmpty()
+      ArtistProfileDto(
+        id = obj["artistId"]?.jsonPrimitive?.content ?: targetId,
+        name = name,
+        imageUrl = upgradeSaavnImage(obj["image"]?.jsonPrimitive?.content),
+        subtitle = decodeBasicHtml(obj["subtitle"]?.jsonPrimitive?.content ?: "Artist"),
+        followerCount = obj["follower_count"]?.jsonPrimitive?.content.orEmpty(),
+        monthlyListeners = obj["fan_count"]?.jsonPrimitive?.content.orEmpty(),
+        isVerified = obj["isVerified"]?.jsonPrimitive?.content.equals("true", true),
+        dominantLanguage = obj["dominantLanguage"]?.jsonPrimitive?.content.orEmpty(),
+        topSongs = songs,
+        latestReleases = parseAlbums(obj["latest_release"]?.jsonArray, false),
+        topAlbums = parseAlbums(obj["topAlbums"]?.jsonArray, false),
+        singles = parseAlbums(obj["singles"]?.jsonArray, true),
+        hasMoreSongs = songs.size >= 25,
+      )
+    }.getOrNull()
+  }
+
+  /** Fetches playable tracks inside any Album / Single / Latest Release card. */
+  suspend fun fetchAlbumTracks(albumId: String): List<SongDto> = withContext(Dispatchers.IO) {
+    val cleanId = albumId.trim()
+    if (cleanId.isBlank()) return@withContext emptyList()
+    val url = "$baseUrl/api/artist?albumId=${encodeParam(cleanId)}"
+    val backend = runCatching {
+      val req = Request.Builder().url(url).header("Accept", "application/json").get().build()
+      executeJson(req) { raw -> json.decodeFromString(ArtistProfileApiResponse.serializer(), raw).tracks }
+    }.getOrNull()
+    if (!backend.isNullOrEmpty()) return@withContext backend
+
+    runCatching {
+      val ua = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"
+      val req = Request.Builder()
+        .url("https://www.jiosaavn.com/api.php?__call=content.getAlbumDetails&_format=json&_marker=0&api_version=4&ctx=web6dot0&albumid=${encodeParam(cleanId)}")
+        .header("User-Agent", ua)
+        .get()
+        .build()
+      val raw = executeMetadataRaw(req) ?: return@runCatching emptyList()
+      val obj = json.parseToJsonElement(raw).jsonObject
+      val listArr = obj["list"]?.jsonArray ?: obj["songs"]?.jsonArray ?: return@runCatching emptyList()
+      listArr.mapNotNull { el ->
+        val o = el.jsonObject
+        val sid = o["id"]?.jsonPrimitive?.content?.trim().orEmpty()
+        val sTitle = decodeBasicHtml(o["title"]?.jsonPrimitive?.content ?: o["song"]?.jsonPrimitive?.content.orEmpty())
+        val more = o["more_info"]?.jsonObject ?: o
+        val enc = more["encrypted_media_url"]?.jsonPrimitive?.content ?: o["encrypted_media_url"]?.jsonPrimitive?.content.orEmpty()
+        val is320 = (more["320kbps"]?.jsonPrimitive?.content ?: o["320kbps"]?.jsonPrimitive?.content).equals("true", true)
+        val dec = decryptDesBase64("38346591", enc)?.replace("http://", "https://")
+          ?.replace("_96.mp4", if (is320) "_320.mp4" else "_160.mp4") ?: return@mapNotNull null
+        if (sid.isBlank() || sTitle.isBlank()) return@mapNotNull null
+        SongDto(
+          id = "saavn-$sid",
+          title = sTitle,
+          artist = decodeBasicHtml(more["music"]?.jsonPrimitive?.content ?: o["subtitle"]?.jsonPrimitive?.content ?: "Artist"),
+          language = o["language"]?.jsonPrimitive?.content?.replaceFirstChar { it.uppercase() } ?: "Unknown",
+          url = dec,
+          imageUrl = upgradeSaavnImage(o["image"]?.jsonPrimitive?.content),
+          duration = more["duration"]?.jsonPrimitive?.content?.toDoubleOrNull() ?: 0.0,
+          isExternal = true,
+        )
+      }
+    }.getOrDefault(emptyList())
+  }
 
   /**
    * Loads catalog pages cleanly (`limit=15`), streaming the first batch immediately to the UI
