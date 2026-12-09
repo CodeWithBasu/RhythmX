@@ -40,13 +40,16 @@ import com.rhythmx.app.model.FriendlyErrors
 import com.rhythmx.app.model.HomeCategory
 import com.rhythmx.app.model.LibraryFilter
 import com.rhythmx.app.model.LyricLine
+import com.rhythmx.app.model.NotificationContentPlanner
 import com.rhythmx.app.model.PartySyncEngine
 import com.rhythmx.app.model.PartySyncEvent
 import com.rhythmx.app.model.PlayerViewMode
 import com.rhythmx.app.model.SongDto
 import com.rhythmx.app.model.TrackInsights
 import com.rhythmx.app.model.VisualizerTheme
+import com.rhythmx.app.model.categorizeSongs
 import com.rhythmx.app.model.extractPartyRoomId
+import com.rhythmx.app.notifications.RhythmNotifications
 import com.rhythmx.app.ui.theme.DynamicThemeColors
 import com.rhythmx.app.ui.theme.Rgb
 import com.rhythmx.app.ui.theme.deriveSeededRgb
@@ -114,6 +117,9 @@ data class CatalogSlice(
   val homeMixSeed: Long = (System.currentTimeMillis() / 1000L) xor System.nanoTime(),
   val savingExternalKeys: Set<String> = emptySet(),
   val flowMixTracks: List<SongDto> = emptyList(),
+  val appUpdateNotificationsEnabled: Boolean = true,
+  val trendingMoodNotificationsEnabled: Boolean = true,
+  val notificationsGranted: Boolean = false,
 )
 
 data class LyricsInsightsSlice(
@@ -173,6 +179,7 @@ data class AppModalsSlice(
   val appUpdateDownloadedBytes: Long = 0L,
   val appUpdateTotalBytes: Long = 0L,
   val downloadedApkPath: String? = null,
+  val showNotificationConsentDialog: Boolean = false,
 )
 
 class RhythmXViewModel(application: Application) : AndroidViewModel(application) {
@@ -207,6 +214,9 @@ class RhythmXViewModel(application: Application) : AndroidViewModel(application)
       crossfadeSeconds = prefs.crossfadeSeconds,
       autoShowLyrics = prefs.autoShowLyrics,
       isOnline = checkNetworkOnline(application),
+      appUpdateNotificationsEnabled = prefs.appUpdateNotificationsEnabled,
+      trendingMoodNotificationsEnabled = prefs.trendingMoodNotificationsEnabled,
+      notificationsGranted = RhythmNotifications.hasNotificationPermission(application),
     ),
   )
   val catalog: StateFlow<CatalogSlice> = _catalog.asStateFlow()
@@ -258,6 +268,8 @@ class RhythmXViewModel(application: Application) : AndroidViewModel(application)
   private var toastJob: Job? = null
   private var connectivityCallback: ConnectivityManager.NetworkCallback? = null
   private val partySyncMutex = Mutex()
+  private val retriedStreamKeys = HashSet<String>()
+  private var currentShareablePartySong: SongDto? = null
 
   private val pusherClient = PusherSyncClient(
     api = api,
@@ -343,18 +355,29 @@ class RhythmXViewModel(application: Application) : AndroidViewModel(application)
     }
 
     override fun onPlayerError(error: PlaybackException) {
+      val cur = _playback.value.currentSong
+      val isOnline = _catalog.value.isOnline
+      if (isOnline && cur != null &&
+        !FriendlyErrors.isPlayableOffline(cur) &&
+        error.errorCode in listOf(2000, 2001, 2002, 2004) &&
+        retriedStreamKeys.add(cur.songKey)
+      ) {
+        attemptStreamRecovery(cur, error)
+        return
+      }
       _playback.update { it.copy(isBuffering = false, isPlaying = false) }
       showToast(
         FriendlyErrors.fromPlaybackError(
           errorCode = error.errorCode,
           errorCodeName = error.errorCodeName,
-          isOnline = _catalog.value.isOnline,
+          isOnline = isOnline,
         ),
       )
     }
   }
 
   init {
+    RhythmNotifications.ensureChannels(getApplication())
     observeAuth()
     observeConnectivity()
     connectMediaController()
@@ -363,6 +386,13 @@ class RhythmXViewModel(application: Application) : AndroidViewModel(application)
     startProgressTicker()
     startHomeRotationTicker()
     checkForAppUpdate(manual = false)
+    val granted = RhythmNotifications.hasNotificationPermission(getApplication())
+    _catalog.update { it.copy(notificationsGranted = granted) }
+    if (granted && (prefs.appUpdateNotificationsEnabled || prefs.trendingMoodNotificationsEnabled)) {
+      RhythmNotifications.schedulePeriodicWork(getApplication())
+    } else if (!granted && !prefs.notificationsOptInShown) {
+      _modals.update { it.copy(showNotificationConsentDialog = true) }
+    }
   }
 
   private fun observeAuth() {
@@ -512,6 +542,7 @@ class RhythmXViewModel(application: Application) : AndroidViewModel(application)
     }
     val list = ensuredQueue.distinctBy { it.songKey }
     val targetIdx = list.indexOfFirst { it.songKey == effectiveSong.songKey }.coerceAtLeast(0)
+    retriedStreamKeys.remove(effectiveSong.songKey)
     val mc = controller
     if (mc != null) {
       pendingControllerPlay = null
@@ -542,12 +573,18 @@ class RhythmXViewModel(application: Application) : AndroidViewModel(application)
 
     if (_party.value.isHost) {
       viewModelScope.launch {
+        val shareable = resolveShareablePartySong(effectiveSong)
+        if (shareable == null) {
+          showToast("Local-only track can't sync to guests — choose a cloud/Trending track.")
+          return@launch
+        }
+        currentShareablePartySong = shareable
         val srvMs = api.estimatedServerNowMs()
         val seq = ++hostSyncSeq
         val rate = _playback.value.playbackSpeed
         pusherClient.sendClientSync(
           PartySyncEvent(
-            song = effectiveSong,
+            song = shareable,
             currentTime = 0.0,
             isPlaying = true,
             playbackRate = rate,
@@ -560,7 +597,7 @@ class RhythmXViewModel(application: Application) : AndroidViewModel(application)
           api.updatePartyRoom(
             roomId = _party.value.roomId ?: return@launch,
             hostKey = _party.value.hostKey ?: return@launch,
-            song = effectiveSong,
+            song = shareable,
             currentTime = 0.0,
             isPlaying = true,
             playbackRate = rate,
@@ -570,6 +607,85 @@ class RhythmXViewModel(application: Application) : AndroidViewModel(application)
         }
       }
     }
+  }
+
+  private fun attemptStreamRecovery(failedSong: SongDto, originalError: PlaybackException) {
+    viewModelScope.launch {
+      val candidate = resolveCloudMirror(failedSong)
+      val mc = controller
+      if (candidate != null && mc != null && _playback.value.currentSong?.songKey == failedSong.songKey) {
+        val recovered = candidate.copy(
+          id = failedSong.id.ifBlank { candidate.resolvedId },
+          title = failedSong.title.ifBlank { candidate.title },
+          artist = if (failedSong.resolvedArtist.equals("Unknown Artist", true)) candidate.artist else failedSong.artist,
+          imageUrl = failedSong.imageUrl?.takeIf { it.isNotBlank() } ?: candidate.imageUrl,
+        )
+        val idx = mc.currentMediaItemIndex
+        val pos = mc.currentPosition.coerceAtLeast(0L)
+        if (idx in 0 until mc.mediaItemCount) {
+          mc.replaceMediaItem(idx, recovered.toMediaItem())
+          mc.seekTo(idx, pos)
+          mc.prepare()
+          mc.play()
+          _playback.update { it.copy(currentSong = recovered, isBuffering = true) }
+          updateDynamicThemeForSong(recovered)
+          return@launch
+        }
+      }
+      _playback.update { it.copy(isBuffering = false, isPlaying = false) }
+      showToast(
+        FriendlyErrors.fromPlaybackError(
+          errorCode = originalError.errorCode,
+          errorCodeName = originalError.errorCodeName,
+          isOnline = _catalog.value.isOnline,
+        ),
+      )
+    }
+  }
+
+  private suspend fun resolveCloudMirror(song: SongDto): SongDto? {
+    val rawKey = song.songKey.removePrefix("dl-")
+    val cleanTarget = song.searchCleanTitle.ifBlank { song.cleanTitle }.lowercase()
+    val pool = _catalog.value.songs + _catalog.value.homeWorldMix + _catalog.value.discoverResults
+    val inPool = pool.firstOrNull { cand ->
+      val candUrl = api.resolveStreamUrl(cand)
+      val playableHttp = candUrl.startsWith("https://") || candUrl.startsWith("http://") || candUrl.startsWith("/")
+      playableHttp &&
+        cand.url != song.url &&
+        !cand.isLocal &&
+        !cand.id.startsWith("dl-") &&
+        (cand.songKey == rawKey || cand.resolvedId == rawKey || cand.searchCleanTitle.lowercase() == cleanTarget)
+    }
+    if (inPool != null) return inPool
+
+    val query = buildString {
+      append(song.searchCleanTitle.ifBlank { song.cleanTitle })
+      if (!song.resolvedArtist.equals("Unknown Artist", ignoreCase = true) && song.resolvedArtist.isNotBlank()) {
+        append(' ')
+        append(song.resolvedArtist.substringBefore(',').trim())
+      }
+    }.trim()
+    if (query.isBlank()) return null
+
+    val remoteMatches = runCatching { api.searchUnlimitedCatalog(query = query, limit = 8) }.getOrDefault(emptyList())
+    return remoteMatches.firstOrNull { cand ->
+      val u = api.resolveStreamUrl(cand)
+      (u.startsWith("https://") || u.startsWith("http://")) && u != api.resolveStreamUrl(song)
+    }
+  }
+
+  private suspend fun resolveShareablePartySong(song: SongDto): SongDto? {
+    val resolvedUrl = api.resolveStreamUrl(song)
+    val hasValidRemoteUrl = resolvedUrl.startsWith("https://") ||
+      resolvedUrl.startsWith("http://") ||
+      resolvedUrl.startsWith("/")
+    if (!song.isLocal && !song.id.startsWith("dl-") && hasValidRemoteUrl) {
+      val safeId = song.resolvedId.ifBlank { song.songKey }
+      return if (song.id == safeId) song else song.copy(id = safeId)
+    }
+    val mirror = resolveCloudMirror(song) ?: return null
+    val safeId = mirror.resolvedId.ifBlank { mirror.songKey }
+    return mirror.copy(id = safeId)
   }
 
   private fun onActiveSongUpdated(song: SongDto) {
@@ -1404,11 +1520,17 @@ class RhythmXViewModel(application: Application) : AndroidViewModel(application)
     val displayName = _party.value.username.trim().ifBlank { _authUser.value?.displayName ?: "Listener" }
     prefs.partyUsername = displayName
     viewModelScope.launch {
+      val shareable = resolveShareablePartySong(active)
+      if (shareable == null) {
+        showToast("Offline local tracks without a cloud match can't be shared live. Pick any online or Discover track.")
+        return@launch
+      }
+      currentShareablePartySong = shareable
       api.calibrateServerClock(3)
       val currentPosMs = controller?.currentPosition?.coerceAtLeast(0L) ?: _positionMs.value
       runCatching {
         api.createPartyRoom(
-          song = active,
+          song = shareable,
           currentTime = currentPosMs / 1000.0,
           isPlaying = _playback.value.isPlaying,
         )
@@ -1628,7 +1750,15 @@ class RhythmXViewModel(application: Application) : AndroidViewModel(application)
     val posSec = currentTimeSec ?: ((mc?.currentPosition?.coerceAtLeast(0L) ?: _positionMs.value) / 1000.0)
     val srvMs = api.estimatedServerNowMs()
     val seq = ++hostSyncSeq
-    val syncSong = songOverride ?: snap.currentSong
+    val candidate = songOverride ?: snap.currentSong
+    val syncSong = candidate?.let { s ->
+      val u = api.resolveStreamUrl(s)
+      if (!s.isLocal && !s.id.startsWith("dl-") && (u.startsWith("http") || u.startsWith("/"))) {
+        s
+      } else {
+        currentShareablePartySong
+      }
+    }
     viewModelScope.launch {
       lastRestSyncAtMs = System.currentTimeMillis()
       runCatching {
@@ -1655,8 +1785,16 @@ class RhythmXViewModel(application: Application) : AndroidViewModel(application)
     val playing = mc?.isPlaying ?: snap.isPlaying
     val srvMs = api.estimatedServerNowMs()
     val seq = ++hostSyncSeq
+    val partySong = snap.currentSong?.let { s ->
+      val u = api.resolveStreamUrl(s)
+      if (!s.isLocal && !s.id.startsWith("dl-") && (u.startsWith("http") || u.startsWith("/"))) {
+        s
+      } else {
+        currentShareablePartySong
+      }
+    }
     val event = PartySyncEvent(
-      song = snap.currentSong,
+      song = partySong,
       currentTime = posMs / 1000.0,
       isPlaying = playing,
       playbackRate = snap.playbackSpeed,
@@ -1668,6 +1806,27 @@ class RhythmXViewModel(application: Application) : AndroidViewModel(application)
   }
 
   private fun loadGuestPartyMedia(
+    incomingSong: SongDto,
+    initialSeekMs: Long,
+    shouldPlay: Boolean,
+    playbackRate: Float,
+  ) {
+    val rawUrl = api.resolveStreamUrl(incomingSong)
+    if (!rawUrl.startsWith("http") && !rawUrl.startsWith("/")) {
+      viewModelScope.launch {
+        val healed = resolveShareablePartySong(incomingSong)
+        if (healed != null) {
+          applyGuestPartySongImmediate(healed, initialSeekMs, shouldPlay, playbackRate)
+        } else {
+          showToast("Host selected an offline track not available online.")
+        }
+      }
+      return
+    }
+    applyGuestPartySongImmediate(incomingSong, initialSeekMs, shouldPlay, playbackRate)
+  }
+
+  private fun applyGuestPartySongImmediate(
     incomingSong: SongDto,
     initialSeekMs: Long,
     shouldPlay: Boolean,
@@ -1920,6 +2079,29 @@ class RhythmXViewModel(application: Application) : AndroidViewModel(application)
     ) {
       _playback.update { it.copy(isMiniDismissed = false, isPlayerExpanded = true) }
     }
+    when (intent?.getStringExtra(RhythmNotifications.EXTRA_NOTIF_ACTION)) {
+      "update" -> {
+        _modals.update { it.copy(showSettingsSheet = false) }
+        checkForAppUpdate(manual = true)
+      }
+      "trending" -> {
+        _catalog.update { it.copy(activeTab = AppTab.HOME, homeCategory = HomeCategory.ALL) }
+        val query = intent.getStringExtra(RhythmNotifications.EXTRA_NOTIF_SONG_QUERY).orEmpty()
+        if (query.isNotBlank()) {
+          val match = allKnownSongs().firstOrNull {
+            it.cleanTitle.contains(query, ignoreCase = true) || query.contains(it.cleanTitle, ignoreCase = true)
+          }
+          if (match != null) playSong(match, allKnownSongs(), openExpanded = true)
+        }
+      }
+      "mood" -> {
+        val moodPool = categorizeSongs(allKnownSongs(), HomeCategory.FEEL_GOOD)
+        _catalog.update { it.copy(activeTab = AppTab.HOME, homeCategory = HomeCategory.FEEL_GOOD) }
+        if (moodPool.isNotEmpty() && !_playback.value.isPlaying) {
+          playSong(moodPool.first(), moodPool, openExpanded = false)
+        }
+      }
+    }
     val data = intent?.data ?: return
     val partyParam = data.getQueryParameter("party")
       ?: extractPartyRoomId(data.toString())
@@ -2072,6 +2254,9 @@ class RhythmXViewModel(application: Application) : AndroidViewModel(application)
         if (manual) showToast("Unable to check updates right now")
         return@launch
       }
+      if (AppUpdateChecker.isUpdateAvailable(BuildConfig.VERSION_CODE, info)) {
+        RhythmNotifications.showUpdateAvailableNotification(getApplication(), info, force = false)
+      }
       if (AppUpdateChecker.shouldPromptOnStartup(
           currentVersionCode = BuildConfig.VERSION_CODE,
           info = info,
@@ -2082,6 +2267,87 @@ class RhythmXViewModel(application: Application) : AndroidViewModel(application)
         _modals.update { it.copy(availableAppUpdate = info, showSettingsSheet = false) }
       } else if (manual) {
         showToast("You're on the latest RhythmX v${BuildConfig.VERSION_NAME}")
+      }
+    }
+  }
+
+  fun openNotificationConsentDialog() {
+    _modals.update { it.copy(showNotificationConsentDialog = true) }
+  }
+
+  fun dismissNotificationConsentDialog() {
+    prefs.notificationsOptInShown = true
+    _modals.update { it.copy(showNotificationConsentDialog = false) }
+  }
+
+  fun onSystemNotificationPermissionResult(granted: Boolean) {
+    prefs.notificationsOptInShown = true
+    _modals.update { it.copy(showNotificationConsentDialog = false) }
+    _catalog.update { it.copy(notificationsGranted = granted) }
+    if (granted) {
+      RhythmNotifications.ensureChannels(getApplication())
+      RhythmNotifications.schedulePeriodicWork(getApplication())
+      onNotificationPermissionGranted()
+      showToast("Notifications active! You'll get Update, Trending & Mood alerts.")
+    } else {
+      showToast("Enable notifications in Settings anytime for Update & Mood alerts.")
+    }
+  }
+
+  fun setAppUpdateNotificationsEnabled(enabled: Boolean) {
+    prefs.appUpdateNotificationsEnabled = enabled
+    _catalog.update { it.copy(appUpdateNotificationsEnabled = enabled) }
+    syncNotificationSchedule()
+  }
+
+  fun setTrendingMoodNotificationsEnabled(enabled: Boolean) {
+    prefs.trendingMoodNotificationsEnabled = enabled
+    _catalog.update { it.copy(trendingMoodNotificationsEnabled = enabled) }
+    syncNotificationSchedule()
+  }
+
+  private fun syncNotificationSchedule() {
+    val ctx = getApplication<Application>()
+    val enabled = prefs.appUpdateNotificationsEnabled || prefs.trendingMoodNotificationsEnabled
+    if (enabled && RhythmNotifications.hasNotificationPermission(ctx)) {
+      RhythmNotifications.schedulePeriodicWork(ctx)
+    } else if (!enabled) {
+      RhythmNotifications.cancelPeriodicWork(ctx)
+    }
+  }
+
+  fun triggerTestBilingualNotification() {
+    val ctx = getApplication<Application>()
+    if (!RhythmNotifications.hasNotificationPermission(ctx)) {
+      _modals.update { it.copy(showNotificationConsentDialog = true) }
+      return
+    }
+    val cycle = prefs.notificationCycleIndex
+    val copy = NotificationContentPlanner.buildPeriodicMessage(cycle, allKnownSongs())
+    if (RhythmNotifications.showDiscoveryOrMoodNotification(ctx, copy)) {
+      prefs.notificationCycleIndex = (cycle + 1) % 4
+      showToast("Sent notification preview • pull down shade")
+    } else {
+      showToast("Enable notifications in Android Settings for RhythmX")
+    }
+  }
+
+  fun triggerTestUpdateNotification() {
+    val ctx = getApplication<Application>()
+    if (!RhythmNotifications.hasNotificationPermission(ctx)) {
+      _modals.update { it.copy(showNotificationConsentDialog = true) }
+      return
+    }
+    viewModelScope.launch {
+      val info = _modals.value.availableAppUpdate ?: runCatching { api.fetchLatestAppRelease() }.getOrNull()
+      val effective = info ?: AppUpdateMetadataDto(
+        latestVersionCode = BuildConfig.VERSION_CODE,
+        latestVersionName = BuildConfig.VERSION_NAME,
+      )
+      if (RhythmNotifications.showUpdateAvailableNotification(ctx, effective, force = true)) {
+        showToast("Update notification preview sent")
+      } else {
+        showToast("Enable notifications in Android Settings for RhythmX")
       }
     }
   }

@@ -31,8 +31,8 @@ android {
     applicationId = "com.rhythmx.app"
     minSdk = 24
     targetSdk = 36
-    versionCode = 5
-    versionName = "2.1.2"
+    versionCode = 6
+    versionName = "2.1.3"
 
     buildConfigField("String", "API_BASE_URL", "\"${envOrDotEnv("NEXT_PUBLIC_BASE_URL", "https://rhythm-x.vercel.app")}\"")
     buildConfigField("String", "CLOUDINARY_CLOUD_NAME", "\"${envOrDotEnv("NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME", "dlmpk5juu")}\"")
@@ -113,6 +113,7 @@ dependencies {
   implementation(libs.okhttp)
   implementation(libs.kotlinx.serialization.json)
   implementation(libs.kotlinx.coroutines.android)
+  implementation(libs.androidx.work.runtime.ktx)
 
   implementation(platform(libs.firebase.bom))
   implementation(libs.firebase.auth)

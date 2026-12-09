@@ -900,8 +900,11 @@ object FriendlyErrors {
     if (errorCode == 2002 || "TIMEOUT" in codeName) {
       return TIMEOUT_MSG
     }
-    if (errorCode in listOf(2000, 2004, 2005) || "BAD_HTTP_STATUS" in codeName || "FILE_NOT_FOUND" in codeName || "IO_" in codeName) {
-      return "Unable to play this track right now. Please check your internet or try another song."
+    if (errorCode == 2005 || "FILE_NOT_FOUND" in codeName) {
+      return "This audio file isn't available on your device."
+    }
+    if (errorCode in listOf(2000, 2004) || "BAD_HTTP_STATUS" in codeName || "IO_" in codeName) {
+      return "Unable to load this stream right now. Try another song or check your connection."
     }
     if (errorCode in 3000..4999 || "DECOD" in codeName || "PARSING" in codeName) {
       return "This audio format couldn't be played on your device."
@@ -938,6 +941,65 @@ object FriendlyErrors {
         !lower.contains("error_code_") &&
         !lower.contains("http") -> msg
       else -> fallback
+    }
+  }
+}
+
+data class BilingualNotificationCopy(
+  val title: String,
+  val body: String,
+  val action: String, // "trending" | "mood"
+  val songQuery: String = "",
+)
+
+/**
+ * Generates alternating Hindi + English trending music alerts and feel-good mood reminders
+ * grounded in live catalog songs whenever present.
+ */
+object NotificationContentPlanner {
+  fun buildPeriodicMessage(cycleIndex: Int, catalog: List<SongDto>): BilingualNotificationCopy {
+    val hindiTrack = catalog.firstOrNull {
+      it.language.equals("Hindi", ignoreCase = true) ||
+        it.language.equals("Urdu", ignoreCase = true) ||
+        it.language.equals("Punjabi", ignoreCase = true)
+    }?.cleanTitle?.takeIf { it.isNotBlank() } ?: "Alfaaz & Jhol"
+
+    val englishTrack = catalog.firstOrNull {
+      it.language.equals("English", ignoreCase = true)
+    }?.cleanTitle?.takeIf { it.isNotBlank() } ?: "Today's Top English Hits"
+
+    val moodTrack = catalog.firstOrNull {
+      val m = it.mood.orEmpty()
+      m.equals("Feel Good", ignoreCase = true) ||
+        m.equals("Relax", ignoreCase = true) ||
+        m.equals("Romance", ignoreCase = true)
+    }?.cleanTitle?.takeIf { it.isNotBlank() } ?: hindiTrack
+
+    return when (Math.floorMod(cycleIndex, 4)) {
+      0 -> BilingualNotificationCopy(
+        title = "Trending Now 🔥 • Naya Vibe",
+        body = "Abhi suno $hindiTrack aur fresh Hindi trending hits — tap karke play karo!",
+        action = "trending",
+        songQuery = hindiTrack,
+      )
+      1 -> BilingualNotificationCopy(
+        title = "Mood Fresh Karo 💛 • Feel-Good Hindi",
+        body = "Thoda tired ya low feel ho raha hai? Play $moodTrack & feel better right away.",
+        action = "mood",
+        songQuery = moodTrack,
+      )
+      2 -> BilingualNotificationCopy(
+        title = "Fresh Trending Drops ✨ • Global Hits",
+        body = "Spin $englishTrack & today's hottest English hits right now on RhythmX.",
+        action = "trending",
+        songQuery = englishTrack,
+      )
+      else -> BilingualNotificationCopy(
+        title = "Reset Your Mood 🎧 • Relax & Vibe",
+        body = "Apna mood set karo — uplifting English & Hindi feel-good songs ready hain!",
+        action = "mood",
+        songQuery = moodTrack,
+      )
     }
   }
 }

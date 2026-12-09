@@ -17,6 +17,7 @@ import com.rhythmx.app.model.EqualPowerCurve
 import com.rhythmx.app.model.HomeCategory
 import com.rhythmx.app.model.HomeMixRotation
 import com.rhythmx.app.model.MetadataCleaner
+import com.rhythmx.app.model.NotificationContentPlanner
 import com.rhythmx.app.model.PartySyncEngine
 import com.rhythmx.app.model.SongDto
 import com.rhythmx.app.model.TrackRanking
@@ -371,5 +372,25 @@ class CoreUtilsTest {
       isOnline = true,
     )
     assertTrue(timeoutError.contains("timed out", ignoreCase = true))
+
+    val missingLocal = FriendlyErrors.fromPlaybackError(
+      errorCode = 2005,
+      errorCodeName = "ERROR_CODE_IO_FILE_NOT_FOUND",
+      isOnline = true,
+    )
+    assertTrue(missingLocal.contains("not available", ignoreCase = true) || missingLocal.contains("isn't available", ignoreCase = true))
+  }
+
+  @Test
+  fun `notificationContentPlanner rotates Hindi and English trending and mood picks`() {
+    val catalog = listOf(
+      SongDto(id = "1", title = "Alfaaz", artist = "Hamza Malik", language = "Urdu", mood = "Romance"),
+      SongDto(id = "2", title = "Blinding Lights", artist = "The Weeknd", language = "English", mood = "Energized"),
+    )
+    val items = (0..3).map { NotificationContentPlanner.buildPeriodicMessage(it, catalog) }
+    assertEquals(listOf("trending", "mood", "trending", "mood"), items.map { it.action })
+    assertTrue(items[0].body.contains("Alfaaz"))
+    assertTrue(items[2].body.contains("Blinding Lights"))
+    assertTrue(items.all { it.title.isNotBlank() && it.body.isNotBlank() })
   }
 }

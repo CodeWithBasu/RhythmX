@@ -45,6 +45,7 @@ import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.Extension
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
@@ -126,6 +127,7 @@ fun RhythmXModalsHost(
   party: PartySlice,
   authUser: AuthUserSnapshot?,
   accentColor: Color,
+  onRequestNotificationPermission: () -> Unit = {},
 ) {
   if (modals.showPartySheet) {
     ModalBottomSheet(
@@ -170,6 +172,7 @@ fun RhythmXModalsHost(
         accentColor = accentColor,
         onOpenSupport = { vm.updateModals { it.copy(showSettingsSheet = false, showSupportSheet = true) } },
         onOpenAuth = { vm.updateModals { it.copy(showSettingsSheet = false, showAuthSheet = true) } },
+        onRequestNotificationPermission = onRequestNotificationPermission,
       )
     }
   }
@@ -302,6 +305,14 @@ fun RhythmXModalsHost(
           Text("Cancel")
         }
       },
+    )
+  }
+
+  if (modals.showNotificationConsentDialog) {
+    NotificationConsentDialog(
+      accentColor = accentColor,
+      onNotNow = vm::dismissNotificationConsentDialog,
+      onAllow = onRequestNotificationPermission,
     )
   }
 
@@ -659,6 +670,7 @@ private fun SettingsSheetContent(
   accentColor: Color,
   onOpenSupport: () -> Unit,
   onOpenAuth: () -> Unit,
+  onRequestNotificationPermission: () -> Unit,
 ) {
   val scope = rememberCoroutineScope()
   var section by remember { mutableStateOf(SettingsHubSection.HUB) }
@@ -1140,6 +1152,82 @@ private fun SettingsSheetContent(
           ) {
             Text("Auto-open Lyrics view on play", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
             Switch(checked = catalog.autoShowLyrics, onCheckedChange = { vm.setAutoShowLyrics(it) })
+          }
+
+          Column(
+            modifier = Modifier
+              .fillMaxWidth()
+              .clip(RoundedCornerShape(18.dp))
+              .background(Color.White.copy(alpha = 0.05f))
+              .border(1.dp, Color.White.copy(alpha = 0.1f), RoundedCornerShape(18.dp))
+              .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+          ) {
+            Text(
+              text = "NOTIFICATIONS & MOOD ALERTS",
+              color = accentColor,
+              fontSize = 11.sp,
+              fontWeight = FontWeight.Bold,
+              letterSpacing = 0.7.sp,
+            )
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              horizontalArrangement = Arrangement.SpaceBetween,
+              verticalAlignment = Alignment.CenterVertically,
+            ) {
+              Column(modifier = Modifier.weight(1f)) {
+                Text("App Update Alerts", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
+                Text("Notify when a new RhythmX update drops", fontSize = 11.sp, color = Color.White.copy(alpha = 0.56f))
+              }
+              Switch(
+                checked = catalog.appUpdateNotificationsEnabled,
+                onCheckedChange = vm::setAppUpdateNotificationsEnabled,
+              )
+            }
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              horizontalArrangement = Arrangement.SpaceBetween,
+              verticalAlignment = Alignment.CenterVertically,
+            ) {
+              Column(modifier = Modifier.weight(1f)) {
+                Text("Trending & Mood Picks (Hindi/Eng)", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
+                Text("Periodic new songs & feel-good mood reminders", fontSize = 11.sp, color = Color.White.copy(alpha = 0.56f))
+              }
+              Switch(
+                checked = catalog.trendingMoodNotificationsEnabled,
+                onCheckedChange = vm::setTrendingMoodNotificationsEnabled,
+              )
+            }
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+              if (!catalog.notificationsGranted) {
+                Button(
+                  onClick = onRequestNotificationPermission,
+                  shape = CircleShape,
+                  colors = ButtonDefaults.buttonColors(containerColor = accentColor, contentColor = Color(0xFF0A0A0D)),
+                  modifier = Modifier.weight(1f),
+                ) {
+                  Text("Allow Alerts", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                }
+              } else {
+                OutlinedButton(
+                  onClick = vm::triggerTestBilingualNotification,
+                  shape = CircleShape,
+                  modifier = Modifier.weight(1f),
+                ) {
+                  Text("Test Mood/Trend", fontSize = 11.sp)
+                }
+                OutlinedButton(
+                  onClick = vm::triggerTestUpdateNotification,
+                  shape = CircleShape,
+                  modifier = Modifier.weight(1f),
+                ) {
+                  Text("Test Update Alert", fontSize = 11.sp)
+                }
+              }
+            }
           }
 
           OutlinedButton(
@@ -1836,6 +1924,124 @@ private fun EditSongDialog(
       TextButton(onClick = onDismiss) { Text("Cancel") }
     },
   )
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun NotificationConsentDialog(
+  accentColor: Color,
+  onNotNow: () -> Unit,
+  onAllow: () -> Unit,
+) {
+  BasicAlertDialog(
+    onDismissRequest = onNotNow,
+    properties = DialogProperties(usePlatformDefaultWidth = false),
+  ) {
+    Surface(
+      modifier = Modifier
+        .padding(horizontal = 20.dp)
+        .fillMaxWidth(),
+      shape = RoundedCornerShape(28.dp),
+      color = Color(0xFF202026),
+      tonalElevation = 8.dp,
+    ) {
+      Column(
+        modifier = Modifier
+          .border(1.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(28.dp))
+          .padding(horizontal = 18.dp, vertical = 18.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+      ) {
+        Surface(
+          shape = RoundedCornerShape(22.dp),
+          color = Color(0xFF2A2A32),
+        ) {
+          Column(
+            modifier = Modifier
+              .fillMaxWidth()
+              .padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+          ) {
+            Surface(
+              shape = RoundedCornerShape(12.dp),
+              color = accentColor.copy(alpha = 0.2f),
+            ) {
+              Row(
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(7.dp),
+              ) {
+                Icon(
+                  imageVector = Icons.Rounded.NotificationsActive,
+                  contentDescription = null,
+                  tint = accentColor,
+                  modifier = Modifier.size(16.dp),
+                )
+                Text(
+                  text = "Stay in Rhythm",
+                  color = accentColor,
+                  fontSize = 12.sp,
+                  fontWeight = FontWeight.SemiBold,
+                )
+              }
+            }
+            Text(
+              text = "Enable Updates, Trending Hits & Mood Boosts",
+              color = Color.White,
+              fontSize = 19.sp,
+              fontWeight = FontWeight.Bold,
+              lineHeight = 25.sp,
+            )
+          }
+        }
+
+        Column(
+          modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(18.dp))
+            .background(Color(0xFF141418))
+            .padding(14.dp),
+          verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+          Text(
+            text = "• App Updates: Get notified as soon as a new RhythmX release is ready before Play Store launch.",
+            color = Color.White.copy(alpha = 0.88f),
+            fontSize = 13.sp,
+            lineHeight = 18.sp,
+          )
+          Text(
+            text = "• Trending Songs: New Hindi & English hits straight from Today's Charts.",
+            color = Color.White.copy(alpha = 0.88f),
+            fontSize = 13.sp,
+            lineHeight = 18.sp,
+          )
+          Text(
+            text = "• Mood Boosters: Time-to-time bilingual (Hindi + English) feel-good reminders & status-bar Now Playing controls.",
+            color = Color.White.copy(alpha = 0.88f),
+            fontSize = 13.sp,
+            lineHeight = 18.sp,
+          )
+        }
+
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.End,
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          TextButton(onClick = onNotNow, shape = RoundedCornerShape(18.dp)) {
+            Text("Not now", color = Color.White.copy(alpha = 0.7f), fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+          }
+          Spacer(Modifier.width(8.dp))
+          Button(
+            onClick = onAllow,
+            shape = RoundedCornerShape(18.dp),
+            colors = ButtonDefaults.buttonColors(containerColor = accentColor, contentColor = Color(0xFF0A0A0D)),
+          ) {
+            Text("Allow Notifications", fontSize = 14.sp, fontWeight = FontWeight.Bold)
+          }
+        }
+      }
+    }
+  }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)

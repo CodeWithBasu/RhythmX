@@ -115,16 +115,22 @@ private fun RhythmXRootApp(vm: RhythmXViewModel) {
   val notifLauncher = rememberLauncherForActivityResult(
     ActivityResultContracts.RequestPermission(),
   ) { granted ->
-    if (granted) vm.onNotificationPermissionGranted()
+    vm.onSystemNotificationPermissionResult(granted)
   }
 
-  LaunchedEffect(Unit) {
+  val requestNotificationPermission: () -> Unit = {
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
       val granted = ContextCompat.checkSelfPermission(
         context,
         Manifest.permission.POST_NOTIFICATIONS,
       ) == PackageManager.PERMISSION_GRANTED
-      if (!granted) notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+      if (granted) {
+        vm.onSystemNotificationPermissionResult(true)
+      } else {
+        notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+      }
+    } else {
+      vm.onSystemNotificationPermissionResult(true)
     }
   }
 
@@ -511,6 +517,7 @@ private fun RhythmXRootApp(vm: RhythmXViewModel) {
         party = party,
         authUser = authUser,
         accentColor = themeColors.accent,
+        onRequestNotificationPermission = requestNotificationPermission,
       )
 
       // Floating Toast pill

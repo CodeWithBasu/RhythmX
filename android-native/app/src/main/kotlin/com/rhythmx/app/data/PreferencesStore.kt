@@ -93,6 +93,30 @@ class PreferencesStore(context: Context) {
     get() = prefs.getString(KEY_PARTY_USERNAME, null).orEmpty()
     set(value) = prefs.edit { putString(KEY_PARTY_USERNAME, value.trim()) }
 
+  var notificationsOptInShown: Boolean
+    get() = prefs.getBoolean(KEY_NOTIF_OPTIN_SHOWN, false)
+    set(value) = prefs.edit { putBoolean(KEY_NOTIF_OPTIN_SHOWN, value) }
+
+  var appUpdateNotificationsEnabled: Boolean
+    get() = prefs.getBoolean(KEY_NOTIF_UPDATES, true)
+    set(value) = prefs.edit { putBoolean(KEY_NOTIF_UPDATES, value) }
+
+  var trendingMoodNotificationsEnabled: Boolean
+    get() = prefs.getBoolean(KEY_NOTIF_TRENDING_MOOD, true)
+    set(value) = prefs.edit { putBoolean(KEY_NOTIF_TRENDING_MOOD, value) }
+
+  var lastNotifiedUpdateVersionCode: Int
+    get() = prefs.getInt(KEY_LAST_NOTIFIED_VERSION_CODE, 0)
+    set(value) = prefs.edit { putInt(KEY_LAST_NOTIFIED_VERSION_CODE, value) }
+
+  var lastTrendingNotifAtMs: Long
+    get() = prefs.getLong(KEY_LAST_TRENDING_NOTIF_AT, 0L)
+    set(value) = prefs.edit { putLong(KEY_LAST_TRENDING_NOTIF_AT, value) }
+
+  var notificationCycleIndex: Int
+    get() = prefs.getInt(KEY_NOTIF_CYCLE_INDEX, 0)
+    set(value) = prefs.edit { putInt(KEY_NOTIF_CYCLE_INDEX, value) }
+
   private fun readStringSet(key: String): Set<String> {
     val raw = prefs.getString(key, null) ?: return emptySet()
     return runCatching { json.decodeFromString(SetSerializer(String.serializer()), raw) }
@@ -138,5 +162,11 @@ class PreferencesStore(context: Context) {
     private const val KEY_AUTO_SHOW_LYRICS = "auto_show_lyrics"
     private const val KEY_CROSSFADE_SECONDS = "crossfade_seconds"
     private const val KEY_PARTY_USERNAME = "party_username"
+    private const val KEY_NOTIF_OPTIN_SHOWN = "notif_optin_shown_v1"
+    private const val KEY_NOTIF_UPDATES = "notif_updates_enabled_v1"
+    private const val KEY_NOTIF_TRENDING_MOOD = "notif_trending_mood_v1"
+    private const val KEY_LAST_NOTIFIED_VERSION_CODE = "notif_last_update_ver_code"
+    private const val KEY_LAST_TRENDING_NOTIF_AT = "notif_last_trending_at_ms"
+    private const val KEY_NOTIF_CYCLE_INDEX = "notif_cycle_idx"
   }
 }

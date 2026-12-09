@@ -14,11 +14,14 @@ import androidx.media3.common.C
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DataSourceBitmapLoader
+import androidx.media3.datasource.DefaultDataSource
+import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.DefaultAudioSink
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.session.CacheBitmapLoader
 import androidx.media3.session.CommandButton
 import androidx.media3.session.DefaultMediaNotificationProvider
@@ -75,7 +78,17 @@ class PlaybackService : MediaSessionService() {
       .setBufferDurationsMs(15_000, 45_000, 450, 900)
       .build()
 
+    val httpDataSourceFactory = DefaultHttpDataSource.Factory()
+      .setAllowCrossProtocolRedirects(true)
+      .setConnectTimeoutMs(15_000)
+      .setReadTimeoutMs(20_000)
+      .setUserAgent("Mozilla/5.0 (Linux; Android 15; RhythmX) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36")
+    val mediaSourceFactory = DefaultMediaSourceFactory(
+      DefaultDataSource.Factory(this, httpDataSourceFactory),
+    )
+
     val player = ExoPlayer.Builder(this, renderersFactory)
+      .setMediaSourceFactory(mediaSourceFactory)
       .setLoadControl(lowLatencyLoadControl)
       .setAudioAttributes(
         AudioAttributes.Builder()

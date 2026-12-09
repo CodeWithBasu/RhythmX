@@ -3115,18 +3115,34 @@ export default function Component() {
       if (!audioRef.current || typeof details.seekTime !== 'number') return;
       audioRef.current.currentTime = Math.max(0, details.seekTime);
     });
+    try {
+      navigator.mediaSession.setActionHandler('stop', () => {
+        if (audioRef.current && !audioRef.current.paused) togglePlaybackRef.current();
+      });
+    } catch {}
 
     if (currentSongObj) {
-      const resolvedArtwork = albumArtUrl
+      const origin = typeof window !== 'undefined' ? window.location.origin : '';
+      const rawArt = albumArtUrl
         ? albumArtUrl
         : API_BASE
           ? `${API_BASE}/icon-512x512.png`
-          : '/icon-512x512.png';
+          : `${origin}/icon-512x512.png`;
+      const resolvedArtwork = rawArt.startsWith('/') && origin ? `${origin}${rawArt}` : rawArt;
+      const lowerArt = resolvedArtwork.toLowerCase();
+      const artType = lowerArt.includes('.png')
+        ? 'image/png'
+        : lowerArt.includes('.webp')
+          ? 'image/webp'
+          : 'image/jpeg';
       navigator.mediaSession.metadata = new MediaMetadata({
         title: currentSongObj.title || 'Unknown Track',
         artist: resolveSongArtist(currentSongObj),
+        album: currentSongObj.language ? `RhythmX • ${currentSongObj.language}` : 'RhythmX',
         artwork: [
-          { src: resolvedArtwork, sizes: '512x512', type: 'image/png' },
+          { src: resolvedArtwork, sizes: '96x96', type: artType },
+          { src: resolvedArtwork, sizes: '256x256', type: artType },
+          { src: resolvedArtwork, sizes: '512x512', type: artType },
         ],
       });
     }
@@ -3135,7 +3151,13 @@ export default function Component() {
   useEffect(() => {
     if (typeof navigator === 'undefined' || !('mediaSession' in navigator)) return;
     navigator.mediaSession.playbackState = isPlaying ? 'playing' : 'paused';
-    if ('setPositionState' in navigator.mediaSession && Number.isFinite(duration) && duration > 0) {
+    if (
+      'setPositionState' in navigator.mediaSession &&
+      Number.isFinite(duration) &&
+      duration > 0 &&
+      Number.isFinite(playbackRate) &&
+      playbackRate > 0
+    ) {
       try {
         navigator.mediaSession.setPositionState({
           duration,
@@ -3144,7 +3166,7 @@ export default function Component() {
         });
       } catch {}
     }
-  }, [isPlaying, duration, currentTime]);
+  }, [isPlaying, duration, currentTime, playbackRate]);
 
   // Sync lyrics with audio time + user fine-tune offset
   useEffect(() => {

@@ -20,8 +20,8 @@ const BASE_PUBLIC_URL = (process.env.NEXT_PUBLIC_BASE_URL || 'https://rhythm-x.v
   .replace(/\/+$/, '');
 
 export const LATEST_ANDROID_RELEASE: AppReleaseMetadata = {
-  latestVersionCode: 5,
-  latestVersionName: '2.1.2',
+  latestVersionCode: 6,
+  latestVersionName: '2.1.3',
   minRequiredVersionCode: 1,
   releasedAt: '2026-12-09',
   apkSizeLabel: '~27 MB',
@@ -33,11 +33,11 @@ export const LATEST_ANDROID_RELEASE: AppReleaseMetadata = {
     {
       title: 'Highlights',
       items: [
-        'One UI Now Bar & Status Bar Pill: Upgraded PlaybackService with setSessionActivity, public IMPORTANCE_DEFAULT playback channel (silent), monochrome notification icon, MediaBrowserService/MediaButtonReceiver hooks, and live artwork metadata sync for Samsung S25 Ultra status bar pill and lock-screen controls.',
-        'Smart Offline Messages: Replaced raw technical ExoPlayer network codes with clean human-readable messages ("Please check your internet connection") and automatic playback fallback to Offline Downloads when disconnected.',
-        'In-App Updater: Automatically notifies older APK versions when a fresh release ships and downloads + installs directly inside RhythmX until Play Store launch.',
-        'Trending Carousel: Expanded to 18 curated rotating tracks that refresh over time across Today’s biggest hits, Feel Good & Relax, and Romance & Relief.',
-        'Authentic Originals: Search now ranks genuine studio releases like Alfaaz (Hamza Malik & Zain Zohaib), Jhol, Pal Pal, Maand, Wishes & Tu Hai Kahan first while stripping cover clutter.',
+        'Smart Notifications & Mood Boosts: Added friendly pre-permission consent popup, background WorkManager "Update available" shade alerts, and time-to-time Hindi + English Trending Hits & Mood-Boost notifications.',
+        'Listen Together Cloud Recovery: Hosting with offline/downloaded/local tracks like Alfaaz or Dil Na Diya now automatically resolves live cloud streams + artwork so friends never hit false offline errors.',
+        'Playback & Cross-Device Pills: Hardened ExoPlayer HTTP cross-protocol redirects + browser headers and upgraded Safari/iOS Web MediaSession metadata for iPhone Dynamic Island & Samsung S25 Ultra Now Bar.',
+        'One UI Now Bar & Status Bar Pill: Upgraded PlaybackService with setSessionActivity, public IMPORTANCE_DEFAULT playback channel (silent), monochrome notification icon, and live artwork metadata sync.',
+        'Smart Offline Messages: Clean human-readable offline messages and automatic fallback to Offline Downloads when disconnected.',
       ],
     },
     {
