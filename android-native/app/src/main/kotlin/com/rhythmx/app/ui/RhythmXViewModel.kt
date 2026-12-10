@@ -431,6 +431,11 @@ class RhythmXViewModel(application: Application) : AndroidViewModel(application)
         return
       }
       val mediaId = mediaItem?.mediaId ?: return
+      if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED &&
+        mediaId == _playback.value.currentSong?.songKey
+      ) {
+        return
+      }
       val matched = findSongByKey(mediaId) ?: return
       onActiveSongUpdated(matched)
       if (mcHasEndedQueueAndCanAutoLoad()) {
@@ -723,20 +728,7 @@ class RhythmXViewModel(application: Application) : AndroidViewModel(application)
     val list = ensuredQueue.distinctBy { it.songKey }
     val targetIdx = list.indexOfFirst { it.songKey == effectiveSong.songKey }.coerceAtLeast(0)
     retriedStreamKeys.remove(effectiveSong.songKey)
-    val mc = controller
-    if (mc != null) {
-      pendingControllerPlay = null
-      val mediaItems = list.map { it.toMediaItem() }
-      mc.setMediaItems(mediaItems, targetIdx, 0L)
-      mc.prepare()
-      mc.setPlaybackSpeed(_playback.value.playbackSpeed)
-      mc.volume = if (_playback.value.isMuted) 0f else 1f
-      mc.play()
-    } else {
-      pendingControllerPlay = true
-    }
 
-    onActiveSongUpdated(effectiveSong)
     _playback.update {
       it.copy(
         currentSong = effectiveSong,
@@ -749,6 +741,21 @@ class RhythmXViewModel(application: Application) : AndroidViewModel(application)
           it.playerViewMode
         },
       )
+    }
+    syncVisualizerFftState()
+    onActiveSongUpdated(effectiveSong)
+
+    val mc = controller
+    if (mc != null) {
+      pendingControllerPlay = null
+      val mediaItems = list.map { it.toMediaItem() }
+      mc.setMediaItems(mediaItems, targetIdx, 0L)
+      mc.prepare()
+      mc.setPlaybackSpeed(_playback.value.playbackSpeed)
+      mc.volume = if (_playback.value.isMuted) 0f else 1f
+      mc.play()
+    } else {
+      pendingControllerPlay = true
     }
 
     if (_party.value.isHost) {
@@ -883,8 +890,13 @@ class RhythmXViewModel(application: Application) : AndroidViewModel(application)
     loadInsightsForSong(song)
   }
 
+  private var themeJob: Job? = null
+  private var lyricsJob: Job? = null
+  private var insightsJob: Job? = null
+
   private fun updateDynamicThemeForSong(song: SongDto) {
-    viewModelScope.launch {
+    themeJob?.cancel()
+    themeJob = viewModelScope.launch {
       runCatching {
         val art = api.resolveUrl(song.imageUrl).takeIf { it.isNotBlank() }
           ?: RhythmXApi.lookupArtworkCached(song.searchCleanTitle, song.resolvedArtist)
@@ -918,7 +930,8 @@ class RhythmXViewModel(application: Application) : AndroidViewModel(application)
   }
 
   private fun loadLyricsForSong(song: SongDto, forceRefresh: Boolean = false) {
-    viewModelScope.launch {
+    lyricsJob?.cancel()
+    lyricsJob = viewModelScope.launch {
       _lyricsInsights.update {
         it.copy(
           lyrics = emptyList(),
@@ -983,7 +996,8 @@ class RhythmXViewModel(application: Application) : AndroidViewModel(application)
   }
 
   private fun loadInsightsForSong(song: SongDto) {
-    viewModelScope.launch {
+    insightsJob?.cancel()
+    insightsJob = viewModelScope.launch {
       _lyricsInsights.update { it.copy(insights = null, isLoadingInsights = true) }
       val info = runCatching { api.fetchTrackInsights(song) }.getOrNull()
       if (_playback.value.currentSong?.songKey == song.songKey) {
@@ -1141,7 +1155,7 @@ class RhythmXViewModel(application: Application) : AndroidViewModel(application)
   private fun syncVisualizerFftState() {
     val snap = _playback.value
     PlaybackService.audioProcessor.isVisualizerActive =
-      snap.isPlayerExpanded && snap.playerViewMode == PlayerViewMode.VISUALIZER
+      snap.isPlayerExpanded && snap.playerViewMode != PlayerViewMode.LYRICS
   }
 
   fun expandPlayer() {
@@ -3335,6 +3349,9 @@ class RhythmXViewModel(application: Application) : AndroidViewModel(application)
     partyHeartbeatJob?.cancel()
     partyPollJob?.cancel()
     clockCalibrationJob?.cancel()
+    themeJob?.cancel()
+    lyricsJob?.cancel()
+    insightsJob?.cancel()
     pusherClient.disconnect()
     connectivityCallback?.let { cb ->
       val cm = getApplication<Application>().getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager

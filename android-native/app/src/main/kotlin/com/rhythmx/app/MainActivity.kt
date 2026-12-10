@@ -18,7 +18,6 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -185,24 +184,9 @@ private fun RhythmXRootApp(
     }
   }
 
-  val animAccent by animateColorAsState(rawTheme.accent, tween(450), label = "accent")
-  val animMuted by animateColorAsState(rawTheme.accentMuted, tween(450), label = "muted")
-  val animTint by animateColorAsState(rawTheme.surfaceTint, tween(450), label = "tint")
-  val animHeroTop by animateColorAsState(rawTheme.heroTop, tween(450), label = "heroTop")
-  val animHeroMid by animateColorAsState(rawTheme.heroMid, tween(450), label = "heroMid")
-  val animHeroBottom by animateColorAsState(rawTheme.heroBottom, tween(450), label = "heroBot")
-  val animShadow by animateColorAsState(rawTheme.shadowColor, tween(450), label = "shadowCol")
-  val themeColors = DynamicThemeColors(
-    accent = animAccent,
-    accentMuted = animMuted,
-    surfaceTint = animTint,
-    heroTop = animHeroTop,
-    heroMid = animHeroMid,
-    heroBottom = animHeroBottom,
-    shadowColor = animShadow,
-    onAccent = rawTheme.onAccent,
-    orbColors = rawTheme.orbColors,
-  )
+  // Pass rawTheme cleanly without running 7 root-level animateColorAsState loops that would recompose
+  // the entire screen hierarchy during song transitions (GlowMesh & Player backdrop animate in DrawScope).
+  val themeColors = rawTheme
 
   var isDockCollapsed by remember { mutableStateOf(false) }
   var lastBackPressAtMs by remember { mutableStateOf(0L) }

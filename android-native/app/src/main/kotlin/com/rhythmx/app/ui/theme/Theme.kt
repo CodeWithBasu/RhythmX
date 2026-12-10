@@ -196,19 +196,23 @@ fun RhythmXTheme(
   dynamicColors: DynamicThemeColors,
   content: @Composable () -> Unit,
 ) {
-  val scheme = darkColorScheme(
-    primary = RhythmRose,
-    onPrimary = Color.White,
-    secondary = dynamicColors.accent,
-    onSecondary = RhythmDarkInk,
-    background = RhythmCrimsonDark,
-    onBackground = Color(0xFFFDF2F4),
-    surface = RhythmSurface,
-    onSurface = Color(0xFFFDF2F4),
-    surfaceVariant = RhythmSurfaceElevated,
-    onSurfaceVariant = Color(0xB8FFFFFF),
-    outline = RhythmBorderSubtle,
-  )
+  // Keep MaterialTheme's static colorScheme stable across track changes so `staticCompositionLocalOf`
+  // never triggers a full-app root recomposition storm; components consume `themeColors` directly.
+  val scheme = remember {
+    darkColorScheme(
+      primary = RhythmRose,
+      onPrimary = Color.White,
+      secondary = RhythmRose,
+      onSecondary = RhythmDarkInk,
+      background = RhythmCrimsonDark,
+      onBackground = Color(0xFFFDF2F4),
+      surface = RhythmSurface,
+      onSurface = Color(0xFFFDF2F4),
+      surfaceVariant = RhythmSurfaceElevated,
+      onSurfaceVariant = Color(0xB8FFFFFF),
+      outline = RhythmBorderSubtle,
+    )
+  }
 
   MaterialTheme(
     colorScheme = scheme,

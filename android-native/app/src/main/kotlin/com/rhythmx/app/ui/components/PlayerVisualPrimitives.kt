@@ -53,8 +53,12 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -646,32 +650,54 @@ fun SpectrumVisualizerCanvas(
   val bands = remember { FloatArray(SpectrumAnd8DAudioProcessor.BAND_COUNT) { 0.02f } }
   val targetBands = remember { FloatArray(SpectrumAnd8DAudioProcessor.BAND_COUNT) { 0.02f } }
   var frameTick by remember { mutableIntStateOf(0) }
+  val currentIsPlaying by rememberUpdatedState(isPlaying)
+  val alphaState = rememberUpdatedState(alphaMultiplier)
 
-  LaunchedEffect(isPlaying) {
-    var lastFrameNs = 0L
-    while (true) {
-      withFrameNanos { frameTimeNs ->
-        val dtMs = if (lastFrameNs == 0L) 16.667f else ((frameTimeNs - lastFrameNs) / 1_000_000f).coerceIn(4f, 50f)
-        lastFrameNs = frameTimeNs
-        val dtFactor = (dtMs / 16.667f).coerceIn(0.35f, 2.5f)
-        val attackAlpha = 1f - (1f - 0.76f).pow(dtFactor)
-        val releaseAlpha = 1f - (1f - 0.25f).pow(dtFactor)
-
-        if (isPlaying) {
-          PlaybackService.audioProcessor.readTargetBandsAt(System.nanoTime(), targetBands)
-        } else {
-          PlaybackService.audioProcessor.decayIdle()
-          targetBands.fill(0.02f)
-        }
-        for (i in bands.indices) {
-          val cur = bands[i]
-          val tgt = targetBands[i]
-          val alpha = if (tgt > cur) attackAlpha else releaseAlpha
-          bands[i] = (cur + (tgt - cur) * alpha).coerceIn(0.02f, 0.98f)
-        }
-        frameTick++
+  LaunchedEffect(Unit) {
+    while (isActive) {
+      if (!currentIsPlaying && bands.all { it <= 0.021f }) {
+        snapshotFlow { currentIsPlaying }.first { it }
       }
-      if (!isPlaying && bands.all { it <= 0.023f }) break
+      var lastFrameNs = 0L
+      while (isActive) {
+        var shouldPauseLoop = false
+        withFrameNanos { frameTimeNs ->
+          val dtMs = if (lastFrameNs == 0L) 16.667f else ((frameTimeNs - lastFrameNs) / 1_000_000f).coerceIn(4f, 50f)
+          lastFrameNs = frameTimeNs
+          val dtFactor = (dtMs / 16.667f).coerceIn(0.35f, 2.5f)
+          val attackAlpha = 1f - (1f - 0.76f).pow(dtFactor)
+          val releaseAlpha = 1f - (1f - 0.25f).pow(dtFactor)
+
+          val playingNow = currentIsPlaying
+          if (playingNow) {
+            val hasLiveAudio = PlaybackService.audioProcessor.readTargetBandsAt(System.nanoTime(), targetBands)
+            if (!hasLiveAudio) {
+              for (i in targetBands.indices) {
+                targetBands[i] = maxOf(0.02f, bands[i] * 0.92f)
+              }
+            }
+          } else {
+            PlaybackService.audioProcessor.decayIdle()
+            for (i in targetBands.indices) {
+              targetBands[i] = maxOf(0.02f, targetBands[i] * 0.88f)
+            }
+          }
+          var maxEnergy = 0f
+          for (i in bands.indices) {
+            val cur = bands[i]
+            val tgt = targetBands[i]
+            val alpha = if (tgt > cur) attackAlpha else releaseAlpha
+            val nextVal = (cur + (tgt - cur) * alpha).coerceIn(0.02f, 0.98f)
+            bands[i] = nextVal
+            if (nextVal > maxEnergy) maxEnergy = nextVal
+          }
+          frameTick++
+          if (!playingNow && maxEnergy <= 0.021f) {
+            shouldPauseLoop = true
+          }
+        }
+        if (shouldPauseLoop) break
+      }
     }
   }
 
@@ -705,14 +731,15 @@ fun SpectrumVisualizerCanvas(
       val scaled = t * (stops.size - 1)
       val i0 = scaled.toInt().coerceIn(0, stops.lastIndex)
       val i1 = (i0 + 1).coerceAtMost(stops.lastIndex)
-      lerp(stops[i0], stops[i1], scaled - i0)
+      lerp(stops[i0], stops[i1], scaled - i0).copy(alpha = 0.96f)
     }
   }
 
   Canvas(
     modifier = modifier
       .fillMaxWidth()
-      .height(276.dp),
+      .height(276.dp)
+      .graphicsLayer { alpha = alphaState.value },
   ) {
     @Suppress("UNUSED_EXPRESSION")
     frameTick
@@ -732,7 +759,7 @@ fun SpectrumVisualizerCanvas(
       val barH = maxOf(minDotH, maxBarH * amp)
       val x = padH + i * slotW + (slotW - barW) / 2f
       drawRoundRect(
-        color = columnColors[i].copy(alpha = 0.96f * alphaMultiplier),
+        color = columnColors[i],
         topLeft = Offset(x, bottomY - barH),
         size = Size(barW, barH),
         cornerRadius = corner,

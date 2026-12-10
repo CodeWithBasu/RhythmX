@@ -31,8 +31,8 @@ android {
     applicationId = "com.rhythmx.app"
     minSdk = 24
     targetSdk = 36
-    versionCode = 17
-    versionName = "2.3.3"
+    versionCode = 18
+    versionName = "2.3.4"
 
     buildConfigField("String", "API_BASE_URL", "\"${envOrDotEnv("NEXT_PUBLIC_BASE_URL", "https://rhythm-x.vercel.app")}\"")
     buildConfigField("String", "CLOUDINARY_CLOUD_NAME", "\"${envOrDotEnv("NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME", "dlmpk5juu")}\"")

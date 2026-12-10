@@ -141,6 +141,45 @@ class CoreUtilsTest {
     }
   }
 
+  @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+  @Test
+  fun `audio processor flush clears stale song frames and streams new song smoothly`() {
+    val processor = SpectrumAnd8DAudioProcessor()
+    processor.configure(AudioFormat(44100, 2, C.ENCODING_PCM_16BIT))
+    processor.isVisualizerActive = true
+
+    fun feedSine(freqHz: Double, frames: Int = 5632) {
+      val buf = ByteBuffer.allocateDirect(frames * 4).order(ByteOrder.LITTLE_ENDIAN)
+      for (i in 0 until frames) {
+        val s = (sin(2.0 * PI * freqHz * i / 44100.0) * 24000.0).toInt().toShort()
+        buf.putShort(s)
+        buf.putShort(s)
+      }
+      buf.flip()
+      processor.queueInput(buf)
+    }
+
+    // Song A: 80 Hz heavy bass
+    feedSine(80.0)
+    val songAOut = FloatArray(SpectrumAnd8DAudioProcessor.BAND_COUNT)
+    assertTrue(processor.readTargetBandsAt(System.nanoTime() + 500_000_000L, songAOut))
+
+    // Simulate track skip -> ExoPlayer calls flush() on the AudioProcessor
+    processor.flush()
+    val emptyAfterFlush = FloatArray(SpectrumAnd8DAudioProcessor.BAND_COUNT)
+    assertFalse("Latency queue should be empty immediately after flush", processor.readTargetBandsAt(System.nanoTime(), emptyAfterFlush))
+
+    // Song B: 4500 Hz treble (larger burst >64 hops shouldn't wrap/stall)
+    feedSine(4500.0, frames = 40960)
+    val baseReadNs = System.nanoTime()
+    val songBOut = FloatArray(SpectrumAnd8DAudioProcessor.BAND_COUNT)
+    assertTrue(processor.readTargetBandsAt(baseReadNs + 700_000_000L, songBOut))
+    val bassAvgB = songBOut.slice(4..14).average()
+    val treblePeakB = songBOut.slice(45..58).max()
+    assertTrue("Expected Song A 80 Hz bass ($bassAvgB) cleared after flush", bassAvgB < 0.035)
+    assertTrue("Expected Song B treble peak ($treblePeakB) >> bass ($bassAvgB) after flush", treblePeakB > bassAvgB + 0.30)
+  }
+
   @Test
   fun `categorizeSongs populates all 11 mood pills cleanly without duplicates`() {
     val catalog = listOf(

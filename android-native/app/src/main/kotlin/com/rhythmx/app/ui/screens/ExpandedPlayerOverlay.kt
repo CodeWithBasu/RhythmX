@@ -4,8 +4,10 @@ import android.app.Activity
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
@@ -269,15 +271,19 @@ fun ExpandedPlayerOverlay(
       if (catalog.paletteMode == DynamicPaletteMode.GLOW) {
         GlowMeshBackground(orbColors = themeColors.orbColors)
       } else {
+        val topState = animateColorAsState(themeColors.heroTop, tween(450), label = "epHeroTop")
+        val midState = animateColorAsState(themeColors.heroMid, tween(450), label = "epHeroMid")
+        val botState = animateColorAsState(themeColors.heroBottom, tween(450), label = "epHeroBot")
+        val glowState = animateColorAsState(themeColors.shadowColor, tween(450), label = "epHeroGlow")
         Canvas(modifier = Modifier.fillMaxSize()) {
           drawRect(
             brush = Brush.verticalGradient(
-              colors = listOf(themeColors.heroTop, themeColors.heroMid, themeColors.heroBottom),
+              colors = listOf(topState.value, midState.value, botState.value),
             ),
           )
           drawRect(
             brush = Brush.radialGradient(
-              colors = listOf(themeColors.shadowColor.copy(alpha = 0.36f), Color.Transparent),
+              colors = listOf(glowState.value.copy(alpha = 0.36f), Color.Transparent),
               center = Offset(size.width * 0.42f, size.height * 0.34f),
               radius = size.width * 0.85f,
             ),

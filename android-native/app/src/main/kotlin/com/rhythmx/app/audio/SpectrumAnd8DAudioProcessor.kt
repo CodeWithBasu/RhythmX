@@ -28,9 +28,9 @@ class SpectrumAnd8DAudioProcessor : BaseAudioProcessor() {
     const val BAND_COUNT = 64
     private const val FFT_SIZE = 4096
     private const val HOP_SAMPLES = 512
-    private const val RING_CAPACITY = 64
-    private const val AUDIO_OUTPUT_LATENCY_NS = 145_000_000L
-    private const val MAX_BUFFER_AHEAD_NS = 360_000_000L
+    private const val RING_CAPACITY = 192
+    private const val AUDIO_OUTPUT_LATENCY_NS = 95_000_000L
+    private const val MAX_BUFFER_AHEAD_NS = 1_650_000_000L
   }
 
   @Volatile var is8DEnabled: Boolean = false
@@ -69,30 +69,46 @@ class SpectrumAnd8DAudioProcessor : BaseAudioProcessor() {
   }
 
   /**
-   * Returns the spectrum frame timed to match speaker playback at [nowNs], bridging ExoPlayer
-   * decode bursts smoothly with Android's AudioTrack hardware latency.
+   * Returns the spectrum frame timed to match speaker playback at [nowNs], linearly
+   * interpolating between neighboring 512-sample hops so 120Hz displays render smoothly.
+   * Returns `false` when the latency queue is empty (e.g. right after a track flush).
    */
-  fun readTargetBandsAt(nowNs: Long, out: FloatArray) {
+  fun readTargetBandsAt(nowNs: Long, out: FloatArray): Boolean {
     val len = min(out.size, BAND_COUNT)
     synchronized(latencyLock) {
       if (queueCount == 0) {
         for (i in 0 until len) out[i] = bandEnergies[i]
-        return
+        return false
       }
       val oldestIdx = (queueWriteIdx - queueCount + RING_CAPACITY) % RING_CAPACITY
-      var chosenIdx = oldestIdx
+      var chosenOffset = 0
       for (offset in 0 until queueCount) {
         val idx = (oldestIdx + offset) % RING_CAPACITY
         if (queuedTimestampsNs[idx] <= nowNs) {
-          chosenIdx = idx
+          chosenOffset = offset
         } else {
           break
         }
       }
-      val src = queuedBars[chosenIdx]
-      for (i in 0 until len) {
-        out[i] = src[i]
+      val chosenIdx = (oldestIdx + chosenOffset) % RING_CAPACITY
+      val cur = queuedBars[chosenIdx]
+      val ts0 = queuedTimestampsNs[chosenIdx]
+      if (chosenOffset + 1 < queueCount && ts0 <= nowNs) {
+        val nextIdx = (oldestIdx + chosenOffset + 1) % RING_CAPACITY
+        val ts1 = queuedTimestampsNs[nextIdx]
+        if (ts1 > ts0) {
+          val nxt = queuedBars[nextIdx]
+          val frac = ((nowNs - ts0).toDouble() / (ts1 - ts0).toDouble()).toFloat().coerceIn(0f, 1f)
+          for (i in 0 until len) {
+            out[i] = cur[i] + (nxt[i] - cur[i]) * frac
+          }
+          return true
+        }
       }
+      for (i in 0 until len) {
+        out[i] = cur[i]
+      }
+      return true
     }
   }
 
@@ -297,7 +313,7 @@ class SpectrumAnd8DAudioProcessor : BaseAudioProcessor() {
       audioClockAnchorNs = if (audioClockAnchorNs == 0L || nowNs - audioClockAnchorNs > MAX_BUFFER_AHEAD_NS) {
         nowNs + AUDIO_OUTPUT_LATENCY_NS
       } else {
-        max(nowNs + 30_000_000L, min(audioClockAnchorNs + hopNs, nowNs + MAX_BUFFER_AHEAD_NS))
+        max(nowNs + 24_000_000L, min(audioClockAnchorNs + hopNs, nowNs + MAX_BUFFER_AHEAD_NS))
       }
       val dst = queuedBars[queueWriteIdx]
       for (i in 0 until BAND_COUNT) dst[i] = bandEnergies[i]
@@ -358,13 +374,27 @@ class SpectrumAnd8DAudioProcessor : BaseAudioProcessor() {
     }
   }
 
+  override fun onFlush() {
+    resetDspState(clearEnvelope = false)
+  }
+
   override fun onReset() {
+    resetDspState(clearEnvelope = true)
+  }
+
+  private fun resetDspState(clearEnvelope: Boolean) {
     fftRing.fill(0f)
     ringIndex = 0
     samplesSinceFft = 0
-    panPhaseRad = 0.0
-    bandEnergies.fill(0.02f)
     rawTargets.fill(0.02f)
+    if (clearEnvelope) {
+      panPhaseRad = 0.0
+      bandEnergies.fill(0.02f)
+    } else {
+      for (i in 0 until BAND_COUNT) {
+        bandEnergies[i] = max(0.02f, bandEnergies[i] * 0.65f)
+      }
+    }
     synchronized(latencyLock) {
       queueWriteIdx = 0
       queueCount = 0

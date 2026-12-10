@@ -21,17 +21,23 @@ const BASE_PUBLIC_URL = (process.env.NEXT_PUBLIC_BASE_URL || 'https://rhythm-x.v
   .replace(/\/+$/, '');
 
 export const LATEST_ANDROID_RELEASE: AppReleaseMetadata = {
-  latestVersionCode: 17,
-  latestVersionName: '2.3.3',
+  latestVersionCode: 18,
+  latestVersionName: '2.3.4',
   minRequiredVersionCode: 1,
   releasedAt: '2026-12-10',
   apkSizeLabel: '4.4 MB',
-  apkSha256: '965b88b56c55add140b10fbc1740d0f389d00f596fbc4b73c613a931afc021f1',
+  apkSha256: '8bd3f387635197181e60f369ed0c26f39dab2955fbd5f31955b62b3be8fbae08',
   apkUrl: `${BASE_PUBLIC_URL}/downloads/RhythmX.apk`,
   downloadPageUrl: `${BASE_PUBLIC_URL}/listen`,
   summary:
-    'Release stability hotfix (`v2.3.3`, 4.4 MB): Preserves Room/WorkManager startup constructors under R8 optimization for crash-free release installs on Android 15/16 & Samsung One UI.',
+    'Butter-smooth visualizer update (`v2.3.4`, 4.4 MB): Fixes visualizer frame hitching during song changes with clean AudioProcessor flush & 120Hz hop interpolation, GPU DrawScope glow caching, and single-pass track transitions.',
   sections: [
+    {
+      title: 'What\'s New in v2.3.4',
+      items: [
+        'Butter-Smooth Track Switch Visualizer: Implemented ExoPlayer `onFlush()` cleanup + expanded 192-slot hop interpolation in the 4096-FFT DSP engine, kept the Visualizer animation loop uninterrupted across track buffering, eliminated root-level `MaterialTheme` 450ms recomposition storms, and eliminated duplicate `onActiveSongUpdated` triggers.',
+      ],
+    },
     {
       title: 'What\'s New in v2.3.3',
       items: [

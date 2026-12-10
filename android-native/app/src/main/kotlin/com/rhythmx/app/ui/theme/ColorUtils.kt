@@ -13,12 +13,12 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.palette.graphics.Palette
 import coil.imageLoader
 import coil.request.ImageRequest
@@ -375,6 +375,12 @@ private val GLOW_ORB_SPECS = listOf(
   OrbSpec(0.56f, 0.36f, -0.10f, 0.14f, 2f, 5.1f, 0.62f, 0.42f),
 )
 
+private class OrbShaderSlot {
+  var lastColor: Color = Color.Unspecified
+  var lastRadius: Float = -1f
+  var brush: Brush? = null
+}
+
 @Composable
 fun GlowMeshBackground(
   orbColors: List<Color>,
@@ -384,15 +390,26 @@ fun GlowMeshBackground(
     List(6) { i -> orbColors.getOrElse(i) { orbColors.firstOrNull() ?: Color(0xFF9E1F46) } }
   }
 
-  val anim0 by animateColorAsState(safeColors[0], tween(1100, easing = FastOutSlowInEasing), label = "orb0")
-  val anim1 by animateColorAsState(safeColors[1], tween(1100, easing = FastOutSlowInEasing), label = "orb1")
-  val anim2 by animateColorAsState(safeColors[2], tween(1100, easing = FastOutSlowInEasing), label = "orb2")
-  val anim3 by animateColorAsState(safeColors[3], tween(1100, easing = FastOutSlowInEasing), label = "orb3")
-  val anim4 by animateColorAsState(safeColors[4], tween(1100, easing = FastOutSlowInEasing), label = "orb4")
-  val anim5 by animateColorAsState(safeColors[5], tween(1100, easing = FastOutSlowInEasing), label = "orb5")
+  val anim0 = animateColorAsState(safeColors[0], tween(1100, easing = FastOutSlowInEasing), label = "orb0")
+  val anim1 = animateColorAsState(safeColors[1], tween(1100, easing = FastOutSlowInEasing), label = "orb1")
+  val anim2 = animateColorAsState(safeColors[2], tween(1100, easing = FastOutSlowInEasing), label = "orb2")
+  val anim3 = animateColorAsState(safeColors[3], tween(1100, easing = FastOutSlowInEasing), label = "orb3")
+  val anim4 = animateColorAsState(safeColors[4], tween(1100, easing = FastOutSlowInEasing), label = "orb4")
+  val anim5 = animateColorAsState(safeColors[5], tween(1100, easing = FastOutSlowInEasing), label = "orb5")
+  val paletteStates = remember { arrayOf(anim0, anim1, anim2, anim3, anim4, anim5) }
+  val orbSlots = remember { Array(6) { OrbShaderSlot() } }
+  val veilBrush = remember {
+    Brush.verticalGradient(
+      colors = listOf(
+        Color.Transparent,
+        Color(0x33080406),
+        Color(0xBB080406),
+      ),
+    )
+  }
 
   val infinite = rememberInfiniteTransition(label = "glow_mesh_transition")
-  val phase by infinite.animateFloat(
+  val phaseState = infinite.animateFloat(
     initialValue = 0f,
     targetValue = (2.0 * PI).toFloat(),
     animationSpec = infiniteRepeatable(
@@ -402,10 +419,9 @@ fun GlowMeshBackground(
     label = "glow_mesh_phase",
   )
 
-  val palette = listOf(anim0, anim1, anim2, anim3, anim4, anim5)
-
   Canvas(modifier = modifier.fillMaxSize()) {
     drawRect(Color(0xFF090508))
+    val phase = phaseState.value
     val w = size.width
     val h = size.height
     val baseRadius = maxOf(w, h)
@@ -413,36 +429,38 @@ fun GlowMeshBackground(
     for (idx in GLOW_ORB_SPECS.indices) {
       val spec = GLOW_ORB_SPECS[idx]
       val angle = phase * spec.freq + spec.offset
-      val center = Offset(
-        x = w * (spec.cx + spec.dx * sin(angle)),
-        y = h * (spec.cy + spec.dy * cos(angle * 0.85f)),
-      )
+      val cx = w * (spec.cx + spec.dx * sin(angle))
+      val cy = h * (spec.cy + spec.dy * cos(angle * 0.85f))
       val radius = (baseRadius * spec.scale).coerceAtLeast(120f)
-      val color = palette[idx]
-      drawCircle(
-        brush = Brush.radialGradient(
+      val color = paletteStates[idx].value
+      val slot = orbSlots[idx]
+      val brush = if (slot.brush != null && slot.lastColor == color && abs(slot.lastRadius - radius) < 0.5f) {
+        slot.brush!!
+      } else {
+        Brush.radialGradient(
           colors = listOf(
             color.copy(alpha = (color.alpha * spec.alpha).coerceIn(0.22f, 0.80f)),
             color.copy(alpha = (color.alpha * 0.25f).coerceIn(0.06f, 0.28f)),
             Color.Transparent,
           ),
-          center = center,
+          center = Offset.Zero,
           radius = radius,
-        ),
-        radius = radius,
-        center = center,
-      )
+        ).also {
+          slot.lastColor = color
+          slot.lastRadius = radius
+          slot.brush = it
+        }
+      }
+      translate(left = cx, top = cy) {
+        drawCircle(
+          brush = brush,
+          radius = radius,
+          center = Offset.Zero,
+        )
+      }
     }
 
     // Gentle bottom contrast veil so player controls and lyrics always read crisply
-    drawRect(
-      brush = Brush.verticalGradient(
-        colors = listOf(
-          Color.Transparent,
-          Color(0x33080406),
-          Color(0xBB080406),
-        ),
-      ),
-    )
+    drawRect(brush = veilBrush)
   }
 }
