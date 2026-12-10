@@ -5,7 +5,8 @@
       "namespace": "android_app",
       "package_name": "com.rhythmx.app",
       "sha256_cert_fingerprints": [
-        "CF:49:B9:D3:88:9C:49:69:99:DB:13:9E:91:7D:C4:AD:75:CE:DE:2F:50:B1:85:9D:2C:C6:EB:8B:53:BD:DA:EA"
+        "CF:49:B9:D3:88:9C:49:69:99:DB:13:9E:91:7D:C4:AD:75:CE:DE:2F:50:B1:85:9D:2C:C6:EB:8B:53:BD:DA:EA",
+        "D0:04:C9:BD:6E:BD:D5:DB:78:39:74:03:6F:54:4A:39:5F:18:45:79:99:80:50:B4:98:F1:44:A8:2E:C7:4D:0D"
       ]
     }
   }

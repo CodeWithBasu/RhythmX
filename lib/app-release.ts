@@ -21,17 +21,23 @@ const BASE_PUBLIC_URL = (process.env.NEXT_PUBLIC_BASE_URL || 'https://rhythm-x.v
   .replace(/\/+$/, '');
 
 export const LATEST_ANDROID_RELEASE: AppReleaseMetadata = {
-  latestVersionCode: 15,
-  latestVersionName: '2.3.1',
+  latestVersionCode: 16,
+  latestVersionName: '2.3.2',
   minRequiredVersionCode: 1,
-  releasedAt: '2026-12-09',
-  apkSizeLabel: '27.1 MB',
-  apkSha256: '59bfc12e9c7c921c6b89e551cb8b18c73ceeecedf23a3bc83ccc8e5d75a60be1',
+  releasedAt: '2026-12-10',
+  apkSizeLabel: '4.4 MB',
+  apkSha256: '63d864299a789c7a356f7923258bbf30d2c414909316b9efc79ed6629162eba6',
   apkUrl: `${BASE_PUBLIC_URL}/downloads/RhythmX.apk`,
   downloadPageUrl: `${BASE_PUBLIC_URL}/listen`,
   summary:
-    'Scheduled Google Play Store Launch Countdown (Jan 1 – Feb 11 Maa Saraswati Puja) notifications plus full v2.3.0 security, rate-limit, and 120Hz performance upgrades.',
+    'R8 release-signed build (`v2.3.2`, 4.4 MB) with Uptodown & Direct distribution hardening plus scheduled Jan 1 – Feb 11 Saraswati Puja Play Store launch countdown.',
   sections: [
+    {
+      title: 'What\'s New in v2.3.2',
+      items: [
+        'Release-Signed & R8 Shrunk Binary (4.4 MB): Built with persistent production release keystore (`isDebuggable=false`, resource shrinking, and App Links fingerprint verification) ready for Uptodown & Direct install.',
+      ],
+    },
     {
       title: 'What\'s New in v2.3.1',
       items: [
