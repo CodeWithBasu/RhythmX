@@ -21,17 +21,23 @@ const BASE_PUBLIC_URL = (process.env.NEXT_PUBLIC_BASE_URL || 'https://rhythm-x.v
   .replace(/\/+$/, '');
 
 export const LATEST_ANDROID_RELEASE: AppReleaseMetadata = {
-  latestVersionCode: 16,
-  latestVersionName: '2.3.2',
+  latestVersionCode: 17,
+  latestVersionName: '2.3.3',
   minRequiredVersionCode: 1,
   releasedAt: '2026-12-10',
   apkSizeLabel: '4.4 MB',
-  apkSha256: '63d864299a789c7a356f7923258bbf30d2c414909316b9efc79ed6629162eba6',
+  apkSha256: '965b88b56c55add140b10fbc1740d0f389d00f596fbc4b73c613a931afc021f1',
   apkUrl: `${BASE_PUBLIC_URL}/downloads/RhythmX.apk`,
   downloadPageUrl: `${BASE_PUBLIC_URL}/listen`,
   summary:
-    'R8 release-signed build (`v2.3.2`, 4.4 MB) with Uptodown & Direct distribution hardening plus scheduled Jan 1 – Feb 11 Saraswati Puja Play Store launch countdown.',
+    'Release stability hotfix (`v2.3.3`, 4.4 MB): Preserves Room/WorkManager startup constructors under R8 optimization for crash-free release installs on Android 15/16 & Samsung One UI.',
   sections: [
+    {
+      title: 'What\'s New in v2.3.3',
+      items: [
+        'Release Build Startup Fix: Added explicit R8/ProGuard keep rules for WorkManager Room (`WorkDatabase_Impl`) and `AndroidViewModel` constructors, verified crash-free on live Android emulator.',
+      ],
+    },
     {
       title: 'What\'s New in v2.3.2',
       items: [

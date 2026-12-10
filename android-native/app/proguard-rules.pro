@@ -20,7 +20,15 @@
     kotlinx.serialization.KSerializer serializer(...);
 }
 
-# Keep WorkManager workers, receivers & Media3 components
+# Keep WorkManager workers, Room WorkDatabase_Impl constructor (required under R8 full mode), receivers & Media3 components
+-keep class * extends androidx.room.RoomDatabase {
+    void <init>();
+}
+-keep class androidx.work.impl.WorkDatabase_Impl { *; }
+-keepclassmembers class * extends androidx.room.RoomDatabase$Migration { *; }
+-keepclassmembers class * extends androidx.lifecycle.AndroidViewModel {
+    <init>(android.app.Application);
+}
 -keep class com.rhythmx.app.notifications.** { *; }
 -keep class com.rhythmx.app.audio.PlaybackService { *; }
 -keep class com.rhythmx.app.audio.SpectrumAnd8DAudioProcessor { *; }
