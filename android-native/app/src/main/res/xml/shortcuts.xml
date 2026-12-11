@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <capability android:name="actions.intent.PLAY_MEDIA">
+        <intent
+            android:action="android.media.action.MEDIA_PLAY_FROM_SEARCH"
+            android:targetClass="com.rhythmx.app.MainActivity"
+            android:targetPackage="com.rhythmx.app">
+            <parameter
+                android:name="mediaObject.name"
+                android:key="query" />
+        </intent>
+    </capability>
+
+    <shortcut
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher_round"
+        android:shortcutId="voice_dj"
+        android:shortcutLongLabel="@string/shortcut_voice_long"
+        android:shortcutShortLabel="@string/shortcut_voice_short">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:data="rhythmx://voice"
+            android:targetClass="com.rhythmx.app.MainActivity"
+            android:targetPackage="com.rhythmx.app" />
+    </shortcut>
+
+    <shortcut
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher_round"
+        android:shortcutId="music_flow"
+        android:shortcutLongLabel="@string/shortcut_flow_long"
+        android:shortcutShortLabel="@string/shortcut_flow_short">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:data="rhythmx://flow"
+            android:targetClass="com.rhythmx.app.MainActivity"
+            android:targetPackage="com.rhythmx.app" />
+    </shortcut>
+
+    <shortcut
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher_round"
+        android:shortcutId="listen_together"
+        android:shortcutLongLabel="@string/shortcut_party_long"
+        android:shortcutShortLabel="@string/shortcut_party_short">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:data="rhythmx://party"
+            android:targetClass="com.rhythmx.app.MainActivity"
+            android:targetPackage="com.rhythmx.app" />
+    </shortcut>
+</shortcuts>

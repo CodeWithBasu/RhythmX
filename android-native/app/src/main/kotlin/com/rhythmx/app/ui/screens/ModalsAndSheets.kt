@@ -1,13 +1,24 @@
 package com.rhythmx.app.ui.screens
 
+import android.Manifest
 import android.app.Activity
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Bundle
+import android.speech.RecognitionListener
+import android.speech.RecognizerIntent
+import android.speech.SpeechRecognizer
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -45,6 +56,7 @@ import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.Extension
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -70,8 +82,11 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -79,19 +94,23 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.DialogProperties
+import androidx.core.content.ContextCompat
 import com.rhythmx.app.BuildConfig
 import com.rhythmx.app.data.AuthManager
 import com.rhythmx.app.data.AuthUserSnapshot
@@ -314,6 +333,24 @@ fun RhythmXModalsHost(
       onNotNow = vm::dismissNotificationConsentDialog,
       onAllow = onRequestNotificationPermission,
     )
+  }
+
+  if (modals.showVoiceAssistantSheet) {
+    ModalBottomSheet(
+      onDismissRequest = vm::closeVoiceAssistantSheet,
+      sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+      containerColor = RhythmSurface,
+      contentColor = Color.White,
+    ) {
+      VoiceAssistantSheetContent(
+        accentColor = accentColor,
+        onExecuteCommand = { spoken ->
+          vm.closeVoiceAssistantSheet()
+          vm.executeVoiceCommand(spoken)
+        },
+        onClose = vm::closeVoiceAssistantSheet,
+      )
+    }
   }
 
   modals.availableAppUpdate?.let { updateInfo ->
@@ -2320,5 +2357,260 @@ private fun AppUpdateAvailableDialog(
         }
       }
     }
+  }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun VoiceAssistantSheetContent(
+  accentColor: Color,
+  onExecuteCommand: (String) -> Unit,
+  onClose: () -> Unit,
+) {
+  val context = LocalContext.current
+  var isListening by remember { mutableStateOf(false) }
+  var partialText by remember { mutableStateOf("") }
+  var statusText by remember { mutableStateOf("Tap mic and speak naturally") }
+  var rmsLevel by remember { mutableFloatStateOf(0f) }
+  var typedCommand by remember { mutableStateOf("") }
+  var recognizerRef by remember { mutableStateOf<SpeechRecognizer?>(null) }
+
+  val animRms by animateFloatAsState(
+    targetValue = if (isListening) rmsLevel.coerceIn(0.15f, 1f) else 0.08f,
+    animationSpec = tween(durationMillis = 110),
+    label = "voiceRms",
+  )
+
+  val fallbackLauncher = rememberLauncherForActivityResult(
+    ActivityResultContracts.StartActivityForResult(),
+  ) { res ->
+    val spoken = res.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
+    if (!spoken.isNullOrBlank()) {
+      onExecuteCommand(spoken)
+    }
+  }
+
+  fun startDirectRecognizer() {
+    if (!SpeechRecognizer.isRecognitionAvailable(context)) {
+      val fallbackIntent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+        putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+        putExtra(RecognizerIntent.EXTRA_PROMPT, "Speak a song, mood, or RhythmX command")
+      }
+      runCatching { fallbackLauncher.launch(fallbackIntent) }
+        .onFailure { statusText = "Speech service unavailable — use quick commands below" }
+      return
+    }
+
+    runCatching {
+      recognizerRef?.destroy()
+      val sr = SpeechRecognizer.createSpeechRecognizer(context)
+      recognizerRef = sr
+      sr.setRecognitionListener(object : RecognitionListener {
+        override fun onReadyForSpeech(params: Bundle?) {
+          isListening = true
+          statusText = "Listening…"
+        }
+
+        override fun onBeginningOfSpeech() {
+          statusText = "Hearing your voice…"
+        }
+
+        override fun onRmsChanged(rmsdB: Float) {
+          rmsLevel = ((rmsdB + 2f) / 12f).coerceIn(0.1f, 1f)
+        }
+
+        override fun onBufferReceived(buffer: ByteArray?) {}
+
+        override fun onEndOfSpeech() {
+          isListening = false
+          statusText = "Processing command…"
+        }
+
+        override fun onError(error: Int) {
+          isListening = false
+          rmsLevel = 0f
+          statusText = when (error) {
+            SpeechRecognizer.ERROR_NO_MATCH,
+            SpeechRecognizer.ERROR_SPEECH_TIMEOUT, -> "Didn't catch that — tap mic to try again"
+            SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "Microphone permission needed"
+            else -> "Tap mic again or type a command below"
+          }
+        }
+
+        override fun onResults(results: Bundle?) {
+          isListening = false
+          val text = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()
+          if (!text.isNullOrBlank()) {
+            onExecuteCommand(text)
+          } else {
+            statusText = "No speech recognized — tap mic to try again"
+          }
+        }
+
+        override fun onPartialResults(partialResults: Bundle?) {
+          val partial = partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()
+          if (!partial.isNullOrBlank()) {
+            partialText = partial
+          }
+        }
+
+        override fun onEvent(eventType: Int, params: Bundle?) {}
+      })
+
+      val recIntent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+        putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+        putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+        putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+      }
+      isListening = true
+      partialText = ""
+      sr.startListening(recIntent)
+    }.onFailure {
+      isListening = false
+      statusText = "Tap a quick command or enter song below"
+    }
+  }
+
+  val permLauncher = rememberLauncherForActivityResult(
+    ActivityResultContracts.RequestPermission(),
+  ) { granted ->
+    if (granted) startDirectRecognizer() else statusText = "Allow Microphone to use Voice DJ"
+  }
+
+  fun triggerMic() {
+    if (isListening) {
+      recognizerRef?.stopListening()
+      isListening = false
+      return
+    }
+    val hasMic = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+    if (hasMic) {
+      startDirectRecognizer()
+    } else {
+      permLauncher.launch(Manifest.permission.RECORD_AUDIO)
+    }
+  }
+
+  LaunchedEffect(Unit) {
+    val hasMic = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+    if (hasMic && SpeechRecognizer.isRecognitionAvailable(context)) {
+      startDirectRecognizer()
+    }
+  }
+
+  DisposableEffect(Unit) {
+    onDispose {
+      runCatching { recognizerRef?.destroy() }
+      recognizerRef = null
+    }
+  }
+
+  Column(
+    modifier = Modifier
+      .fillMaxWidth()
+      .padding(horizontal = 22.dp, vertical = 14.dp),
+    horizontalAlignment = Alignment.CenterHorizontally,
+    verticalArrangement = Arrangement.spacedBy(14.dp),
+  ) {
+    Row(
+      modifier = Modifier.fillMaxWidth(),
+      horizontalArrangement = Arrangement.SpaceBetween,
+      verticalAlignment = Alignment.CenterVertically,
+    ) {
+      Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = accentColor, modifier = Modifier.size(18.dp))
+        Text("RhythmX Voice AI DJ", color = Color.White, fontWeight = FontWeight.ExtraBold, fontSize = 18.sp)
+      }
+      IconButton(onClick = onClose) {
+        Icon(Icons.Rounded.Close, contentDescription = "Close", tint = Color.White.copy(alpha = 0.72f))
+      }
+    }
+
+    Box(
+      modifier = Modifier
+        .size(136.dp)
+        .clickable { triggerMic() },
+      contentAlignment = Alignment.Center,
+    ) {
+      Canvas(modifier = Modifier.size(136.dp)) {
+        val center = Offset(size.width / 2f, size.height / 2f)
+        val baseR = size.minDimension * 0.30f
+        for (ring in 1..3) {
+          val radius = baseR + ring * (14f + animRms * 18f)
+          val ringAlpha = (0.36f - ring * 0.09f) * (0.5f + animRms)
+          drawCircle(
+            color = accentColor.copy(alpha = ringAlpha.coerceIn(0.05f, 0.55f)),
+            radius = radius,
+            center = center,
+            style = Stroke(width = 2.5f),
+          )
+        }
+      }
+
+      Box(
+        modifier = Modifier
+          .size(68.dp)
+          .clip(CircleShape)
+          .background(
+            Brush.linearGradient(
+              listOf(accentColor, Color(0xFF9333EA)),
+            ),
+          )
+          .border(1.5.dp, Color.White.copy(alpha = 0.3f), CircleShape),
+        contentAlignment = Alignment.Center,
+      ) {
+        Icon(
+          imageVector = Icons.Rounded.Mic,
+          contentDescription = "Tap to Speak",
+          tint = Color.White,
+          modifier = Modifier.size(30.dp),
+        )
+      }
+    }
+
+    Text(
+      text = if (partialText.isNotBlank()) "\"$partialText\"" else statusText,
+      color = if (partialText.isNotBlank()) Color.White else Color.White.copy(alpha = 0.76f),
+      fontSize = 14.sp,
+      fontWeight = if (partialText.isNotBlank()) FontWeight.Bold else FontWeight.Medium,
+      textAlign = TextAlign.Center,
+    )
+
+    OutlinedTextField(
+      value = typedCommand,
+      onValueChange = { typedCommand = it },
+      placeholder = { Text("Or type: \"Play Alfaaz\", \"Turn on 8D\"…", fontSize = 12.sp) },
+      singleLine = true,
+      trailingIcon = {
+        if (typedCommand.isNotBlank()) {
+          IconButton(onClick = { onExecuteCommand(typedCommand) }) {
+            Icon(Icons.AutoMirrored.Rounded.Send, contentDescription = "Run command", tint = accentColor)
+          }
+        }
+      },
+      shape = CircleShape,
+      modifier = Modifier.fillMaxWidth(),
+    )
+
+    FlowRow(
+      modifier = Modifier.fillMaxWidth(),
+      horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+      verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+      listOf("Play Alfaaz", "Turn on 8D Audio", "Play Relax Mix", "Open Visualizer").forEach { chip ->
+        Box(
+          modifier = Modifier
+            .clip(CircleShape)
+            .background(Color.White.copy(alpha = 0.08f))
+            .border(1.dp, Color.White.copy(alpha = 0.14f), CircleShape)
+            .clickable { onExecuteCommand(chip) }
+            .padding(horizontal = 12.dp, vertical = 7.dp),
+        ) {
+          Text(chip, color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+        }
+      }
+    }
+
+    Spacer(Modifier.height(10.dp))
   }
 }

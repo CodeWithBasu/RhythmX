@@ -31,6 +31,7 @@
 }
 -keep class com.rhythmx.app.notifications.** { *; }
 -keep class com.rhythmx.app.audio.PlaybackService { *; }
+-keep class com.rhythmx.app.audio.PlaybackService$* { *; }
 -keep class com.rhythmx.app.audio.SpectrumAnd8DAudioProcessor { *; }
 
 -dontwarn okhttp3.**

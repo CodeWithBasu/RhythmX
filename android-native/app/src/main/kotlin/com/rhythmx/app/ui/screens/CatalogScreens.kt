@@ -75,6 +75,7 @@ import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
+import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.People
@@ -483,6 +484,8 @@ fun HomeScreen(
   onOpenSettings: () -> Unit,
   onOpenAuth: () -> Unit,
   onOpenFlow: () -> Unit = {},
+  onOpenVoiceAssistant: () -> Unit = {},
+  modifier: Modifier = Modifier,
 ) {
   val mergedHomeCatalog = remember(songs, savedArtistTracks, followedArtists) {
     if (followedArtists.isEmpty()) songs else (savedArtistTracks + songs).distinctBy { it.songKey }
@@ -707,6 +710,29 @@ fun HomeScreen(
               Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = themeColors.accent, modifier = Modifier.size(14.dp))
               Text(
                 text = "Flow",
+                color = Color.White,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Bold,
+              )
+            }
+          }
+
+          Box(
+            modifier = Modifier
+              .clip(RoundedCornerShape(14.dp))
+              .background(
+                Brush.horizontalGradient(
+                  listOf(Color(0xFF9333EA).copy(alpha = 0.28f), RhythmRose.copy(alpha = 0.28f)),
+                ),
+              )
+              .border(1.dp, Color(0xFFA855F7).copy(alpha = 0.55f), RoundedCornerShape(14.dp))
+              .clickable(onClick = onOpenVoiceAssistant)
+              .padding(horizontal = 13.dp, vertical = 8.dp),
+          ) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+              Icon(Icons.Rounded.Mic, contentDescription = "Voice DJ", tint = Color(0xFFFDA4AF), modifier = Modifier.size(14.dp))
+              Text(
+                text = "Voice DJ",
                 color = Color.White,
                 fontSize = 13.sp,
                 fontWeight = FontWeight.Bold,
@@ -1069,6 +1095,7 @@ fun SearchScreen(
   onRecordSearch: (String) -> Unit,
   onRemoveSearch: (String) -> Unit,
   onClearSearches: () -> Unit,
+  onOpenVoiceAssistant: () -> Unit = {},
 ) {
   var query by rememberSaveable { mutableStateOf("") }
 
@@ -1159,9 +1186,14 @@ fun SearchScreen(
           placeholder = { Text("Search songs, artists, moods...", color = Color.White.copy(alpha = 0.55f)) },
           leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, tint = Color.White.copy(alpha = 0.7f)) },
           trailingIcon = {
-            if (query.isNotEmpty()) {
-              IconButton(onClick = { query = "" }) {
-                Icon(Icons.Rounded.Clear, contentDescription = "Clear", tint = Color.White)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+              if (query.isNotEmpty()) {
+                IconButton(onClick = { query = "" }) {
+                  Icon(Icons.Rounded.Clear, contentDescription = "Clear", tint = Color.White)
+                }
+              }
+              IconButton(onClick = onOpenVoiceAssistant) {
+                Icon(Icons.Rounded.Mic, contentDescription = "Voice Search", tint = RhythmRose)
               }
             }
           },

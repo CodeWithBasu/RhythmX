@@ -26,6 +26,8 @@ import com.rhythmx.app.model.SongDto
 import java.util.Calendar
 import java.util.TimeZone
 import com.rhythmx.app.model.TrackRanking
+import com.rhythmx.app.model.VoiceCommandAction
+import com.rhythmx.app.model.VoiceCommandPlanner
 import com.rhythmx.app.model.categorizeSongs
 import com.rhythmx.app.model.extractPartyRoomId
 import com.rhythmx.app.model.formatCompactCount
@@ -528,5 +530,41 @@ class CoreUtilsTest {
 
     // Past 7-day grace window -> inactive again
     assertNull(PlayLaunchCountdownPlanner.buildScheduledMessage(millisIst(2027, Calendar.FEBRUARY, 25)))
+  }
+
+  @Test
+  fun `VoiceCommandPlanner parses assistant queries, 8D controls, moods, and Hinglish requests cleanly`() {
+    assertEquals(
+      VoiceCommandAction.PlaySearch("Alfaaz"),
+      VoiceCommandPlanner.parse("Play Alfaaz on RhythmX"),
+    )
+    assertEquals(
+      VoiceCommandAction.PlaySearch("Lover Diljit Dosanjh"),
+      VoiceCommandPlanner.parse("play Lover in rhythmx", artistHint = "Diljit Dosanjh"),
+    )
+    assertEquals(
+      VoiceCommandAction.PlaySearch("Barsaat"),
+      VoiceCommandPlanner.parse("Chala do Barsaat song"),
+    )
+    assertEquals(
+      VoiceCommandAction.Toggle8D(true),
+      VoiceCommandPlanner.parse("Turn on 8D audio"),
+    )
+    assertEquals(
+      VoiceCommandAction.Toggle8D(false),
+      VoiceCommandPlanner.parse("Disable 8D mode"),
+    )
+    assertEquals(
+      VoiceCommandAction.Control("next"),
+      VoiceCommandPlanner.parse("Skip song"),
+    )
+    assertEquals(
+      VoiceCommandAction.OpenMode("visualizer"),
+      VoiceCommandPlanner.parse("Show visualizer"),
+    )
+    assertEquals(
+      VoiceCommandAction.PlayMood(HomeCategory.RELAX),
+      VoiceCommandPlanner.parse("Play Relax Mix"),
+    )
   }
 }

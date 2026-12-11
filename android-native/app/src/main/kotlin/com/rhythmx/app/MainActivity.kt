@@ -327,6 +327,7 @@ private fun RhythmXRootApp(
                 isDockCollapsed = false
                 vm.selectTab(AppTab.MUSIC_FLOW)
               },
+              onOpenVoiceAssistant = vm::openVoiceAssistantSheet,
             )
           }
 
@@ -361,6 +362,7 @@ private fun RhythmXRootApp(
               onRecordSearch = vm::recordRecentSearch,
               onRemoveSearch = vm::removeRecentSearch,
               onClearSearches = vm::clearRecentSearches,
+              onOpenVoiceAssistant = vm::openVoiceAssistantSheet,
             )
           }
 

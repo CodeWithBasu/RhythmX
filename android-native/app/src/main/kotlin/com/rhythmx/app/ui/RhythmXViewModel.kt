@@ -2,6 +2,7 @@ package com.rhythmx.app.ui
 
 import android.app.Activity
 import android.app.Application
+import android.app.SearchManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -10,6 +11,7 @@ import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.Uri
 import android.os.Bundle
+import android.provider.MediaStore
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import androidx.lifecycle.AndroidViewModel
@@ -53,7 +55,10 @@ import com.rhythmx.app.model.PlayerViewMode
 import com.rhythmx.app.model.RhythmBackupPayload
 import com.rhythmx.app.model.SongDto
 import com.rhythmx.app.model.TrackInsights
+import com.rhythmx.app.model.TrackRanking
 import com.rhythmx.app.model.VisualizerTheme
+import com.rhythmx.app.model.VoiceCommandAction
+import com.rhythmx.app.model.VoiceCommandPlanner
 import com.rhythmx.app.model.categorizeSongs
 import com.rhythmx.app.model.extractPartyRoomId
 import com.rhythmx.app.notifications.RhythmNotifications
@@ -197,6 +202,7 @@ data class AppModalsSlice(
   val appUpdateTotalBytes: Long = 0L,
   val downloadedApkPath: String? = null,
   val showNotificationConsentDialog: Boolean = false,
+  val showVoiceAssistantSheet: Boolean = false,
 )
 
 data class AudioSettingsSlice(
@@ -365,6 +371,7 @@ class RhythmXViewModel(application: Application) : AndroidViewModel(application)
   private var clockCalibrationJob: Job? = null
   private var lastArtworkPalette: List<Rgb> = emptyList()
   private var toastJob: Job? = null
+  private var voiceSearchJob: Job? = null
   private var connectivityCallback: ConnectivityManager.NetworkCallback? = null
   private val partySyncMutex = Mutex()
   private val retriedStreamKeys = HashSet<String>()
@@ -2416,7 +2423,157 @@ class RhythmXViewModel(application: Application) : AndroidViewModel(application)
     }
   }
 
+  fun openVoiceAssistantSheet() {
+    _modals.update { it.copy(showVoiceAssistantSheet = true) }
+  }
+
+  fun closeVoiceAssistantSheet() {
+    _modals.update { it.copy(showVoiceAssistantSheet = false) }
+  }
+
+  fun executeVoiceCommand(
+    rawQuery: String,
+    artistHint: String? = null,
+    moodHint: String? = null,
+  ) {
+    when (val action = VoiceCommandPlanner.parse(rawQuery, artistHint, moodHint)) {
+      is VoiceCommandAction.Toggle8D -> {
+        if (_playback.value.is8DEnabled != action.enable) {
+          toggle8DMode()
+        } else {
+          showToast(if (action.enable) "8D Spatial Orbit is already ON" else "Stereo Standard active")
+        }
+      }
+
+      is VoiceCommandAction.Control -> {
+        when (action.command) {
+          "pause" -> {
+            controller?.pause()
+            showToast("Paused")
+          }
+          "resume" -> {
+            val pool = allKnownSongs()
+            if (_playback.value.currentSong == null && pool.isNotEmpty()) {
+              playSong(pool.first(), pool, openExpanded = true)
+            } else {
+              controller?.play()
+              showToast("Resumed playback")
+            }
+          }
+          "next" -> skipNext()
+          "previous" -> skipPrevious()
+          "shuffle" -> {
+            val pool = allKnownSongs()
+            if (pool.isNotEmpty()) {
+              val shuffled = pool.shuffled()
+              playSong(shuffled.first(), shuffled, openExpanded = true)
+              showToast("Playing Shuffled Mix")
+            }
+          }
+          "mute" -> if (!_playback.value.isMuted) toggleMute()
+          "unmute" -> if (_playback.value.isMuted) toggleMute()
+        }
+      }
+
+      is VoiceCommandAction.OpenMode -> {
+        when (action.target) {
+          "visualizer" -> {
+            setPlayerViewMode(PlayerViewMode.VISUALIZER)
+            if (_playback.value.currentSong != null) expandPlayer()
+            showToast("Visualizer Mode")
+          }
+          "lyrics" -> {
+            setPlayerViewMode(PlayerViewMode.LYRICS)
+            if (_playback.value.currentSong != null) expandPlayer()
+            showToast("Synced Lyrics View")
+          }
+          "party" -> {
+            collapsePlayer()
+            selectTab(AppTab.LISTEN_TOGETHER)
+          }
+          "flow" -> {
+            collapsePlayer()
+            selectTab(AppTab.MUSIC_FLOW)
+          }
+          "downloads" -> {
+            collapsePlayer()
+            selectTab(AppTab.DOWNLOADS)
+          }
+        }
+      }
+
+      is VoiceCommandAction.PlayMood -> {
+        val pool = categorizeSongs(allKnownSongs(), action.category).ifEmpty { allKnownSongs() }
+        selectHomeCategory(action.category)
+        selectTab(AppTab.HOME)
+        if (pool.isNotEmpty()) {
+          val picked = pool.shuffled()
+          playSong(picked.first(), picked, openExpanded = true)
+          showToast("Playing ${action.category.label} Mix")
+        } else {
+          showToast("Opened ${action.category.label}")
+        }
+      }
+
+      is VoiceCommandAction.PlaySearch -> {
+        val searchQ = action.query.trim()
+        if (searchQ.isBlank()) {
+          val pool = allKnownSongs()
+          if (pool.isNotEmpty()) {
+            val picked = pool.shuffled()
+            playSong(picked.first(), picked, openExpanded = true)
+            showToast("Playing \"${picked.first().cleanTitle}\"")
+          }
+          return
+        }
+        voiceSearchJob?.cancel()
+        voiceSearchJob = viewModelScope.launch {
+          showToast("Finding \"$searchQ\"…")
+          val localPool = (allKnownSongs() + _catalog.value.homeWorldMix + _catalog.value.discoverResults)
+            .distinctBy { it.songKey }
+          val localMatches = localPool.filter {
+            it.cleanTitle.contains(searchQ, ignoreCase = true) ||
+              it.resolvedArtist.contains(searchQ, ignoreCase = true) ||
+              (it.mood?.contains(searchQ, ignoreCase = true) == true)
+          }
+          val remoteMatches = if (_catalog.value.isOnline) {
+            runCatching { api.searchUnlimitedCatalog(query = searchQ, limit = 15) }.getOrDefault(emptyList())
+          } else {
+            emptyList()
+          }
+          val ranked = TrackRanking.rankAndDeduplicate(
+            songs = localMatches + remoteMatches,
+            rawQuery = searchQ,
+          )
+          val best = ranked.firstOrNull()
+          if (best != null) {
+            playSong(best, ranked, openExpanded = true)
+            showToast("Playing \"${best.cleanTitle}\"")
+          } else {
+            selectTab(AppTab.SEARCH)
+            showToast("No direct match for \"$searchQ\" — check Discover")
+          }
+        }
+      }
+    }
+  }
+
   fun handleDeepLinkIntent(intent: Intent?) {
+    val action = intent?.action
+    if (action == MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH ||
+      action == "com.google.android.gms.actions.SEARCH_ACTION"
+    ) {
+      @Suppress("DEPRECATION")
+      val q = intent.getStringExtra(SearchManager.QUERY)
+        ?: intent.getStringExtra("query")
+        ?: intent.getStringExtra(MediaStore.EXTRA_MEDIA_TITLE)
+        ?: ""
+      @Suppress("DEPRECATION")
+      val artist = intent.getStringExtra(MediaStore.EXTRA_MEDIA_ARTIST)
+      executeVoiceCommand(rawQuery = q, artistHint = artist)
+      return
+    }
+
     val isInternalLaunch = intent?.data == null && intent?.scheme == null
     if (isInternalLaunch &&
       intent?.getBooleanExtra(PlaybackService.EXTRA_OPEN_PLAYER, false) == true &&
@@ -2458,6 +2615,19 @@ class RhythmXViewModel(application: Application) : AndroidViewModel(application)
       }
     }
     val data = intent?.data ?: return
+    if (data.scheme == "rhythmx") {
+      when (data.host) {
+        "voice" -> {
+          openVoiceAssistantSheet()
+          return
+        }
+        "flow" -> {
+          collapsePlayer()
+          selectTab(AppTab.MUSIC_FLOW)
+          return
+        }
+      }
+    }
     val partyParam = data.getQueryParameter("party")
       ?: extractPartyRoomId(data.toString())
     if (!partyParam.isNullOrBlank()) {
@@ -3349,6 +3519,7 @@ class RhythmXViewModel(application: Application) : AndroidViewModel(application)
     partyHeartbeatJob?.cancel()
     partyPollJob?.cancel()
     clockCalibrationJob?.cancel()
+    voiceSearchJob?.cancel()
     themeJob?.cancel()
     lyricsJob?.cancel()
     insightsJob?.cancel()

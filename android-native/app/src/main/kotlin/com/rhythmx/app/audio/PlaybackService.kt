@@ -6,11 +6,14 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
+import androidx.media3.common.MediaItem
+import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DataSourceBitmapLoader
@@ -25,20 +28,35 @@ import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.session.CacheBitmapLoader
 import androidx.media3.session.CommandButton
 import androidx.media3.session.DefaultMediaNotificationProvider
+import androidx.media3.session.LibraryResult
+import androidx.media3.session.MediaLibraryService
 import androidx.media3.session.MediaNotification
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import com.google.common.collect.ImmutableList
+import com.google.common.util.concurrent.Futures
+import com.google.common.util.concurrent.ListenableFuture
+import com.google.common.util.concurrent.SettableFuture
 import com.rhythmx.app.MainActivity
 import com.rhythmx.app.R
+import com.rhythmx.app.data.PreferencesStore
+import com.rhythmx.app.data.RhythmXApi
+import com.rhythmx.app.model.SongDto
+import com.rhythmx.app.model.TrackRanking
+import com.rhythmx.app.model.VoiceCommandPlanner
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 
 /**
- * Foreground-capable Media3 playback service providing background audio, lock-screen
- * controls, Now Bar / status bar pill notification integration, headset detach handling,
- * and shared DSP spectrum + 8D audio processing.
+ * Foreground-capable Media3 library service providing background audio, lock-screen
+ * controls, Now Bar / status bar pill notification integration, Google Assistant / Gemini /
+ * Android Auto browsable catalog + voice search playback, and shared DSP spectrum + 8D audio.
  */
 @OptIn(UnstableApi::class)
-class PlaybackService : MediaSessionService() {
+class PlaybackService : MediaLibraryService() {
 
   companion object {
     const val MEDIA_CHANNEL_ID = "rhythmx_media_playback_v2"
@@ -63,7 +81,10 @@ class PlaybackService : MediaSessionService() {
     }
   }
 
-  private var mediaSession: MediaSession? = null
+  private var mediaSession: MediaLibrarySession? = null
+  private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+  private val prefs by lazy { PreferencesStore(applicationContext) }
+  private val api by lazy { RhythmXApi(applicationContext) }
 
   override fun onCreate() {
     super.onCreate()
@@ -126,46 +147,267 @@ class PlaybackService : MediaSessionService() {
     })
     applyPreferences(this)
 
-    mediaSession = MediaSession.Builder(this, player)
+    mediaSession = MediaLibrarySession.Builder(this, player, RhythmXLibraryCallback())
       .setSessionActivity(createSessionActivityPendingIntent())
       .setBitmapLoader(CacheBitmapLoader(DataSourceBitmapLoader(this)))
-      .setCallback(object : MediaSession.Callback {
-        override fun onConnect(
-          session: MediaSession,
-          controller: MediaSession.ControllerInfo,
-        ): MediaSession.ConnectionResult {
-          val pkg = controller.packageName
-          val isTrusted =
-            pkg == packageName ||
-              pkg == "com.android.systemui" ||
-              pkg.startsWith("com.google.android.projection") ||
-              pkg.startsWith("com.samsung.") ||
-              controller.isTrusted
-          if (isTrusted) {
-            return super.onConnect(session, controller)
-          }
-          // Untrusted third-party apps only receive safe standard media transport commands
-          val safePlayerCommands = Player.Commands.Builder()
-            .addAll(
-              Player.COMMAND_PLAY_PAUSE,
-              Player.COMMAND_PREPARE,
-              Player.COMMAND_STOP,
-              Player.COMMAND_SEEK_TO_NEXT,
-              Player.COMMAND_SEEK_TO_PREVIOUS,
-              Player.COMMAND_GET_CURRENT_MEDIA_ITEM,
-              Player.COMMAND_GET_METADATA,
-            )
-            .build()
-          return MediaSession.ConnectionResult.AcceptedResultBuilder(session)
-            .setAvailableSessionCommands(androidx.media3.session.SessionCommands.EMPTY)
-            .setAvailablePlayerCommands(safePlayerCommands)
-            .build()
-        }
-      })
       .build()
   }
 
-  override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = mediaSession
+  override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaLibrarySession? = mediaSession
+
+  private fun cachedLibrarySongs(): List<SongDto> = (
+    prefs.loadDownloadedTracks() +
+      prefs.loadCachedCatalog() +
+      prefs.loadRecentTracks() +
+      prefs.loadLocalTracks() +
+      prefs.loadSavedArtistTracks()
+    ).distinctBy { it.songKey }
+
+  private fun songToLibraryItem(song: SongDto): MediaItem {
+    val artist = song.resolvedArtist.ifBlank { "RhythmX" }
+    val art = api.resolveUrl(song.imageUrl).takeIf { it.isNotBlank() }
+    val metaBuilder = MediaMetadata.Builder()
+      .setTitle(song.cleanTitle)
+      .setDisplayTitle(song.cleanTitle)
+      .setArtist(artist)
+      .setSubtitle(artist)
+      .setMediaType(MediaMetadata.MEDIA_TYPE_MUSIC)
+      .setIsPlayable(true)
+      .setIsBrowsable(false)
+    if (art != null) metaBuilder.setArtworkUri(Uri.parse(art))
+    val streamUrl = if (song.isLocal || song.id.startsWith("dl-")) song.url else api.resolveStreamUrl(song)
+    return MediaItem.Builder()
+      .setMediaId(song.songKey)
+      .setUri(streamUrl)
+      .setMediaMetadata(metaBuilder.build())
+      .build()
+  }
+
+  private fun folderMediaItem(id: String, title: String): MediaItem {
+    val meta = MediaMetadata.Builder()
+      .setTitle(title)
+      .setDisplayTitle(title)
+      .setMediaType(MediaMetadata.MEDIA_TYPE_FOLDER_MIXED)
+      .setIsPlayable(false)
+      .setIsBrowsable(true)
+      .build()
+    return MediaItem.Builder()
+      .setMediaId(id)
+      .setMediaMetadata(meta)
+      .build()
+  }
+
+  private suspend fun searchSongsForAssistant(query: String): List<SongDto> {
+    val cleanQuery = VoiceCommandPlanner.cleanSearchPhrase(query)
+    val localPool = cachedLibrarySongs()
+    val localMatches = if (cleanQuery.isBlank()) {
+      localPool
+    } else {
+      localPool.filter {
+        it.cleanTitle.contains(cleanQuery, ignoreCase = true) ||
+          it.resolvedArtist.contains(cleanQuery, ignoreCase = true) ||
+          (it.mood?.contains(cleanQuery, ignoreCase = true) == true)
+      }
+    }
+    val remoteMatches = if (cleanQuery.isBlank()) {
+      runCatching { api.fetchSongs() }.getOrDefault(emptyList())
+    } else {
+      runCatching { api.searchUnlimitedCatalog(query = cleanQuery, limit = 12) }.getOrDefault(emptyList())
+    }
+    return TrackRanking.rankAndDeduplicate(
+      songs = localMatches + remoteMatches,
+      rawQuery = cleanQuery,
+      limit = 20,
+    )
+  }
+
+  private inner class RhythmXLibraryCallback : MediaLibrarySession.Callback {
+    override fun onConnect(
+      session: MediaSession,
+      controller: MediaSession.ControllerInfo,
+    ): MediaSession.ConnectionResult {
+      val pkg = controller.packageName
+      val isTrusted =
+        pkg == packageName ||
+          pkg == "com.android.systemui" ||
+          pkg.startsWith("com.google.android.projection") ||
+          pkg.startsWith("com.google.android.googlequicksearchbox") ||
+          pkg.startsWith("com.google.android.apps.gsa") ||
+          pkg.startsWith("com.google.android.as") ||
+          pkg.startsWith("com.samsung.") ||
+          pkg.startsWith("com.amazon.dee.app") ||
+          controller.isTrusted
+      if (isTrusted) {
+        return super.onConnect(session, controller)
+      }
+      val safePlayerCommands = Player.Commands.Builder()
+        .addAll(
+          Player.COMMAND_PLAY_PAUSE,
+          Player.COMMAND_PREPARE,
+          Player.COMMAND_STOP,
+          Player.COMMAND_SEEK_TO_NEXT,
+          Player.COMMAND_SEEK_TO_PREVIOUS,
+          Player.COMMAND_GET_CURRENT_MEDIA_ITEM,
+          Player.COMMAND_GET_METADATA,
+        )
+        .build()
+      return MediaSession.ConnectionResult.AcceptedResultBuilder(session)
+        .setAvailableSessionCommands(androidx.media3.session.SessionCommands.EMPTY)
+        .setAvailablePlayerCommands(safePlayerCommands)
+        .build()
+    }
+
+    override fun onGetLibraryRoot(
+      session: MediaLibrarySession,
+      browser: MediaSession.ControllerInfo,
+      params: LibraryParams?,
+    ): ListenableFuture<LibraryResult<MediaItem>> =
+      Futures.immediateFuture(LibraryResult.ofItem(folderMediaItem("root", "RhythmX"), params))
+
+    override fun onGetChildren(
+      session: MediaLibrarySession,
+      browser: MediaSession.ControllerInfo,
+      parentId: String,
+      page: Int,
+      pageSize: Int,
+      params: LibraryParams?,
+    ): ListenableFuture<LibraryResult<ImmutableList<MediaItem>>> {
+      val safePageSize = pageSize.coerceIn(1, 50)
+      val offset = (page.coerceAtLeast(0)) * safePageSize
+      if (parentId == "root") {
+        val folders = listOf(
+          folderMediaItem("trending", "Trending & Hits"),
+          folderMediaItem("liked", "Liked Songs"),
+          folderMediaItem("recent", "Recently Played"),
+          folderMediaItem("downloads", "Offline Downloads"),
+          folderMediaItem("local", "Device Audio"),
+        )
+        val slice = folders.drop(offset).take(safePageSize)
+        return Futures.immediateFuture(LibraryResult.ofItemList(ImmutableList.copyOf(slice), params))
+      }
+
+      val future = SettableFuture.create<LibraryResult<ImmutableList<MediaItem>>>()
+      serviceScope.launch {
+        val songs = when (parentId) {
+          "liked" -> {
+            val likedIds = prefs.loadLikedIds()
+            cachedLibrarySongs().filter { it.songKey in likedIds }
+          }
+          "recent" -> prefs.loadRecentTracks()
+          "downloads" -> prefs.loadDownloadedTracks()
+          "local" -> prefs.loadLocalTracks()
+          else -> {
+            val cached = prefs.loadCachedCatalog()
+            cached.ifEmpty { runCatching { api.fetchSongs() }.getOrDefault(emptyList()) }
+          }
+        }
+        val items = songs.drop(offset).take(safePageSize).map(::songToLibraryItem)
+        future.set(LibraryResult.ofItemList(ImmutableList.copyOf(items), params))
+      }
+      return future
+    }
+
+    override fun onGetItem(
+      session: MediaLibrarySession,
+      browser: MediaSession.ControllerInfo,
+      mediaId: String,
+    ): ListenableFuture<LibraryResult<MediaItem>> {
+      val hit = cachedLibrarySongs().firstOrNull { it.songKey == mediaId || it.id == mediaId }
+      return if (hit != null) {
+        Futures.immediateFuture(LibraryResult.ofItem(songToLibraryItem(hit), null))
+      } else {
+        Futures.immediateFuture(LibraryResult.ofError(LibraryResult.RESULT_ERROR_BAD_VALUE))
+      }
+    }
+
+    override fun onSearch(
+      session: MediaLibrarySession,
+      browser: MediaSession.ControllerInfo,
+      query: String,
+      params: LibraryParams?,
+    ): ListenableFuture<LibraryResult<Void>> {
+      val future = SettableFuture.create<LibraryResult<Void>>()
+      serviceScope.launch {
+        val hits = searchSongsForAssistant(query)
+        session.notifySearchResultChanged(browser, query, hits.size, params)
+        future.set(LibraryResult.ofVoid())
+      }
+      return future
+    }
+
+    override fun onGetSearchResult(
+      session: MediaLibrarySession,
+      browser: MediaSession.ControllerInfo,
+      query: String,
+      page: Int,
+      pageSize: Int,
+      params: LibraryParams?,
+    ): ListenableFuture<LibraryResult<ImmutableList<MediaItem>>> {
+      val safePageSize = pageSize.coerceIn(1, 50)
+      val offset = (page.coerceAtLeast(0)) * safePageSize
+      val future = SettableFuture.create<LibraryResult<ImmutableList<MediaItem>>>()
+      serviceScope.launch {
+        val hits = searchSongsForAssistant(query).drop(offset).take(safePageSize).map(::songToLibraryItem)
+        future.set(LibraryResult.ofItemList(ImmutableList.copyOf(hits), params))
+      }
+      return future
+    }
+
+    override fun onAddMediaItems(
+      mediaSession: MediaSession,
+      controller: MediaSession.ControllerInfo,
+      mediaItems: List<MediaItem>,
+    ): ListenableFuture<List<MediaItem>> {
+      val allHaveUri = mediaItems.all { it.localConfiguration != null }
+      if (allHaveUri) {
+        return Futures.immediateFuture(mediaItems)
+      }
+      val future = SettableFuture.create<List<MediaItem>>()
+      serviceScope.launch {
+        val cached = cachedLibrarySongs()
+        val resolved = mutableListOf<MediaItem>()
+        for (item in mediaItems) {
+          if (item.localConfiguration != null) {
+            resolved += item
+            continue
+          }
+          val byId = cached.firstOrNull { it.songKey == item.mediaId || it.id == item.mediaId }
+          if (byId != null) {
+            resolved += songToLibraryItem(byId)
+            continue
+          }
+          val voiceQuery = item.requestMetadata.searchQuery
+            ?.takeIf { it.isNotBlank() }
+            ?: item.mediaMetadata.title?.toString()
+            ?: item.mediaId
+          if (voiceQuery.isNotBlank()) {
+            val hits = searchSongsForAssistant(voiceQuery)
+            if (hits.isNotEmpty()) {
+              resolved.addAll(hits.take(10).map(::songToLibraryItem))
+            }
+          }
+        }
+        if (resolved.isEmpty() && cached.isNotEmpty()) {
+          resolved.addAll(cached.take(10).map(::songToLibraryItem))
+        }
+        future.set(resolved)
+      }
+      return future
+    }
+
+    override fun onPlaybackResumption(
+      mediaSession: MediaSession,
+      controller: MediaSession.ControllerInfo,
+    ): ListenableFuture<MediaSession.MediaItemsWithStartPosition> {
+      val queue = (prefs.loadRecentTracks() + prefs.loadCachedCatalog())
+        .distinctBy { it.songKey }
+        .take(15)
+        .map(::songToLibraryItem)
+      return Futures.immediateFuture(
+        MediaSession.MediaItemsWithStartPosition(queue, 0, C.TIME_UNSET),
+      )
+    }
+  }
 
   override fun onTaskRemoved(rootIntent: Intent?) {
     val player = mediaSession?.player
@@ -175,6 +417,7 @@ class PlaybackService : MediaSessionService() {
   }
 
   override fun onDestroy() {
+    serviceScope.cancel()
     activePlayerRef = null
     effectsController.release()
     mediaSession?.run {

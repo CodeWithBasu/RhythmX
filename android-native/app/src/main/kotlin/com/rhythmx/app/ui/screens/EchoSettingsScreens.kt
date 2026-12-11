@@ -47,6 +47,7 @@ import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.Link
+import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Person
@@ -1452,6 +1453,42 @@ private fun EchoAiAndAlertsPage(
               ),
             )
           }
+        }
+      }
+    }
+
+    // Voice AI DJ, Google Assistant / Gemini & Samsung Bixby Setup Guide
+    Card(
+      shape = RoundedCornerShape(24.dp),
+      colors = CardDefaults.cardColors(containerColor = Color(0xD91A0B12)),
+      border = BorderStroke(0.75.dp, Color.White.copy(alpha = 0.08f)),
+    ) {
+      Column(modifier = Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+          Icon(Icons.Rounded.Mic, contentDescription = null, tint = accentColor, modifier = Modifier.size(18.dp))
+          Text("Voice AI, Bixby & Gemini Sync", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+        }
+        Text(
+          text = "RhythmX exports Android MEDIA_PLAY_FROM_SEARCH, Media3 MediaLibraryService browse/search, and App Actions shortcuts so external voice assistants and Android Auto can search & play songs.",
+          color = Color.White.copy(alpha = 0.68f),
+          fontSize = 12.sp,
+          lineHeight = 17.sp,
+        )
+        Text(
+          text = "Samsung Bixby Trick: Bixby's \"default service\" list is locked to Spotify/YouTube Music/Samsung Music servers. To make Bixby play RhythmX automatically:\n1. Open Bixby app -> Menu -> Quick commands -> (+)\n2. What you say: \"Play music\" (or \"Play RhythmX\")\n3. What Bixby does: Open app -> RhythmX, or ask Google Assistant/Gemini: \"Play <song> on RhythmX\".",
+          color = Color.White.copy(alpha = 0.56f),
+          fontSize = 11.sp,
+          lineHeight = 16.sp,
+        )
+        Button(
+          onClick = vm::openVoiceAssistantSheet,
+          shape = CircleShape,
+          colors = ButtonDefaults.buttonColors(containerColor = accentColor, contentColor = onAccentColor),
+          modifier = Modifier.fillMaxWidth(),
+        ) {
+          Icon(Icons.Rounded.Mic, contentDescription = null, modifier = Modifier.size(16.dp))
+          Spacer(Modifier.width(6.dp))
+          Text("Launch RhythmX Voice DJ", fontWeight = FontWeight.Bold, fontSize = 12.sp)
         }
       }
     }

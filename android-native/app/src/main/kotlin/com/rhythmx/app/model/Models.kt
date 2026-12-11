@@ -1256,3 +1256,126 @@ object PlayLaunchCountdownPlanner {
     )
   }
 }
+
+sealed interface VoiceCommandAction {
+  data class Toggle8D(val enable: Boolean) : VoiceCommandAction
+  data class Control(val command: String) : VoiceCommandAction
+  data class OpenMode(val target: String) : VoiceCommandAction
+  data class PlayMood(val category: HomeCategory) : VoiceCommandAction
+  data class PlaySearch(val query: String) : VoiceCommandAction
+}
+
+/**
+ * Deterministic voice command parser shared by Google Assistant / Gemini `MEDIA_PLAY_FROM_SEARCH`,
+ * Samsung Bixby Quick Commands, and the in-app RhythmX Voice AI DJ.
+ */
+object VoiceCommandPlanner {
+  private val LEADING_VERBS = Regex(
+    """^(?:please\s+|hey\s+rhythmx\s+|ok\s+|okay\s+)?(?:could\s+you\s+|can\s+you\s+)?(?:play|listen\s+to|put\s+on|stream|start|search\s+for|search|find|open|show|bajao|sunao|chalao|chala\s+do|lagao)\s+""",
+    RegexOption.IGNORE_CASE,
+  )
+  private val TRAILING_APP_NAMES = Regex(
+    """\s+(?:on|in|via|with|using|from)\s+(?:the\s+)?(?:rhythmx|rhythm\s*x|my\s+music\s+app|music\s+app)(?:\s+app)?$""",
+    RegexOption.IGNORE_CASE,
+  )
+  private val TRAILING_FILLER = Regex(
+    """\s+(?:song|track|music|please)$""",
+    RegexOption.IGNORE_CASE,
+  )
+
+  fun cleanSearchPhrase(raw: String): String {
+    var s = raw.trim().replace(Regex("""\s+"""), " ")
+    var changed = true
+    var guard = 0
+    while (changed && guard < 4) {
+      guard++
+      val prev = s
+      s = s.replace(LEADING_VERBS, "").replace(TRAILING_APP_NAMES, "").trim()
+      changed = s != prev
+    }
+    val trimmed = s.replace(TRAILING_FILLER, "").trim()
+    return trimmed.ifBlank { raw.trim() }
+  }
+
+  fun parse(
+    rawQuery: String,
+    artistHint: String? = null,
+    moodHint: String? = null,
+  ): VoiceCommandAction {
+    val normalized = rawQuery.trim().lowercase().replace(Regex("""\s+"""), " ")
+    if (normalized.isBlank() && !moodHint.isNullOrBlank()) {
+      resolveMood(moodHint)?.let { return VoiceCommandAction.PlayMood(it) }
+    }
+
+    if ("8d" in normalized) {
+      val off = listOf("off", "disable", "stop", "band", "stereo").any { it in normalized }
+      return VoiceCommandAction.Toggle8D(enable = !off)
+    }
+
+    when {
+      normalized in setOf("pause", "stop", "pause music", "stop music", "ruko") ->
+        return VoiceCommandAction.Control("pause")
+      normalized in setOf("resume", "play", "continue", "unpause", "play music") ->
+        return VoiceCommandAction.Control("resume")
+      listOf("next song", "skip song", "next track", "skip track", "agla", "next").any { normalized == it || normalized.startsWith("skip ") } ->
+        return VoiceCommandAction.Control("next")
+      listOf("previous song", "previous track", "last song", "pichla", "previous", "go back").any { normalized == it } ->
+        return VoiceCommandAction.Control("previous")
+      normalized == "shuffle" || "shuffle mode" in normalized ->
+        return VoiceCommandAction.Control("shuffle")
+      normalized == "mute" || "mute audio" in normalized ->
+        return VoiceCommandAction.Control("mute")
+      normalized == "unmute" || "unmute audio" in normalized ->
+        return VoiceCommandAction.Control("unmute")
+    }
+
+    when {
+      "visualizer" in normalized || "spectrum" in normalized ->
+        return VoiceCommandAction.OpenMode("visualizer")
+      "lyrics" in normalized && !normalized.startsWith("play ") ->
+        return VoiceCommandAction.OpenMode("lyrics")
+      "listen together" in normalized || "party room" in normalized || "watch party" in normalized ->
+        return VoiceCommandAction.OpenMode("party")
+      "flow music" in normalized || "music flow" in normalized || normalized == "flow" || normalized == "play flow" ->
+        return VoiceCommandAction.OpenMode("flow")
+      normalized == "downloads" || "open downloads" in normalized ->
+        return VoiceCommandAction.OpenMode("downloads")
+    }
+
+    val cleaned = cleanSearchPhrase(rawQuery)
+    val cleanedLower = cleaned.lowercase()
+    val explicitMoodMix = listOf("mix", "vibe", "mood", "playlist", "songs", "hits").any { it in normalized } ||
+      cleanedLower in setOf("workout", "feel good", "energized", "relief", "relax", "chill", "romance", "romantic", "party", "commute", "sad", "focus", "study", "sleep")
+    if (explicitMoodMix) {
+      resolveMood(cleanedLower)?.let { return VoiceCommandAction.PlayMood(it) }
+    }
+
+    val combined = buildString {
+      append(cleaned)
+      val cleanArtist = artistHint?.trim().orEmpty()
+      if (cleanArtist.isNotBlank() && !cleaned.contains(cleanArtist, ignoreCase = true)) {
+        append(' ')
+        append(cleanArtist)
+      }
+    }.trim()
+    return VoiceCommandAction.PlaySearch(combined)
+  }
+
+  private fun resolveMood(text: String): HomeCategory? {
+    val t = text.lowercase()
+    return when {
+      "workout" in t || "gym" in t -> HomeCategory.WORKOUT
+      "feel good" in t || "happy" in t -> HomeCategory.FEEL_GOOD
+      "energiz" in t || "pump" in t -> HomeCategory.ENERGIZED
+      "relief" in t -> HomeCategory.RELIEF
+      "relax" in t || "chill" in t || "lofi" in t -> HomeCategory.RELAX
+      "romanc" in t || "love" in t -> HomeCategory.ROMANCE
+      "party" in t || "dance" in t -> HomeCategory.PARTY
+      "commute" in t || "drive" in t || "travel" in t -> HomeCategory.COMMUTE
+      "sad" in t || "heartbreak" in t -> HomeCategory.SAD
+      "focus" in t || "study" in t || "work" in t -> HomeCategory.FOCUS
+      "sleep" in t || "night" in t -> HomeCategory.SLEEP
+      else -> null
+    }
+  }
+}

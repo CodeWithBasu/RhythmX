@@ -3,4 +3,10 @@
     <string name="app_name">RhythmX</string>
     <string name="media_notification_channel_name">Now Playing</string>
     <string name="server_client_id">726045183628-e41faml74bgci08qhog4gkc3eedhiq68.apps.googleusercontent.com</string>
+    <string name="shortcut_voice_short">Voice DJ</string>
+    <string name="shortcut_voice_long">Play music by voice</string>
+    <string name="shortcut_flow_short">Music Flow</string>
+    <string name="shortcut_flow_long">Open personalized Music Flow</string>
+    <string name="shortcut_party_short">Listen Together</string>
+    <string name="shortcut_party_long">Join or host a Listen Together room</string>
 </resources>

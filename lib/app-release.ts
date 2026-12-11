@@ -21,17 +21,24 @@ const BASE_PUBLIC_URL = (process.env.NEXT_PUBLIC_BASE_URL || 'https://rhythm-x.v
   .replace(/\/+$/, '');
 
 export const LATEST_ANDROID_RELEASE: AppReleaseMetadata = {
-  latestVersionCode: 18,
-  latestVersionName: '2.3.4',
+  latestVersionCode: 19,
+  latestVersionName: '2.3.5',
   minRequiredVersionCode: 1,
-  releasedAt: '2026-12-10',
-  apkSizeLabel: '4.4 MB',
-  apkSha256: '8bd3f387635197181e60f369ed0c26f39dab2955fbd5f31955b62b3be8fbae08',
+  releasedAt: '2026-12-11',
+  apkSizeLabel: '4.5 MB',
+  apkSha256: '7a884e753065eb00a5faa0b41702eb6ab0c77d7e1eae1fa3087c08a575a2b9ca',
   apkUrl: `${BASE_PUBLIC_URL}/downloads/RhythmX.apk`,
   downloadPageUrl: `${BASE_PUBLIC_URL}/listen`,
   summary:
-    'Butter-smooth visualizer update (`v2.3.4`, 4.4 MB): Fixes visualizer frame hitching during song changes with clean AudioProcessor flush & 120Hz hop interpolation, GPU DrawScope glow caching, and single-pass track transitions.',
+    'Voice AI DJ & Assistant Integration (`v2.3.5`, 4.5 MB): Adds Android `MEDIA_PLAY_FROM_SEARCH` voice routing, Media3 `MediaLibraryService` assistant/Android Auto browsing & search, App Actions `shortcuts.xml`, and an interactive Voice AI DJ Mic modal + Bixby Quick Command guide.',
   sections: [
+    {
+      title: 'What\'s New in v2.3.5',
+      items: [
+        'AI Assistant & Voice Search Sync: Upgraded playback engine to Media3 `MediaLibraryService`, exported `MEDIA_PLAY_FROM_SEARCH` voice intents + `shortcuts.xml` App Actions, and enabled hands-free voice queries (`Play <song> on RhythmX`) across Google Assistant, Gemini, and Android Auto.',
+        'RhythmX Voice AI DJ Modal & Bixby Setup: Added glowing live-decibel Voice AI Mic launcher on Home and Search (`Play Alfaaz`, `Turn on 8D Audio`, `Play Relax Mix`, `Open Visualizer`) plus a 1-tap Samsung Bixby Quick Command setup guide inside Settings > AI & Smart Alerts.',
+      ],
+    },
     {
       title: 'What\'s New in v2.3.4',
       items: [
