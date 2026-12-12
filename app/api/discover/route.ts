@@ -246,8 +246,8 @@ export async function GET(request: Request) {
           ];
     const resolvedQuery = rawQuery || categoryQueries.join(' • ');
     const cacheKey = rawQuery
-      ? `${rawQuery.toLowerCase()}::${limit}:v4`
-      : `cat:${category || 'trending'}::slot:${rotationSeed % 24}::${limit}:v4`;
+      ? `${rawQuery.toLowerCase()}::${limit}:v5`
+      : `cat:${category || 'trending'}::slot:${rotationSeed % 24}::${limit}:v5`;
 
     const edgeHeaders = {
       'Cache-Control': 'public, s-maxage=180, stale-while-revalidate=900',

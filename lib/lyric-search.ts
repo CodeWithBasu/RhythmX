@@ -809,35 +809,31 @@ export async function resolveTracksForLyricQuery<T extends RankableTrack>(params
 
   const topCandidates = candidates.slice(0, 3);
 
-  // Fast pass: check existing pool + query JioSaavn in parallel for top 3 candidates (~400-800ms total)
+  // Fast pass: check existing pool + query JioSaavn & RhythmX MongoDB catalog in parallel (~400-800ms total)
   const fastMatchesPerCand = await Promise.all(
-    topCandidates.map(async (cand): Promise<T[]> => {
+    topCandidates.map(async (cand, idx): Promise<T[]> => {
       const existingMatches = params.existingPool.filter((t) => doesTrackMatchCandidate(t, cand));
-      if (existingMatches.length > 0) return existingMatches;
+      if (existingMatches.length > 0 && idx > 0) return existingMatches;
 
       const queries = cand.artist && cand.searchQuery !== cand.title ? [cand.searchQuery, cand.title] : [cand.searchQuery];
-      const settled = await Promise.allSettled(
-        queries.map((q) => params.fetchSaavn(q, 5))
-      );
-      const flat = settled.flatMap((r) => (r.status === 'fulfilled' ? r.value : []));
-      return flat.filter((t) => doesTrackMatchCandidate(t, cand));
+      const [saavnSettled, catTracks] = await Promise.all([
+        Promise.allSettled(queries.map((q) => params.fetchSaavn(q, 5))),
+        idx < 2 && params.fetchCatalog ? params.fetchCatalog(cand.title).catch(() => [] as T[]) : Promise.resolve([] as T[]),
+      ]);
+      const saavnFlat = saavnSettled.flatMap((r) => (r.status === 'fulfilled' ? r.value : []));
+      const combined = [...existingMatches, ...catTracks, ...saavnFlat];
+      return combined.filter((t) => doesTrackMatchCandidate(t, cand));
     })
   );
 
-  // Only pay MongoDB / Audius fallback latency if fast Saavn pass yielded zero playable matches for top candidates
+  // Only pay Audius fallback latency if fast pass yielded zero playable matches for top candidates
   const totalFastHits = fastMatchesPerCand.reduce((acc, list) => acc + list.length, 0);
   if (totalFastHits === 0 && topCandidates.length > 0) {
     const leadCand = topCandidates[0];
-    const [catRes, audiusRes] = await Promise.allSettled([
-      params.fetchCatalog ? params.fetchCatalog(leadCand.title) : Promise.resolve([]),
-      params.fetchAudius(leadCand.searchQuery, 4),
-    ]);
-    const extra = [
-      ...(catRes.status === 'fulfilled' ? catRes.value : []),
-      ...(audiusRes.status === 'fulfilled' ? audiusRes.value : []),
-    ].filter((t) => doesTrackMatchCandidate(t, leadCand));
-    if (extra.length > 0) {
-      fastMatchesPerCand[0] = extra;
+    const audiusExtra = await params.fetchAudius(leadCand.searchQuery, 4).catch(() => []);
+    const matchingAudius = audiusExtra.filter((t) => doesTrackMatchCandidate(t, leadCand));
+    if (matchingAudius.length > 0) {
+      fastMatchesPerCand[0] = matchingAudius;
     }
   }
 
@@ -845,13 +841,24 @@ export async function resolveTracksForLyricQuery<T extends RankableTrack>(params
   const perCandidateTracks = topCandidates.map((cand, idx): T[] => {
     const poolForCand = fastMatchesPerCand[idx] || [];
     if (poolForCand.length === 0) return [];
+    const candArtistTokens = normalizeSearchTokens(cand.artist).filter((t) => t.length >= 2);
     const baseLyricScore = Math.max(920, 1650 - idx * 160 + Math.min(420, (cand.votes - 1) * 140));
     return poolForCand.map((track) => {
       const directTitleMatch = hasStrongTitleOrArtistMatch([track], clean);
       const showMatchedLyricBadge = !directTitleMatch || cand.source === 'lyrics_index';
+      // Prefer authentic tracks matching the resolved singer over unrelated JioSaavn cover uploaders
+      let artistBonus = 0;
+      if (candArtistTokens.length > 0) {
+        const trackMetaTokens = new Set(
+          normalizeSearchTokens(`${track.artist || ''} ${track.title || ''}`)
+        );
+        if (candArtistTokens.some((at) => trackMetaTokens.has(at))) {
+          artistBonus = 620;
+        }
+      }
       return {
         ...track,
-        lyricScore: Math.max(track.lyricScore ?? 0, baseLyricScore),
+        lyricScore: Math.max(track.lyricScore ?? 0, baseLyricScore + artistBonus),
         matchedLyric: showMatchedLyricBadge
           ? track.matchedLyric || cand.matchedLine || fallbackSnippet
           : track.matchedLyric ?? null,
