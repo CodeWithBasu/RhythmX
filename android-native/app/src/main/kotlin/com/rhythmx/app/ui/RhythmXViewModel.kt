@@ -1406,10 +1406,11 @@ class RhythmXViewModel(application: Application) : AndroidViewModel(application)
       }
     }
 
-    // 2. Worldwide Song Discovery
+    // 2. Worldwide Song Discovery (including middle-lyric matching)
     discoverJob = viewModelScope.launch {
       if (cleanQuery.length >= 2) {
-        delay(170)
+        val wordCount = cleanQuery.split(Regex("""\s+""")).count { it.isNotBlank() }
+        delay(if (wordCount >= 3) 260 else 160)
       }
       val tracks = runCatching {
         api.searchUnlimitedCatalog(query = cleanQuery, category = safeCat, limit = 24)
@@ -2548,7 +2549,8 @@ class RhythmXViewModel(application: Application) : AndroidViewModel(application)
           val best = ranked.firstOrNull()
           if (best != null) {
             playSong(best, ranked, openExpanded = true)
-            showToast("Playing \"${best.cleanTitle}\"")
+            val suffix = if (!best.matchedLyric.isNullOrBlank()) " (matched lyrics)" else ""
+            showToast("Playing \"${best.cleanTitle}\"$suffix")
           } else {
             selectTab(AppTab.SEARCH)
             showToast("No direct match for \"$searchQ\" — check Discover")

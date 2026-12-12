@@ -257,6 +257,33 @@ fun TrackPillRowCard(
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
       )
+      if (!song.matchedLyric.isNullOrBlank()) {
+        Spacer(Modifier.height(4.dp))
+        Row(
+          modifier = Modifier
+            .clip(CircleShape)
+            .background(Color(0x28F43F5E))
+            .border(1.dp, Color(0x55FB7185), CircleShape)
+            .padding(horizontal = 8.dp, vertical = 2.dp),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+          Icon(
+            imageVector = Icons.Rounded.AutoAwesome,
+            contentDescription = null,
+            tint = Color(0xFFFDA4AF),
+            modifier = Modifier.size(11.dp),
+          )
+          Text(
+            text = "Matched lyrics · \"${song.matchedLyric}\"",
+            color = Color(0xFFFFE4E6),
+            fontSize = 10.sp,
+            fontWeight = FontWeight.Medium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+          )
+        }
+      }
     }
 
     if (song.isExternal && onSaveToLibrary != null) {
@@ -1183,7 +1210,7 @@ fun SearchScreen(
         OutlinedTextField(
           value = query,
           onValueChange = { query = it },
-          placeholder = { Text("Search songs, artists, moods...", color = Color.White.copy(alpha = 0.55f)) },
+          placeholder = { Text("Search songs, artists, or any lyric line...", color = Color.White.copy(alpha = 0.55f)) },
           leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, tint = Color.White.copy(alpha = 0.7f)) },
           trailingIcon = {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1439,79 +1466,139 @@ fun SearchScreen(
         }
       }
 
-      item(key = "search-list-title") {
-        val totalMatches = if (query.isBlank()) filtered.size else filtered.size + externalMatches.size
-        Text(
-          text = if (query.isBlank()) "Suggested from Library" else "Library Matches (${filtered.size}) • Worldwide ($totalMatches)",
-          color = Color.White,
-          fontSize = 16.sp,
-          fontWeight = FontWeight.Bold,
-          modifier = Modifier.padding(start = 18.dp, end = 18.dp, top = 14.dp, bottom = 6.dp),
-        )
-      }
+      val hasLyricWorldHits = query.isNotBlank() && externalMatches.any { !it.matchedLyric.isNullOrBlank() }
 
-      items(filtered.distinctBy { it.songKey }, key = { "sr-${it.songKey}" }, contentType = { "song-row" }) { song ->
-        val key = song.songKey
-        TrackPillRowCard(
-          song = song,
-          isActive = currentSongKey == key,
+      if (hasLyricWorldHits) {
+        renderWorldwideSearchSection(
+          headerText = "Top Lyric & Worldwide Matches (${externalMatches.size})",
+          topPaddingDp = 14,
+          searchingLabel = "Searching lyrics...",
+          isDiscoverLoading = isDiscoverLoading,
+          externalMatches = externalMatches,
+          currentSongKey = currentSongKey,
           isPlaying = isPlaying,
-          isLiked = key in likedIds,
-          likeCount = likeCounts[key] ?: song.likesCount,
-          canManage = false,
-          showLikePill = !song.isExternal,
+          savedUrlSet = savedUrlSet,
+          savedTitleSet = savedTitleSet,
+          savingExternalKeys = savingExternalKeys,
           accentColor = themeColors.accent,
-          artUrl = resolveUrl(song.imageUrl).takeIf { it.isNotBlank() },
-          onPlay = {
-            if (query.isNotBlank()) onRecordSearch(query)
-            onPlaySong(song, filtered)
+          resolveUrl = resolveUrl,
+          onPlaySong = { song ->
+            onRecordSearch(query)
+            onPlaySong(song, externalMatches)
           },
-          onToggleLike = { onToggleLike(song) },
+          onSaveExternalTrack = onSaveExternalTrack,
         )
       }
 
-      if (query.isNotBlank() && (externalMatches.isNotEmpty() || isDiscoverLoading)) {
-        item(key = "world-search-header") {
-          Row(
-            modifier = Modifier.fillMaxWidth().padding(start = 18.dp, end = 18.dp, top = 16.dp, bottom = 6.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-          ) {
-            Text(
-              "Unlimited Worldwide Results (${externalMatches.size})",
-              color = Color(0xFFFDA4AF),
-              fontSize = 14.sp,
-              fontWeight = FontWeight.Bold,
-            )
-            if (isDiscoverLoading) {
-              Text("Searching...", color = Color.White.copy(alpha = 0.58f), fontSize = 11.sp)
-            }
-          }
+      if (query.isBlank() || filtered.isNotEmpty() || !hasLyricWorldHits) {
+        item(key = "search-list-title") {
+          val totalMatches = if (query.isBlank()) filtered.size else filtered.size + externalMatches.size
+          Text(
+            text = if (query.isBlank()) "Suggested from Library" else "Library Matches (${filtered.size}) • Worldwide ($totalMatches)",
+            color = Color.White,
+            fontSize = 16.sp,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier.padding(start = 18.dp, end = 18.dp, top = 14.dp, bottom = 6.dp),
+          )
         }
 
-        items(externalMatches.distinctBy { it.songKey }, key = { "ws-${it.songKey}" }, contentType = { "song-row" }) { song ->
+        items(filtered.distinctBy { it.songKey }, key = { "sr-${it.songKey}" }, contentType = { "song-row" }) { song ->
+          val key = song.songKey
           TrackPillRowCard(
             song = song,
-            isActive = currentSongKey == song.songKey,
+            isActive = currentSongKey == key,
             isPlaying = isPlaying,
-            isLiked = false,
-            likeCount = 0,
+            isLiked = key in likedIds,
+            likeCount = likeCounts[key] ?: song.likesCount,
             canManage = false,
-            showLikePill = false,
-            isSavedExternal = isDiscoverSongSaved(song, savedUrlSet, savedTitleSet),
-            isSavingExternal = song.songKey in savingExternalKeys,
+            showLikePill = !song.isExternal,
             accentColor = themeColors.accent,
             artUrl = resolveUrl(song.imageUrl).takeIf { it.isNotBlank() },
             onPlay = {
-              onRecordSearch(query)
-              onPlaySong(song, externalMatches)
+              if (query.isNotBlank()) onRecordSearch(query)
+              onPlaySong(song, filtered)
             },
-            onToggleLike = {},
-            onSaveToLibrary = { onSaveExternalTrack(song) },
+            onToggleLike = { onToggleLike(song) },
           )
         }
       }
+
+      if (query.isNotBlank() && !hasLyricWorldHits && (externalMatches.isNotEmpty() || isDiscoverLoading)) {
+        renderWorldwideSearchSection(
+          headerText = "Unlimited Worldwide Results (${externalMatches.size})",
+          topPaddingDp = 16,
+          searchingLabel = "Searching songs & lyrics...",
+          isDiscoverLoading = isDiscoverLoading,
+          externalMatches = externalMatches,
+          currentSongKey = currentSongKey,
+          isPlaying = isPlaying,
+          savedUrlSet = savedUrlSet,
+          savedTitleSet = savedTitleSet,
+          savingExternalKeys = savingExternalKeys,
+          accentColor = themeColors.accent,
+          resolveUrl = resolveUrl,
+          onPlaySong = { song ->
+            onRecordSearch(query)
+            onPlaySong(song, externalMatches)
+          },
+          onSaveExternalTrack = onSaveExternalTrack,
+        )
+      }
     }
+  }
+}
+
+private fun androidx.compose.foundation.lazy.LazyListScope.renderWorldwideSearchSection(
+  headerText: String,
+  topPaddingDp: Int,
+  searchingLabel: String,
+  isDiscoverLoading: Boolean,
+  externalMatches: List<SongDto>,
+  currentSongKey: String?,
+  isPlaying: Boolean,
+  savedUrlSet: Set<String>,
+  savedTitleSet: Set<String>,
+  savingExternalKeys: Set<String>,
+  accentColor: Color,
+  resolveUrl: (String?) -> String,
+  onPlaySong: (SongDto) -> Unit,
+  onSaveExternalTrack: (SongDto) -> Unit,
+) {
+  item(key = "world-search-header") {
+    Row(
+      modifier = Modifier.fillMaxWidth().padding(start = 18.dp, end = 18.dp, top = topPaddingDp.dp, bottom = 6.dp),
+      horizontalArrangement = Arrangement.SpaceBetween,
+      verticalAlignment = Alignment.CenterVertically,
+    ) {
+      Text(
+        headerText,
+        color = Color(0xFFFDA4AF),
+        fontSize = 14.sp,
+        fontWeight = FontWeight.Bold,
+      )
+      if (isDiscoverLoading) {
+        Text(searchingLabel, color = Color.White.copy(alpha = 0.58f), fontSize = 11.sp)
+      }
+    }
+  }
+
+  items(externalMatches.distinctBy { it.songKey }, key = { "ws-${it.songKey}" }, contentType = { "song-row" }) { song ->
+    TrackPillRowCard(
+      song = song,
+      isActive = currentSongKey == song.songKey,
+      isPlaying = isPlaying,
+      isLiked = false,
+      likeCount = 0,
+      canManage = false,
+      showLikePill = false,
+      isSavedExternal = isDiscoverSongSaved(song, savedUrlSet, savedTitleSet),
+      isSavingExternal = song.songKey in savingExternalKeys,
+      accentColor = accentColor,
+      artUrl = resolveUrl(song.imageUrl).takeIf { it.isNotBlank() },
+      onPlay = { onPlaySong(song) },
+      onToggleLike = {},
+      onSaveToLibrary = { onSaveExternalTrack(song) },
+    )
   }
 }
 

@@ -3513,6 +3513,12 @@ export default function Component() {
             )}
           </div>
           <p className="text-white/60 text-[10px] truncate mt-0.5">{getSongSubtitle(song)}</p>
+          {song.matchedLyric && (
+            <span className="inline-flex items-center gap-1 mt-1 px-2 py-0.5 rounded-full bg-rose-500/15 border border-rose-400/30 text-[10px] text-rose-200 max-w-full truncate">
+              <Sparkles className="w-2.5 h-2.5 shrink-0 text-rose-300" />
+              <span className="truncate">Matched lyrics · &ldquo;{song.matchedLyric}&rdquo;</span>
+            </span>
+          )}
         </div>
 
         <button
@@ -4674,6 +4680,76 @@ export default function Component() {
                     const key = `${extractCanonicalBaseTitle(s.title || '', artist)}::${extractPrimaryArtistKey(s.title || '', artist)}`;
                     return !localKeys.has(key);
                   });
+                  const hasLyricWorldHits = worldMatches.some((s) => Boolean(s?.matchedLyric));
+                  const librarySection = filteredSearchSongs.length > 0 ? (
+                    <div className="space-y-2.5">
+                      <p className="text-xs font-bold uppercase tracking-wider text-white/60">
+                        In Your Cloud Library ({filteredSearchSongs.length})
+                      </p>
+                      <div className="flex flex-col gap-3">
+                        {filteredSearchSongs.map((song, idx) =>
+                          renderTrackRow(song, idx, 'search', {
+                            showLike: true,
+                            onSelect: (picked) => {
+                              addRecentSearch(searchQuery);
+                              handleSelectSong(picked);
+                            },
+                          })
+                        )}
+                      </div>
+                    </div>
+                  ) : null;
+                  const worldwideSection = (
+                    <div className="space-y-2.5">
+                      <div className="flex items-center justify-between">
+                        <p className="text-xs font-bold uppercase tracking-wider text-rose-300 flex items-center gap-1.5">
+                          <Globe2 className="w-3.5 h-3.5" />
+                          {hasLyricWorldHits
+                            ? `Top Lyric & Worldwide Matches (${worldMatches.length})`
+                            : `Unlimited Worldwide Results (${worldMatches.length})`}
+                        </p>
+                        {isDiscovering && (
+                          <span className="text-[11px] text-white/55 animate-pulse">Searching songs &amp; lyrics...</span>
+                        )}
+                      </div>
+
+                      {worldMatches.length > 0 ? (
+                        <div className="flex flex-col gap-3">
+                          {worldMatches.map((song, idx) =>
+                            renderTrackRow(song, idx, 'world-search', {
+                              showLike: false,
+                              showSave: true,
+                              onSelect: (picked) => {
+                                addRecentSearch(searchQuery);
+                                handleSelectSong(picked);
+                              },
+                            })
+                          )}
+                        </div>
+                      ) : isDiscovering ? (
+                        <div className="flex flex-col gap-3">
+                          {Array.from({ length: 4 }).map((_, i) => (
+                            <div key={i} className="h-16 rounded-[24px] bg-white/[0.06] animate-pulse border border-white/10" />
+                          ))}
+                        </div>
+                      ) : filteredSearchSongs.length === 0 ? (
+                        <div className="text-center text-white/60 py-14 px-6 border border-white/10 rounded-[24px] bg-white/[0.05] backdrop-blur-xl space-y-4">
+                          <Search className="w-10 h-10 mx-auto opacity-45" />
+                          <div>
+                            <p className="font-semibold text-white">No tracks matched &ldquo;{searchQuery}&rdquo;</p>
+                            <p className="text-xs text-white/55 mt-1">Try searching a song title, artist, or any middle line from the lyrics (Hindi, Odia, English, Punjabi).</p>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => setSearchQuery('')}
+                            className="px-5 py-2 rounded-full bg-gradient-to-r from-red-600 to-rose-500 text-white text-xs font-bold shadow-lg hover:brightness-110 transition-all"
+                          >
+                            Clear Search
+                          </button>
+                        </div>
+                      ) : null}
+                    </div>
+                  );
                   return (
                     <div className="space-y-6">
                       <div className="flex items-center justify-between">
@@ -4694,72 +4770,17 @@ export default function Component() {
                         </div>
                       </div>
 
-                      {filteredSearchSongs.length > 0 && (
-                        <div className="space-y-2.5">
-                          <p className="text-xs font-bold uppercase tracking-wider text-white/60">
-                            In Your Cloud Library ({filteredSearchSongs.length})
-                          </p>
-                          <div className="flex flex-col gap-3">
-                            {filteredSearchSongs.map((song, idx) =>
-                              renderTrackRow(song, idx, 'search', {
-                                showLike: true,
-                                onSelect: (picked) => {
-                                  addRecentSearch(searchQuery);
-                                  handleSelectSong(picked);
-                                },
-                              })
-                            )}
-                          </div>
-                        </div>
+                      {hasLyricWorldHits ? (
+                        <>
+                          {worldwideSection}
+                          {librarySection}
+                        </>
+                      ) : (
+                        <>
+                          {librarySection}
+                          {worldwideSection}
+                        </>
                       )}
-
-                      <div className="space-y-2.5">
-                        <div className="flex items-center justify-between">
-                          <p className="text-xs font-bold uppercase tracking-wider text-rose-300 flex items-center gap-1.5">
-                            <Globe2 className="w-3.5 h-3.5" />
-                            Unlimited Worldwide Results ({worldMatches.length})
-                          </p>
-                          {isDiscovering && (
-                            <span className="text-[11px] text-white/55 animate-pulse">Searching global catalog...</span>
-                          )}
-                        </div>
-
-                        {worldMatches.length > 0 ? (
-                          <div className="flex flex-col gap-3">
-                            {worldMatches.map((song, idx) =>
-                              renderTrackRow(song, idx, 'world-search', {
-                                showLike: false,
-                                showSave: true,
-                                onSelect: (picked) => {
-                                  addRecentSearch(searchQuery);
-                                  handleSelectSong(picked);
-                                },
-                              })
-                            )}
-                          </div>
-                        ) : isDiscovering ? (
-                          <div className="flex flex-col gap-3">
-                            {Array.from({ length: 4 }).map((_, i) => (
-                              <div key={i} className="h-16 rounded-[24px] bg-white/[0.06] animate-pulse border border-white/10" />
-                            ))}
-                          </div>
-                        ) : filteredSearchSongs.length === 0 ? (
-                          <div className="text-center text-white/60 py-14 px-6 border border-white/10 rounded-[24px] bg-white/[0.05] backdrop-blur-xl space-y-4">
-                            <Search className="w-10 h-10 mx-auto opacity-45" />
-                            <div>
-                              <p className="font-semibold text-white">No tracks matched &ldquo;{searchQuery}&rdquo;</p>
-                              <p className="text-xs text-white/55 mt-1">Try searching another song title, artist, or language above.</p>
-                            </div>
-                            <button
-                              type="button"
-                              onClick={() => setSearchQuery('')}
-                              className="px-5 py-2 rounded-full bg-gradient-to-r from-red-600 to-rose-500 text-white text-xs font-bold shadow-lg hover:brightness-110 transition-all"
-                            >
-                              Clear Search
-                            </button>
-                          </div>
-                        ) : null}
-                      </div>
                     </div>
                   );
                 })()}
@@ -5762,7 +5783,7 @@ export default function Component() {
                         type="text"
                         value={searchQuery}
                         onChange={(e) => setSearchQuery(e.target.value)}
-                        placeholder="Search songs, artists, moods..."
+                        placeholder="Search songs, artists, or any lyric line..."
                         className="w-full bg-transparent text-white placeholder-white/55 focus:outline-none font-medium text-sm sm:text-base"
                       />
                       {searchQuery.length > 0 ? (

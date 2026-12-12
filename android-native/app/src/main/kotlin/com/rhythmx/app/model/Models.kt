@@ -80,6 +80,8 @@ data class SongDto(
   val uploadedBy: String? = null,
   val isLocal: Boolean = false,
   val isExternal: Boolean = false,
+  val matchedLyric: String? = null,
+  val lyricScore: Int = 0,
 ) {
   val resolvedId: String get() = id.ifBlank { _id.orEmpty() }
   val songKey: String get() = resolvedId.ifBlank { title }
@@ -773,9 +775,16 @@ object TrackRanking {
         matchedArtist += 1
       }
     }
+    val hasLyricBoost = song.lyricScore > 0 || !song.matchedLyric.isNullOrBlank()
+    if (song.lyricScore > 0) {
+      score += song.lyricScore
+    } else if (!song.matchedLyric.isNullOrBlank()) {
+      score += 1400
+    }
+
     score += matchedTitle * 65
     score += matchedArtist * 85
-    if (matchedTitle == 0 && matchedArtist == 0) {
+    if (matchedTitle == 0 && matchedArtist == 0 && !hasLyricBoost) {
       score -= 220
     } else if (matchedTitle > 0 && matchedArtist > 0) {
       score += 130
@@ -839,6 +848,209 @@ object TrackRanking {
       if (out.size >= limit) break
     }
     return out
+  }
+}
+
+/**
+ * Pure Kotlin helpers for detecting middle-lyric search clues and cleaning YouTube/YTMusic
+ * candidate titles into canonical `(cleanTitle, artistHint)` pairs for offline/direct fallback.
+ */
+object LyricSearchUtils {
+  private val LYRIC_HINT = Regex(
+    """\b(lyrics?|line|lines|song\s+that\s+goes|which\s+song|konsa\s+gana|kaunsa\s+gana)\b""",
+    RegexOption.IGNORE_CASE,
+  )
+  private val VIDEO_NOISE = Regex(
+    """\b(full\s+(?:video\s+|audio\s+)?song|official\s+(?:music\s+)?(?:video|audio|lyric(?:al)?)|lyric(?:al)?(?:\s+video|\s+song)?|video\s+song|audio\s+song|romantic\s+film\s+song|film\s+song|(?:new\s+)?heart\s+touching(?:\s+(?:video|song|love\s+song))?|(?:latest|new|sad|romantic|superhit|hit|evergreen|best|old)\s+(?:punjabi|hindi|odia|english|love|sad)\s+songs?(?:\s+\d{4})?|bonus\s+track|title\s+track|status\s+video|whatsapp\s+status|with\s+lyrics?|hd\s+video|4k\s+video|8k|320kbps|ft\.?|feat\.?)\b""",
+    RegexOption.IGNORE_CASE,
+  )
+  private val SPAM_UPLOAD = Regex(
+    """\b(slowed|reverb|lofi|lo-fi|sped\s+up|nightcore|8d|karaoke|instrumental|chipmunk|ringtone|mashup|parody|cover\s+by|female\s+reply|whatsapp\s+status)\b""",
+    RegexOption.IGNORE_CASE,
+  )
+  private val GENERIC_CHANNELS = setOf(
+    "vevo", "t-series", "tseries", "t-series apna punjab", "sony music india",
+    "sony music", "zee music company", "tips official", "yrf", "saregama music",
+    "speed records", "sidharth music", "7clouds", "7clouds indie",
+    "lyrical bam hindi", "musicroo", "music god", "unknown artist",
+  )
+
+  private fun scriptWords(input: String): List<String> =
+    TrackRanking.decodeHtml(input)
+      .replace(Regex("""[.,/#!$%^&*;:{}=\-_`~()\[\]"'“”‘’|।•?\\+<>]"""), " ")
+      .trim()
+      .split(Regex("""\s+"""))
+      .filter { it.isNotBlank() }
+
+  fun isLikelyLyricQuery(query: String): Boolean {
+    val clean = TrackRanking.decodeHtml(query).trim()
+    if (clean.length < 6) return false
+    if (LYRIC_HINT.containsMatchIn(clean)) return true
+    val words = scriptWords(clean)
+    return words.size >= 4 || clean.length >= 24
+  }
+
+  fun hasStrongTitleOrArtistMatch(songs: List<SongDto>, rawQuery: String): Boolean {
+    val queryTokens = TrackRanking.normalizeTokens(rawQuery).filter { it.length >= 2 }
+    if (queryTokens.isEmpty()) return true
+    if (queryTokens.size == 1) return songs.isNotEmpty()
+    val threshold = if (queryTokens.size <= 3) 0.99 else 0.78
+    for (song in songs.take(12)) {
+      val combined = TrackRanking.normalizeTokens(song.title) + TrackRanking.normalizeTokens(song.resolvedArtist)
+      val combinedSet = combined.toSet()
+      val matched = queryTokens.count { qt -> qt in combinedSet || combined.any { it.startsWith(qt) } }
+      if (matched.toDouble() / queryTokens.size >= threshold) return true
+    }
+    return false
+  }
+
+  private fun isEchoingQuery(text: String, rawQuery: String): Boolean {
+    val qTokens = TrackRanking.normalizeTokens(rawQuery).filter { it.length >= 2 }
+    val cTokens = TrackRanking.normalizeTokens(text).filter { it.length >= 2 }
+    if (qTokens.size < 4 || cTokens.size < 5) return false
+    val qSet = qTokens.toSet()
+    val shared = cTokens.count { it in qSet }
+    return shared >= 4 && shared.toDouble() / qTokens.size >= 0.7
+  }
+
+  fun sanitizeYouTubeCandidate(
+    rawTitle: String,
+    channelOrSubtitle: String,
+    rawQuery: String,
+  ): Pair<String, String>? {
+    val decoded = TrackRanking.decodeHtml(rawTitle).replace(Regex("""\s+"""), " ").trim()
+    if (decoded.isBlank()) return null
+    if (!TrackRanking.queryWantsVariant(rawQuery) && SPAM_UPLOAD.containsMatchIn(decoded)) return null
+
+    val firstSegmentRaw = decoded.split(Regex("""\s*[|।]\s*""")).firstOrNull().orEmpty()
+    if (isEchoingQuery(firstSegmentRaw, rawQuery) && !decoded.contains(" - ")) return null
+
+    val pipeParts = decoded
+      .replace(
+        Regex(
+          """^(?:full\s+(?:video\s+|audio\s+)?song|official\s+(?:music\s+)?(?:video|audio|lyric(?:al)?(?:\s+video)?)|lyric(?:al)?(?:\s+video|\s+song)?|video\s+song|audio\s+song)\s*[:\-–]+\s*""",
+          RegexOption.IGNORE_CASE,
+        ),
+        "",
+      )
+      .split(Regex("""\s*[|।]\s*"""))
+      .map { it.trim() }
+      .filter { it.isNotBlank() }
+
+    var primarySegment = pipeParts.firstOrNull() ?: decoded
+    val secondSegment = pipeParts.getOrNull(1).orEmpty()
+    if (
+      primarySegment.any { it.code > 127 } &&
+      secondSegment.isNotBlank() &&
+      Regex("""^[A-Za-z0-9\s'"&()-]+$""").matches(secondSegment) &&
+      secondSegment.lowercase() !in GENERIC_CHANNELS &&
+      !VIDEO_NOISE.containsMatchIn(secondSegment) &&
+      scriptWords(secondSegment).size <= 7
+    ) {
+      primarySegment = secondSegment
+    }
+
+    var colonArtistHint = ""
+    val colonIdx = primarySegment.indexOf(':')
+    if (colonIdx in 1..27) {
+      val left = primarySegment.substring(0, colonIdx).trim()
+      val right = primarySegment.substring(colonIdx + 1).trim()
+      when {
+        Regex("""^(full|song|lyrical|official|track|audio|video)""", RegexOption.IGNORE_CASE).containsMatchIn(left) ->
+          primarySegment = right
+        Regex("""^\D+\s+\d$""").matches(left) || Regex("""album|movie|film|ost""", RegexOption.IGNORE_CASE).containsMatchIn(left) ->
+          primarySegment = right
+        scriptWords(left).size <= 3 && scriptWords(right).size <= 3 -> {
+          primarySegment = left
+          colonArtistHint = right
+        }
+      }
+    }
+
+    var titleSection = primarySegment
+    var postLyricsHint = ""
+    val lyricsSplit = Regex(
+      """^(.*?)\s*(?:\(\s*lyrics?\s*\)|\[\s*lyrics?\s*\]|\blyrics?\b(?:\s+video|\s+song)?)\s*(.*)$""",
+      RegexOption.IGNORE_CASE,
+    ).find(primarySegment)
+    if (lyricsSplit != null && lyricsSplit.groupValues[1].trim().length >= 2) {
+      titleSection = lyricsSplit.groupValues[1].trim()
+      postLyricsHint = lyricsSplit.groupValues[2]
+        .replace(Regex("""\s*(?:\bfull\s+(?:video\s+|audio\s+)?song\b|\bofficial\s+(?:video|audio)\b|\bvideo\s+song\b|\bsong\s+lyrics?\b).*$""", RegexOption.IGNORE_CASE), "")
+        .replace(VIDEO_NOISE, " ")
+        .replace(Regex("""\s+"""), " ")
+        .trim()
+      if (isEchoingQuery(postLyricsHint, rawQuery)) postLyricsHint = ""
+    }
+
+    titleSection = titleSection
+      .replace(Regex("""\s{2,}(?:new|latest|sad|romantic|heart\s+touching|full|official|\d{4})\b.*$""", RegexOption.IGNORE_CASE), "")
+      .replace(VIDEO_NOISE, " ")
+      .replace(Regex("""\b(19|20)\d{2}\b"""), " ")
+      .replace(Regex("""\s+"""), " ")
+      .trim()
+    val decodedChannel = TrackRanking.decodeHtml(channelOrSubtitle)
+      .replace(Regex("""\s*-\s*Topic$""", RegexOption.IGNORE_CASE), "")
+      .replace(Regex("""\bVEVO$""", RegexOption.IGNORE_CASE), "")
+      .trim()
+    val safeChannelHint = if (
+      decodedChannel.isBlank() ||
+      decodedChannel.lowercase() in GENERIC_CHANNELS ||
+      Regex("""lyrics?|music|records|entertainment|production|kahani|कहानि|status|lofi|reverb""", RegexOption.IGNORE_CASE).containsMatchIn(decodedChannel) ||
+      isEchoingQuery(decodedChannel, rawQuery)
+    ) {
+      ""
+    } else {
+      decodedChannel.take(48)
+    }
+    val meta = MetadataCleaner.clean(titleSection, safeChannelHint)
+    val cleanTitle = meta.cleanTitle
+      .replace(Regex("""\(\s*(?:bonus\s+track|from\s+[^)]+|title\s+track|full\s+song|sad\s+version|original)\s*\)""", RegexOption.IGNORE_CASE), "")
+      .replace(Regex("""\s+"""), " ")
+      .trim()
+    if (cleanTitle.length < 2 || isEchoingQuery(cleanTitle, rawQuery)) return null
+
+    var artistHint = meta.primaryArtist
+    if (artistHint.isBlank() && postLyricsHint.isNotBlank() && scriptWords(postLyricsHint).size <= 4) {
+      artistHint = postLyricsHint
+    }
+    if (artistHint.isBlank() && pipeParts.size > 1) {
+      val singer = pipeParts.drop(1).firstOrNull { p ->
+        p.length in 3..42 &&
+          p.lowercase() !in GENERIC_CHANNELS &&
+          !VIDEO_NOISE.containsMatchIn(p) &&
+          !Regex("""\b(19|20)\d{2}\b""").containsMatchIn(p)
+      }
+      if (!singer.isNullOrBlank()) artistHint = singer.substringBefore(',').trim()
+    }
+    if (artistHint.isBlank()) {
+      artistHint = colonArtistHint.ifBlank { meta.cleanArtist }.ifBlank { safeChannelHint }
+    }
+    artistHint = artistHint
+      .replace(VIDEO_NOISE, " ")
+      .replace(Regex("""\b(20\d{2}|19\d{2})\b"""), "")
+      .replace(Regex("""\s+"""), " ")
+      .trim()
+    if (artistHint.equals(cleanTitle, ignoreCase = true)) artistHint = ""
+
+    val searchQuery = (scriptWords(cleanTitle).take(6) + scriptWords(artistHint).take(3)).joinToString(" ").trim()
+    if (searchQuery.isBlank()) return null
+    return cleanTitle to searchQuery
+  }
+
+  fun doesTrackMatchCandidate(song: SongDto, candidateTitle: String): Boolean {
+    var candTokens = TrackRanking.normalizeTokens(candidateTitle).filter { it.length >= 2 }
+    var songTokens = TrackRanking.normalizeTokens(
+      TrackRanking.canonicalBaseTitle(song.title, song.resolvedArtist).ifBlank { song.title },
+    )
+    if (candTokens.isEmpty()) {
+      candTokens = scriptWords(candidateTitle).map { it.lowercase() }
+      songTokens = scriptWords(song.title).map { it.lowercase() }
+    }
+    if (candTokens.isEmpty() || songTokens.isEmpty()) return false
+    val songSet = songTokens.toSet()
+    val overlap = candTokens.count { ct -> ct in songSet || songTokens.any { it.startsWith(ct) || ct.startsWith(it) } }
+    return overlap.toDouble() / candTokens.size >= if (candTokens.size <= 2) 0.5 else 0.6
   }
 }
 
@@ -1344,8 +1556,9 @@ object VoiceCommandPlanner {
 
     val cleaned = cleanSearchPhrase(rawQuery)
     val cleanedLower = cleaned.lowercase()
-    val explicitMoodMix = listOf("mix", "vibe", "mood", "playlist", "songs", "hits").any { it in normalized } ||
-      cleanedLower in setOf("workout", "feel good", "energized", "relief", "relax", "chill", "romance", "romantic", "party", "commute", "sad", "focus", "study", "sleep")
+    val wordCount = cleanedLower.split(Regex("""\s+""")).count { it.isNotBlank() }
+    val explicitMoodMix = (wordCount <= 4 && listOf("mix", "vibe", "mood", "playlist", "hits").any { it in normalized }) ||
+      (wordCount <= 3 && cleanedLower in setOf("workout", "feel good", "energized", "relief", "relax", "chill", "romance", "romantic", "party", "commute", "sad", "focus", "study", "sleep"))
     if (explicitMoodMix) {
       resolveMood(cleanedLower)?.let { return VoiceCommandAction.PlayMood(it) }
     }

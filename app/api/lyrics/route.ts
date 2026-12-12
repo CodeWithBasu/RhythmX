@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { LRUCache } from 'lru-cache';
+import { indexTrackLyrics } from '@/lib/lyric-search';
 import { handleCorsPreflight, withCors } from '@/lib/api-utils';
 import { cleanTrackMetadata } from '@/lib/metadata-cleaner';
 import { runSingleFlight } from '@/lib/security';
@@ -295,12 +296,24 @@ export async function GET(request: Request) {
       })[0] || null;
     if (bestSynced) {
       lyricsCache.set(cacheKey, bestSynced);
+      void indexTrackLyrics({
+        title,
+        artist,
+        syncedLyrics: bestSynced.syncedLyrics,
+        plainLyrics: bestSynced.plainLyrics,
+      });
       return bestSynced;
     }
 
     const bestPlain = candidates.find((c) => Boolean(c.plainLyrics)) || null;
     if (bestPlain) {
       lyricsCache.set(cacheKey, bestPlain);
+      void indexTrackLyrics({
+        title,
+        artist,
+        syncedLyrics: bestPlain.syncedLyrics,
+        plainLyrics: bestPlain.plainLyrics,
+      });
       return bestPlain;
     }
 

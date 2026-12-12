@@ -21,17 +21,24 @@ const BASE_PUBLIC_URL = (process.env.NEXT_PUBLIC_BASE_URL || 'https://rhythm-x.v
   .replace(/\/+$/, '');
 
 export const LATEST_ANDROID_RELEASE: AppReleaseMetadata = {
-  latestVersionCode: 19,
-  latestVersionName: '2.3.5',
+  latestVersionCode: 20,
+  latestVersionName: '2.3.6',
   minRequiredVersionCode: 1,
-  releasedAt: '2026-12-11',
+  releasedAt: '2026-12-12',
   apkSizeLabel: '4.5 MB',
-  apkSha256: '7a884e753065eb00a5faa0b41702eb6ab0c77d7e1eae1fa3087c08a575a2b9ca',
+  apkSha256: '34d6959bff0420a54e9da9b067cfd9f63cc60e741d7edb590106cfd6909d0bfd',
   apkUrl: `${BASE_PUBLIC_URL}/downloads/RhythmX.apk`,
   downloadPageUrl: `${BASE_PUBLIC_URL}/listen`,
   summary:
-    'Voice AI DJ & Assistant Integration (`v2.3.5`, 4.5 MB): Adds Android `MEDIA_PLAY_FROM_SEARCH` voice routing, Media3 `MediaLibraryService` assistant/Android Auto browsing & search, App Actions `shortcuts.xml`, and an interactive Voice AI DJ Mic modal + Bixby Quick Command guide.',
+    'Middle-Lyric Search Engine (`v2.3.6`, 4.5 MB): Search any song across Hindi, Odia, English, and Punjabi simply by typing or speaking any middle line from its lyrics, with live MongoDB lyric indexing, `Matched lyrics` pills, and upgraded Voice AI DJ matching.',
   sections: [
+    {
+      title: 'What\'s New in v2.3.6',
+      items: [
+        'Middle-Lyric & Partial-Line Song Search (Hindi, Odia, English, Punjabi): Type or speak any remembered verse line (for example `"dil mera dekho na meri haisiyat pucho"`, `"jismon ke peeche bhage ho"`, `"tume mora nayanara tara"`, `"karda ae gussa meri nikki nikki"`, or `"blinded by the lights"`) and RhythmX resolves the exact studio track at the top of Search and Voice AI DJ.',
+        'Matched Lyrics Badges & Priority Ranking: Added translucent `Matched lyrics` pills across Web and Android search rows, promoted verified lyric hits above partial title-word noise, added a background MongoDB `lyrics_index` cache fed by `/api/lyrics`, and included an Android direct lyric fallback.',
+      ],
+    },
     {
       title: 'What\'s New in v2.3.5',
       items: [

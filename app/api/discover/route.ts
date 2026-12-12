@@ -14,6 +14,12 @@ import {
 
 export const dynamic = 'force-dynamic';
 
+import {
+  resolveLyricCandidates,
+  resolveTracksForLyricQuery,
+  shouldEagerlyResolveLyrics,
+} from '@/lib/lyric-search';
+
 export interface DiscoverTrack {
   id: string;
   _id?: string;
@@ -29,6 +35,8 @@ export interface DiscoverTrack {
   isExternal: boolean;
   album?: string;
   year?: string;
+  matchedLyric?: string | null;
+  lyricScore?: number;
 }
 
 const discoverCache = new LRUCache<string, DiscoverTrack[]>({
@@ -238,8 +246,8 @@ export async function GET(request: Request) {
           ];
     const resolvedQuery = rawQuery || categoryQueries.join(' • ');
     const cacheKey = rawQuery
-      ? `${rawQuery.toLowerCase()}::${limit}:v3`
-      : `cat:${category || 'trending'}::slot:${rotationSeed % 24}::${limit}:v3`;
+      ? `${rawQuery.toLowerCase()}::${limit}:v4`
+      : `cat:${category || 'trending'}::slot:${rotationSeed % 24}::${limit}:v4`;
 
     const edgeHeaders = {
       'Cache-Control': 'public, s-maxage=180, stale-while-revalidate=900',
@@ -252,6 +260,10 @@ export async function GET(request: Request) {
     }
 
     const combined = await runSingleFlight(inflightDiscover, cacheKey, async () => {
+      const eagerLyricPromise =
+        rawQuery && shouldEagerlyResolveLyrics(rawQuery)
+          ? resolveLyricCandidates(rawQuery, 4)
+          : null;
       const queryList = rawQuery ? [rawQuery] : categoryQueries;
       const perQuerySaavnLimit = rawQuery
         ? Math.min(32, Math.max(limit * 2, 24))
@@ -268,7 +280,7 @@ export async function GET(request: Request) {
       );
       let saavnTracks = saavnSettled.flatMap((r) => (r.status === 'fulfilled' ? r.value : []));
 
-      if (rawQuery && saavnTracks.length === 0) {
+      if (rawQuery && !eagerLyricPromise && saavnTracks.length === 0) {
         const words = rawQuery.split(/\s+/).filter((w) => w.length > 2);
         if (words.length > 2) {
           saavnTracks = await querySaavnTracks(words.slice(0, 2).join(' '), perQuerySaavnLimit).catch(
@@ -282,7 +294,7 @@ export async function GET(request: Request) {
         : [];
 
       let fallbackAudius = audiusTracks;
-      if (saavnTracks.length < 4 && !includeAudius) {
+      if (saavnTracks.length < 4 && !includeAudius && !eagerLyricPromise) {
         fallbackAudius = await queryAudiusTracks(queryList[0], 8).catch(() => []);
       }
 
@@ -341,12 +353,53 @@ export async function GET(request: Request) {
         }
       }
 
-      const mergedPool: DiscoverTrack[] = [...catalogMatches, ...saavnTracks, ...fallbackAudius];
+      const existingPool: DiscoverTrack[] = [...catalogMatches, ...saavnTracks, ...fallbackAudius];
+      const lyricMatchedTracks = rawQuery
+        ? await resolveTracksForLyricQuery<DiscoverTrack>({
+            rawQuery,
+            existingPool,
+            eagerCandidatesPromise: eagerLyricPromise,
+            fetchSaavn: querySaavnTracks,
+            fetchAudius: queryAudiusTracks,
+            fetchCatalog: async (titleQuery) => {
+              try {
+                const escaped = titleQuery.trim().slice(0, 64).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+                if (!escaped) return [];
+                const client = await clientPromise;
+                const docs = await client
+                  .db('RhythmX')
+                  .collection('songs')
+                  .find({ title: { $regex: escaped, $options: 'i' } })
+                  .limit(6)
+                  .maxTimeMS(600)
+                  .toArray();
+                return docs.map((d: any): DiscoverTrack => ({
+                  id: String(d._id),
+                  _id: String(d._id),
+                  title: String(d.title || 'Unknown Title'),
+                  artist: String(d.artist || 'Unknown Artist'),
+                  language: String(d.language || 'Unknown'),
+                  mood: d.mood ? String(d.mood) : null,
+                  url: String(d.url || ''),
+                  imageUrl: d.imageUrl ? String(d.imageUrl) : null,
+                  duration: Number(d.duration) || 0,
+                  likesCount: Array.isArray(d.likedBy) ? d.likedBy.length : Number(d.likesCount) || 0,
+                  source: 'rhythmx',
+                  isExternal: false,
+                }));
+              } catch {
+                return [];
+              }
+            },
+          })
+        : [];
+
+      const mergedPool: DiscoverTrack[] = [...lyricMatchedTracks, ...existingPool];
       const ranked: DiscoverTrack[] = rankAndDeduplicateTracks(
         mergedPool,
         rawQuery,
         rawQuery ? limit : Math.min(36, limit + 10)
-      );
+      ).map(({ lyricScore: _internalScore, ...cleanTrack }) => cleanTrack);
       const out = rawQuery
         ? ranked.slice(0, limit)
         : buildRotatingShelf(ranked, rotationSeed, `discover:${category}`).slice(0, limit);

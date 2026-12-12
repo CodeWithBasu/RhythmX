@@ -17,6 +17,7 @@ import com.rhythmx.app.model.ArtistSummaryDto
 import com.rhythmx.app.model.LikeToggleResponse
 import com.rhythmx.app.model.LikesResponse
 import com.rhythmx.app.model.LyricLine
+import com.rhythmx.app.model.LyricSearchUtils
 import com.rhythmx.app.model.MetadataCleaner
 import com.rhythmx.app.model.PartyRoomResponse
 import com.rhythmx.app.model.PartySyncEngine
@@ -331,7 +332,109 @@ class RhythmXApi(
         else -> "Arijit Singh"
       }
     }
-    fetchSaavnDirectFallback(effectiveQuery, safeLimit)
+    val directTracks = fetchSaavnDirectFallback(effectiveQuery, safeLimit)
+    if (cleanQuery.isNotBlank() &&
+      (LyricSearchUtils.isLikelyLyricQuery(cleanQuery) ||
+        (cleanQuery.contains(' ') && !LyricSearchUtils.hasStrongTitleOrArtistMatch(directTracks, cleanQuery)) ||
+        (directTracks.isEmpty() && cleanQuery.length >= 5))
+    ) {
+      val lyricHits = fetchLyricDirectFallback(cleanQuery)
+      if (lyricHits.isNotEmpty()) {
+        return@withContext (lyricHits + directTracks).distinctBy { it.songKey }
+      }
+    }
+    directTracks
+  }
+
+  private fun fetchLyricDirectFallback(rawQuery: String): List<SongDto> = runCatching {
+    val ua = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+    val bodyJson = org.json.JSONObject().apply {
+      put(
+        "context",
+        org.json.JSONObject().put(
+          "client",
+          org.json.JSONObject()
+            .put("clientName", "WEB_REMIX")
+            .put("clientVersion", "1.20241120.01.00")
+            .put("hl", "en")
+            .put("gl", "IN"),
+        ),
+      )
+      put("query", rawQuery)
+    }.toString()
+
+    val req = Request.Builder()
+      .url("https://music.youtube.com/youtubei/v1/search?prettyPrint=false")
+      .header("User-Agent", ua)
+      .header("Origin", "https://music.youtube.com")
+      .header("Referer", "https://music.youtube.com/")
+      .post(bodyJson.toRequestBody("application/json".toMediaType()))
+      .build()
+    val raw = executeMetadataRaw(req) ?: return emptyList()
+    val pairs = ArrayList<Pair<String, String>>(12)
+    extractYtmTitlePairs(json.parseToJsonElement(raw), pairs)
+
+    val cleaned = pairs
+      .mapNotNull { (title, sub) ->
+        val artistHint = if ('•' in sub) {
+          sub.split('•').map { it.trim() }.firstOrNull {
+            it.isNotBlank() && !it.equals("song", true) && !it.equals("video", true) && !Regex("""^\d+:\d+$""").matches(it)
+          }.orEmpty()
+        } else {
+          sub
+        }
+        LyricSearchUtils.sanitizeYouTubeCandidate(title, artistHint, rawQuery)
+      }
+      .distinctBy { it.first.lowercase() }
+      .take(3)
+
+    val snippet = rawQuery.trim().let { if (it.length > 76) "${it.take(73).trim()}..." else it }
+    cleaned.flatMapIndexed { idx, (candTitle, candSearchQuery) ->
+      val found = fetchSaavnDirectFallback(candSearchQuery, 5)
+        .filter { LyricSearchUtils.doesTrackMatchCandidate(it, candTitle) }
+        .ifEmpty {
+          fetchSaavnDirectFallback(candTitle, 5).filter { LyricSearchUtils.doesTrackMatchCandidate(it, candTitle) }
+        }
+      val boost = (1650 - idx * 160).coerceAtLeast(920)
+      found.map { song ->
+        val showBadge = !LyricSearchUtils.hasStrongTitleOrArtistMatch(listOf(song), rawQuery)
+        song.copy(
+          lyricScore = boost,
+          matchedLyric = if (showBadge) snippet else song.matchedLyric,
+        )
+      }
+    }
+  }.getOrDefault(emptyList())
+
+  private fun extractYtmTitlePairs(
+    element: kotlinx.serialization.json.JsonElement,
+    out: MutableList<Pair<String, String>>,
+    depth: Int = 0,
+  ) {
+    if (depth > 20 || out.size >= 16) return
+    when (element) {
+      is JsonArray -> element.forEach { extractYtmTitlePairs(it, out, depth + 1) }
+      is JsonObject -> {
+        (element["musicCardShelfRenderer"] as? JsonObject)?.let { card ->
+          val t = card["title"]?.jsonObject?.get("runs")?.jsonArray
+            ?.mapNotNull { it.jsonObject["text"]?.jsonPrimitive?.content }?.joinToString("")?.trim().orEmpty()
+          val s = card["subtitle"]?.jsonObject?.get("runs")?.jsonArray
+            ?.mapNotNull { it.jsonObject["text"]?.jsonPrimitive?.content }?.joinToString("")?.trim().orEmpty()
+          if (t.isNotBlank()) out.add(t to s)
+        }
+        (element["musicResponsiveListItemRenderer"] as? JsonObject)?.get("flexColumns")?.jsonArray?.let { cols ->
+          val t = cols.getOrNull(0)?.jsonObject?.get("musicResponsiveListItemFlexColumnRenderer")?.jsonObject
+            ?.get("text")?.jsonObject?.get("runs")?.jsonArray
+            ?.mapNotNull { it.jsonObject["text"]?.jsonPrimitive?.content }?.joinToString("")?.trim().orEmpty()
+          val s = cols.getOrNull(1)?.jsonObject?.get("musicResponsiveListItemFlexColumnRenderer")?.jsonObject
+            ?.get("text")?.jsonObject?.get("runs")?.jsonArray
+            ?.mapNotNull { it.jsonObject["text"]?.jsonPrimitive?.content }?.joinToString("")?.trim().orEmpty()
+          if (t.isNotBlank()) out.add(t to s)
+        }
+        element.values.forEach { extractYtmTitlePairs(it, out, depth + 1) }
+      }
+      else -> Unit
+    }
   }
 
   private fun fetchSaavnDirectFallback(query: String, limit: Int): List<SongDto> = runCatching {

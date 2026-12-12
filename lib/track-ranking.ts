@@ -13,6 +13,8 @@ export interface RankableTrack {
   likesCount?: number;
   isExternal?: boolean;
   source?: string;
+  matchedLyric?: string | null;
+  lyricScore?: number;
 }
 
 const EXPLICIT_VARIANT_QUERY_REGEX =
@@ -149,10 +151,17 @@ export function scoreTrackRelevance<T extends RankableTrack>(track: T, rawQuery:
     }
   }
 
+  const hasLyricBoost = typeof track.lyricScore === 'number' && track.lyricScore > 0;
+  if (hasLyricBoost) {
+    score += track.lyricScore!;
+  } else if (track.matchedLyric) {
+    score += 1400;
+  }
+
   score += matchedTitleTokens * 65;
   score += matchedArtistTokens * 85;
 
-  if (matchedTitleTokens === 0 && matchedArtistTokens === 0) {
+  if (matchedTitleTokens === 0 && matchedArtistTokens === 0 && !hasLyricBoost && !track.matchedLyric) {
     score -= 220;
   } else if (matchedTitleTokens > 0 && matchedArtistTokens > 0) {
     score += 130;

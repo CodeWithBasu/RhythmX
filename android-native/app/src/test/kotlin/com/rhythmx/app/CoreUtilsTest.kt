@@ -18,6 +18,7 @@ import com.rhythmx.app.model.FriendlyErrors
 import com.rhythmx.app.model.EqualPowerCurve
 import com.rhythmx.app.model.HomeCategory
 import com.rhythmx.app.model.HomeMixRotation
+import com.rhythmx.app.model.LyricSearchUtils
 import com.rhythmx.app.model.MetadataCleaner
 import com.rhythmx.app.model.NotificationContentPlanner
 import com.rhythmx.app.model.PartySyncEngine
@@ -566,5 +567,71 @@ class CoreUtilsTest {
       VoiceCommandAction.PlayMood(HomeCategory.RELAX),
       VoiceCommandPlanner.parse("Play Relax Mix"),
     )
+    assertEquals(
+      VoiceCommandAction.PlaySearch("hum tere bin ab reh nahi sakte love"),
+      VoiceCommandPlanner.parse("Play hum tere bin ab reh nahi sakte love"),
+    )
+  }
+
+  @Test
+  fun `LyricSearchUtils cleans multilingual YouTube titles and TrackRanking boosts lyric matches`() {
+    val hindiCand = LyricSearchUtils.sanitizeYouTubeCandidate(
+      rawTitle = "Aasan Nahin Yahan  Lyrics  Arijit Singh Full Song   Jismo Ke Peeche Bhaage Ho Phirte Song Lyrics",
+      channelOrSubtitle = "Music God Arijit Singh",
+      rawQuery = "jismon ke peeche bhage ho",
+    )
+    assertEquals("Aasan Nahin Yahan", hindiCand?.first)
+    assertTrue(hindiCand?.second?.contains("Arijit", ignoreCase = true) == true)
+
+    val odiaCand = LyricSearchUtils.sanitizeYouTubeCandidate(
+      rawTitle = "ନା ତମେ ମୋର । NA TAME MORA । Odia Full Lyrics Song Suresh Wadekar, Nivedita",
+      channelOrSubtitle = "JEET MUSIC",
+      rawQuery = "tume mora nayanara tara",
+    )
+    assertEquals("NA TAME MORA", odiaCand?.first)
+
+    val punjabiCand = LyricSearchUtils.sanitizeYouTubeCandidate(
+      rawTitle = "Narazgi (Lyrics)harsh benipal",
+      channelOrSubtitle = "Hindi कहानियां",
+      rawQuery = "karda ae gussa meri nikki nikki",
+    )
+    assertEquals("Narazgi", punjabiCand?.first)
+    assertTrue(punjabiCand?.second?.contains("harsh benipal", ignoreCase = true) == true)
+
+    val noisyYtmPunjabi = LyricSearchUtils.sanitizeYouTubeCandidate(
+      rawTitle = "Narazgi   New Heart Touching Video   Sad Punjabi Song   2018",
+      channelOrSubtitle = "Shaker K M G",
+      rawQuery = "karda ae gussa meri nikki nikki",
+    )
+    assertEquals("Narazgi", noisyYtmPunjabi?.first)
+
+    val echoNoise = LyricSearchUtils.sanitizeYouTubeCandidate(
+      rawTitle = "karda ae gussa meri nikki nikki gal da new love Romantic songs 2018",
+      channelOrSubtitle = "Random Uploader",
+      rawQuery = "karda ae gussa meri nikki nikki",
+    )
+    assertNull(echoNoise)
+
+    val falseOverlap = SongDto(
+      id = "s-overlap",
+      title = "Chura Ke Dil Mera",
+      artist = "Kumar Sanu",
+      url = "https://cdn.example/1.mp4",
+      isExternal = true,
+    )
+    val lyricHit = SongDto(
+      id = "s-khairiyat",
+      title = "Khairiyat",
+      artist = "Arijit Singh",
+      url = "https://cdn.example/2.mp4",
+      isExternal = true,
+      matchedLyric = "dil mera dekho na meri haisiyat pucho",
+      lyricScore = 1650,
+    )
+    val ranked = TrackRanking.rankAndDeduplicate(
+      songs = listOf(falseOverlap, lyricHit),
+      rawQuery = "dil mera dekho na meri haisiyat pucho",
+    )
+    assertEquals("s-khairiyat", ranked.first().id)
   }
 }
