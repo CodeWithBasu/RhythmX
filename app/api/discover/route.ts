@@ -246,8 +246,8 @@ export async function GET(request: Request) {
           ];
     const resolvedQuery = rawQuery || categoryQueries.join(' • ');
     const cacheKey = rawQuery
-      ? `${rawQuery.toLowerCase()}::${limit}:v6`
-      : `cat:${category || 'trending'}::slot:${rotationSeed % 24}::${limit}:v6`;
+      ? `${rawQuery.toLowerCase()}::${limit}:v7`
+      : `cat:${category || 'trending'}::slot:${rotationSeed % 24}::${limit}:v7`;
 
     const edgeHeaders = {
       'Cache-Control': 'public, s-maxage=180, stale-while-revalidate=900',
@@ -363,14 +363,24 @@ export async function GET(request: Request) {
             fetchAudius: queryAudiusTracks,
             fetchCatalog: async (titleQuery) => {
               try {
-                const escaped = titleQuery.trim().slice(0, 64).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-                if (!escaped) return [];
+                const words = titleQuery
+                  .trim()
+                  .split(/\s+/)
+                  .map((w) => w.replace(/[^a-zA-Z0-9\u0900-\u0D7F]/g, ''))
+                  .filter((w) => w.length >= 3)
+                  .slice(0, 4);
+                if (words.length === 0) return [];
                 const client = await clientPromise;
                 const docs = await client
                   .db('RhythmX')
                   .collection('songs')
-                  .find({ moderationStatus: { $ne: 'removed' }, title: { $regex: escaped, $options: 'i' } })
-                  .limit(6)
+                  .find({
+                    moderationStatus: { $ne: 'removed' },
+                    $and: words.map((w) => ({
+                      title: { $regex: w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), $options: 'i' },
+                    })),
+                  })
+                  .limit(10)
                   .maxTimeMS(2500)
                   .toArray();
                 return docs.map((d: any): DiscoverTrack => ({
