@@ -641,7 +641,7 @@ async function queryMongoLyricIndex(rawQuery: string): Promise<LyricSongCandidat
         {
           projection: { title: 1, artist: 1, plainText: 1, score: { $meta: 'textScore' } },
           sort: { score: { $meta: 'textScore' } },
-          maxTimeMS: 600,
+          maxTimeMS: 2000,
         }
       )
       .limit(8)

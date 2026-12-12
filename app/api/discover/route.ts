@@ -246,8 +246,8 @@ export async function GET(request: Request) {
           ];
     const resolvedQuery = rawQuery || categoryQueries.join(' • ');
     const cacheKey = rawQuery
-      ? `${rawQuery.toLowerCase()}::${limit}:v5`
-      : `cat:${category || 'trending'}::slot:${rotationSeed % 24}::${limit}:v5`;
+      ? `${rawQuery.toLowerCase()}::${limit}:v6`
+      : `cat:${category || 'trending'}::slot:${rotationSeed % 24}::${limit}:v6`;
 
     const edgeHeaders = {
       'Cache-Control': 'public, s-maxage=180, stale-while-revalidate=900',
@@ -369,15 +369,15 @@ export async function GET(request: Request) {
                 const docs = await client
                   .db('RhythmX')
                   .collection('songs')
-                  .find({ title: { $regex: escaped, $options: 'i' } })
+                  .find({ moderationStatus: { $ne: 'removed' }, title: { $regex: escaped, $options: 'i' } })
                   .limit(6)
-                  .maxTimeMS(600)
+                  .maxTimeMS(2500)
                   .toArray();
                 return docs.map((d: any): DiscoverTrack => ({
                   id: String(d._id),
                   _id: String(d._id),
                   title: String(d.title || 'Unknown Title'),
-                  artist: String(d.artist || 'Unknown Artist'),
+                  artist: String(d.artist || 'RhythmX'),
                   language: String(d.language || 'Unknown'),
                   mood: d.mood ? String(d.mood) : null,
                   url: String(d.url || ''),
