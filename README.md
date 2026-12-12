@@ -60,8 +60,7 @@ RhythmX pairs an **obsidian-crimson liquid glass interface** with real-time PCM 
 
 Forget scrolling when you only remember two words from the chorus. RhythmX resolves **middle lines and phonetic clues in Hindi, Odia, English, and Punjabi** directly into playable studio streams:
 
-<details>
-<summary><strong>🔍 Interactive Example Breakdown — How RhythmX Resolves Verses Across 4 Languages</strong></summary>
+#### 🔍 Multilingual Verse Resolution Examples (Hindi, Odia, English & Punjabi)
 
 | Language | Middle-Lyric Query Typed or Spoken | Consensus Candidate → Playable Track | UI Treatment |
 | :--- | :--- | :--- | :--- |
@@ -73,8 +72,6 @@ Forget scrolling when you only remember two words from the chorus. RhythmX resol
 | **Punjabi** | `"karda ae gussa meri nikki nikki"` | **Narazgi** — *Aarsh Benipal* | Strips noisy SEO/karaoke uploads before ranking |
 
 > Anytime `/api/lyrics` fetches synced/plain LRC lines (from LRCLIB, BetterLyrics, YouLyPlus, or Unison), RhythmX asynchronously indexes clean lines into MongoDB's `$text` `lyrics_index` collection via `indexTrackLyrics()` for sub-10ms future matches.
-
-</details>
 
 ---
 
@@ -89,8 +86,7 @@ Forget scrolling when you only remember two words from the chorus. RhythmX resol
 
 <br />
 
-<details>
-<summary><strong>📊 Full Platform Capability Matrix (Web PWA + Native Android v2.3.6)</strong></summary>
+### 📊 Full Platform Capability Matrix (Web PWA + Native Android v2.3.6)
 
 | Feature Domain | Web Studio PWA (`Next.js 16`) | Android Native (`direct` APK) | Android (`play` Bundle) |
 | :--- | :---: | :---: | :---: |
@@ -104,18 +100,12 @@ Forget scrolling when you only remember two words from the chorus. RhythmX resol
 | **Audio Storage & Uploads** | Presigned Cloudflare R2 + Cloudinary | Multipart R2 / Cloud Studio Uploads | Multipart R2 / Cloud Studio Uploads |
 | **In-App OTA Updater & Offline Cache** | Service Worker (`sw.js`) PWA | Self-Update APK Checker + `DownloadManager` | Google Play Update Track |
 
-</details>
+### 🎨 Brand & Store Key Art Preview
 
-<details>
-<summary><strong>🎨 Brand & Store Key Art Preview</strong></summary>
-
-<br />
 <div align="center">
-  <img src="./android-native/store-assets/uptodown-feature-1024x500.png" alt="RhythmX Store Feature Graphic" width="49%" />
+  <img src="./android-native/store-assets/uptodown-feature-1024x500.png" alt="RhythmX Store Feature Graphic" width="52%" />
   <img src="./public/hero-banner.png" alt="RhythmX Classic Neon Waveform Art" width="38%" />
 </div>
-
-</details>
 
 <img src="./.github/assets/section-divider.svg" alt="Section Divider" width="100%" />
 
@@ -287,10 +277,7 @@ The `android-native` app is written **100% in Kotlin + Jetpack Compose + Materia
 
 ## 🌐 API & App Routes
 
-<details>
-<summary><strong>🔌 Explore All 17 Serverless API Endpoints & 12 Web App Routes</strong></summary>
-
-### Next.js Serverless API Endpoints (`app/api/*`)
+### Next.js Serverless API Endpoints (`app/api/*`) — 17 Routes
 
 | Route | Methods | Responsibility |
 | :--- | :---: | :--- |
@@ -312,7 +299,7 @@ The `android-native` app is written **100% in Kotlin + Jetpack Compose + Materia
 | `/api/cron-handler` | `GET` | Scheduled cleanup/maintenance protected by `CRON_SECRET` timing-safe bearer validation |
 | `/api/health` | `GET` | Production readiness check (MongoDB connectivity & latency telemetry) |
 
-### Web Studio Pages (`app/*`)
+### Web Studio Pages (`app/*`) — 12 App Routes
 
 | Path | Screen | Path | Screen |
 | :--- | :--- | :--- | :--- |
@@ -321,14 +308,11 @@ The `android-native` app is written **100% in Kotlin + Jetpack Compose + Materia
 | `/signin` & `/signup` | Firebase Auth Onboarding Flows | `/settings` | Audio Engine, Palette & Account Preferences |
 | `/support` & `/admin` | Help Center & Protected Moderation Dashboard | `/privacy`, `/terms`, `/dmca`, `/account-deletion` | Production Compliance & Play Policy Pages |
 
-</details>
-
 <img src="./.github/assets/section-divider.svg" alt="Section Divider" width="100%" />
 
 ## 📂 Project Explorer
 
-<details>
-<summary><strong>🗂️ Browse Exact Repository Architecture (Web App + Android Native)</strong></summary>
+### 🗂️ Repository Architecture (Web App + Android Native)
 
 ```text
 RhythmX/
@@ -380,8 +364,6 @@ RhythmX/
             └── CoreUtilsTest.kt              # 25 JUnit tests covering FFT DSP, sync engine, lyric parser & ranking
 ```
 
-</details>
-
 <img src="./.github/assets/section-divider.svg" alt="Section Divider" width="100%" />
 
 ## 🛠️ Tech Stack & Security Architecture
@@ -424,8 +406,7 @@ npm run dev
 npm run lint && npm run build
 ```
 
-<details>
-<summary><strong>🔑 Environment Keys Reference (<code>.env.local</code> — Key Names Only)</strong></summary>
+#### 🔑 Environment Keys Reference (`.env.local` — Key Names Only)
 
 ```env
 # Database & Security
@@ -460,14 +441,11 @@ NEXT_PUBLIC_FIREBASE_APP_ID=
 NEXT_PUBLIC_FIREBASE_MEASUREMENT_ID=
 ```
 
-</details>
-
 ---
 
 ### Option 2 — Build & Test the Android Native Studio (`Kotlin / Compose`)
 
-<details>
-<summary><strong>📱 Android Flavor Matrix, Unit Tests & Signed Release Commands</strong></summary>
+#### 📱 Android Flavor Matrix, Unit Tests & Signed Release Commands
 
 | Build Flavor | `ALLOW_SELF_UPDATE_APK` | `ENABLE_DIRECT_SCRAPER` | Target Distribution |
 | :--- | :---: | :---: | :--- |
@@ -488,8 +466,6 @@ Set-Location android-native
 ```
 
 > Release builds intentionally enforce keystore signing credentials via `android-native/keystore.properties` or `ANDROID_KEYSTORE_*` environment variables so unsigned release binaries can never ship accidentally.
-
-</details>
 
 ---
 
