@@ -1,0 +1,191 @@
+<svg width="1200" height="420" viewBox="0 0 1200 420" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <clipPath id="stageClip">
+      <rect x="8" y="8" width="1184" height="404" rx="28" />
+    </clipPath>
+    <linearGradient id="bgGrad" x1="0" y1="0" x2="1200" y2="420" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#19050E" />
+      <stop offset="48%" stop-color="#09060A" />
+      <stop offset="100%" stop-color="#14040C" />
+    </linearGradient>
+    <radialGradient id="spotLeft" cx="22%" cy="46%" r="44%">
+      <stop offset="0%" stop-color="#FF2E55" stop-opacity="0.34" />
+      <stop offset="55%" stop-color="#B91C1C" stop-opacity="0.10" />
+      <stop offset="100%" stop-color="#FF2E55" stop-opacity="0" />
+    </radialGradient>
+    <radialGradient id="spotRight" cx="84%" cy="22%" r="40%">
+      <stop offset="0%" stop-color="#FB7185" stop-opacity="0.22" />
+      <stop offset="100%" stop-color="#FB7185" stop-opacity="0" />
+    </radialGradient>
+    <linearGradient id="borderRim" x1="20" y1="10" x2="1180" y2="410" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.22" />
+      <stop offset="45%" stop-color="#FF2E55" stop-opacity="0.45" />
+      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0.08" />
+    </linearGradient>
+    <linearGradient id="sqBg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#220915" />
+      <stop offset="55%" stop-color="#0C0A10" />
+      <stop offset="100%" stop-color="#050508" />
+    </linearGradient>
+    <linearGradient id="bladeA" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#FF2E55" />
+      <stop offset="100%" stop-color="#FF8FA3" />
+    </linearGradient>
+    <linearGradient id="bladeB" x1="1" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#FFFFFF" />
+      <stop offset="100%" stop-color="#FFD1DC" />
+    </linearGradient>
+    <linearGradient id="eqGrad" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#FFA6B8" />
+      <stop offset="45%" stop-color="#FF2E55" />
+      <stop offset="100%" stop-color="#881337" stop-opacity="0.35" />
+    </linearGradient>
+    <linearGradient id="waveLineA" x1="0" y1="0" x2="1200" y2="0" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FF2E55" stop-opacity="0" />
+      <stop offset="30%" stop-color="#FF2E55" stop-opacity="0.65" />
+      <stop offset="65%" stop-color="#FFA6B8" stop-opacity="0.85" />
+      <stop offset="100%" stop-color="#FF2E55" stop-opacity="0" />
+    </linearGradient>
+    <filter id="softGlow" x="-30%" y="-30%" width="160%" height="160%">
+      <feGaussianBlur stdDeviation="8" result="blur" />
+      <feMerge>
+        <feMergeNode in="blur" />
+        <feMergeNode in="SourceGraphic" />
+      </feMerge>
+    </filter>
+  </defs>
+
+  <g clip-path="url(#stageClip)">
+    <rect x="8" y="8" width="1184" height="404" fill="url(#bgGrad)" />
+    <rect x="8" y="8" width="1184" height="404" fill="url(#spotLeft)">
+      <animate attributeName="opacity" values="0.82;1;0.82" dur="5s" repeatCount="indefinite" />
+    </rect>
+    <rect x="8" y="8" width="1184" height="404" fill="url(#spotRight)">
+      <animate attributeName="opacity" values="0.65;1;0.65" dur="7s" repeatCount="indefinite" />
+    </rect>
+
+    <!-- Subtle background studio grid -->
+    <g stroke="#FFFFFF" stroke-opacity="0.03" stroke-width="1">
+      <line x1="0" y1="84" x2="1200" y2="84" />
+      <line x1="0" y1="168" x2="1200" y2="168" />
+      <line x1="0" y1="252" x2="1200" y2="252" />
+      <line x1="300" y1="0" x2="300" y2="420" />
+      <line x1="600" y1="0" x2="600" y2="420" />
+      <line x1="900" y1="0" x2="900" y2="420" />
+    </g>
+
+    <!-- Animated glowing waves across the lower stage -->
+    <path d="M 0 336 Q 180 296 360 336 T 720 336 T 1080 336 T 1440 336" fill="none" stroke="url(#waveLineA)" stroke-width="2.2">
+      <animateTransform attributeName="transform" type="translate" values="0,0;-360,0;0,0" dur="8s" repeatCount="indefinite" />
+    </path>
+    <path d="M 0 348 Q 200 378 400 348 T 800 348 T 1200 348 T 1600 348" fill="none" stroke="#FB7185" stroke-opacity="0.32" stroke-width="1.5">
+      <animateTransform attributeName="transform" type="translate" values="-220,0;0,0;-220,0" dur="6.5s" repeatCount="indefinite" />
+    </path>
+
+    <!-- Pulsing Aura Rings behind App Icon -->
+    <circle cx="195" cy="182" r="96" fill="none" stroke="#FF2E55" stroke-opacity="0.24" stroke-width="1.5">
+      <animate attributeName="r" values="92;114;92" dur="3.6s" repeatCount="indefinite" />
+      <animate attributeName="stroke-opacity" values="0.32;0.05;0.32" dur="3.6s" repeatCount="indefinite" />
+    </circle>
+    <circle cx="195" cy="182" r="118" fill="none" stroke="#FF8FA3" stroke-opacity="0.14" stroke-width="1">
+      <animate attributeName="r" values="108;132;108" dur="4.8s" repeatCount="indefinite" />
+      <animate attributeName="stroke-opacity" values="0.22;0.02;0.22" dur="4.8s" repeatCount="indefinite" />
+    </circle>
+
+    <!-- Exact RhythmX Squircle Brand Logo -->
+    <g transform="translate(107, 94) scale(0.345)">
+      <rect x="16" y="16" width="480" height="480" rx="118" fill="url(#sqBg)" stroke="#FF3B5C" stroke-opacity="0.45" stroke-width="6" />
+      <ellipse cx="256" cy="52" rx="220" ry="96" fill="#FFFFFF" fill-opacity="0.09" />
+      <g filter="url(#softGlow)">
+        <path d="M 137 154 C 188 115, 243 166, 269 239 C 294 311, 324 380, 380 358"
+              fill="none" stroke="url(#bladeA)" stroke-width="43" stroke-linecap="round" />
+        <path d="M 141 367 C 209 363, 243 286, 286 218 C 316 171, 346 145, 380 145"
+              fill="none" stroke="url(#bladeB)" stroke-width="43" stroke-linecap="round" />
+        <circle cx="382" cy="252" r="24" fill="#FF3B5C">
+          <animate attributeName="r" values="22;27;22" dur="2.2s" repeatCount="indefinite" />
+        </circle>
+      </g>
+    </g>
+
+    <!-- Status Eyebrow Pill -->
+    <g transform="translate(335, 76)">
+      <rect x="0" y="0" width="424" height="30" rx="15" fill="#FFFFFF" fill-opacity="0.06" stroke="#FF2E55" stroke-opacity="0.42" stroke-width="1" />
+      <circle cx="18" cy="15" r="4.5" fill="#FF2E55">
+        <animate attributeName="opacity" values="1;0.3;1" dur="1.4s" repeatCount="indefinite" />
+      </circle>
+      <text x="32" y="19" fill="#FFE4E6" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="11.5" font-weight="700" letter-spacing="1.6">
+        v2.3.6  •  ANDROID NATIVE + NEXT.JS 16 PWA
+      </text>
+    </g>
+
+    <!-- Title & Tagline -->
+    <text x="333" y="168" fill="#FFFFFF" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="68" font-weight="800" letter-spacing="-1.5">
+      Rhythm<tspan fill="#FF3B5C">X</tspan>
+    </text>
+    <text x="335" y="206" fill="#E2E8F0" fill-opacity="0.88" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="18.5" font-weight="500">
+      64-Band 4096-FFT Visualizer  ·  8D Spatial DSP  ·  Listen Together  ·  Lyric Search
+    </text>
+
+    <!-- Interactive-look Feature Pills -->
+    <g transform="translate(335, 228)" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="12.5" font-weight="600">
+      <rect x="0" y="0" width="166" height="32" rx="16" fill="#FF2E55" fill-opacity="0.16" stroke="#FF2E55" stroke-opacity="0.50" />
+      <text x="83" y="20" text-anchor="middle" fill="#FFE4E6">🎧 8D + 10-Band EQ</text>
+
+      <rect x="178" y="0" width="184" height="32" rx="16" fill="#FFFFFF" fill-opacity="0.07" stroke="#FFFFFF" stroke-opacity="0.18" />
+      <text x="270" y="20" text-anchor="middle" fill="#F8FAFC">⚡ Sub-50ms Party Sync</text>
+
+      <rect x="374" y="0" width="194" height="32" rx="16" fill="#FFFFFF" fill-opacity="0.07" stroke="#FFFFFF" stroke-opacity="0.18" />
+      <text x="471" y="20" text-anchor="middle" fill="#F8FAFC">🔍 Middle-Lyric Search</text>
+
+      <rect x="580" y="0" width="174" height="32" rx="16" fill="#FF2E55" fill-opacity="0.14" stroke="#FF8FA3" stroke-opacity="0.45" />
+      <text x="667" y="20" text-anchor="middle" fill="#FFE4E6">🎙️ Voice AI DJ + Bixby</text>
+    </g>
+
+    <!-- Animated Live 40-Bar 4096-FFT Equalizer Wave -->
+    <g transform="translate(62, 296)">
+      <rect x="0" y="76" width="12" height="18" rx="6" fill="url(#eqGrad)"><animate attributeName="height" values="16;44;20;16" dur="1.1s" repeatCount="indefinite"/><animate attributeName="y" values="78;50;74;78" dur="1.1s" repeatCount="indefinite"/></rect>
+      <rect x="26" y="64" width="12" height="30" rx="6" fill="url(#eqGrad)"><animate attributeName="height" values="28;56;18;28" dur="1.4s" repeatCount="indefinite"/><animate attributeName="y" values="66;38;76;66" dur="1.4s" repeatCount="indefinite"/></rect>
+      <rect x="52" y="52" width="12" height="42" rx="6" fill="url(#eqGrad)"><animate attributeName="height" values="40;74;24;40" dur="1.2s" repeatCount="indefinite"/><animate attributeName="y" values="54;20;70;54" dur="1.2s" repeatCount="indefinite"/></rect>
+      <rect x="78" y="42" width="12" height="52" rx="6" fill="url(#eqGrad)"><animate attributeName="height" values="50;26;68;50" dur="1.5s" repeatCount="indefinite"/><animate attributeName="y" values="44;68;26;44" dur="1.5s" repeatCount="indefinite"/></rect>
+      <rect x="104" y="60" width="12" height="34" rx="6" fill="url(#eqGrad)"><animate attributeName="height" values="34;64;22;34" dur="1.0s" repeatCount="indefinite"/><animate attributeName="y" values="60;30;72;60" dur="1.0s" repeatCount="indefinite"/></rect>
+      <rect x="130" y="70" width="12" height="24" rx="6" fill="url(#eqGrad)"><animate attributeName="height" values="22;48;18;22" dur="1.6s" repeatCount="indefinite"/><animate attributeName="y" values="72;46;76;72" dur="1.6s" repeatCount="indefinite"/></rect>
+      <rect x="156" y="48" width="12" height="46" rx="6" fill="url(#eqGrad)"><animate attributeName="height" values="46;82;28;46" dur="1.3s" repeatCount="indefinite"/><animate attributeName="y" values="48;12;66;48" dur="1.3s" repeatCount="indefinite"/></rect>
+      <rect x="182" y="34" width="12" height="60" rx="6" fill="url(#eqGrad)"><animate attributeName="height" values="58;30;78;58" dur="1.25s" repeatCount="indefinite"/><animate attributeName="y" values="36;64;16;36" dur="1.25s" repeatCount="indefinite"/></rect>
+      <rect x="208" y="56" width="12" height="38" rx="6" fill="url(#eqGrad)"><animate attributeName="height" values="38;66;20;38" dur="1.45s" repeatCount="indefinite"/><animate attributeName="y" values="56;28;74;56" dur="1.45s" repeatCount="indefinite"/></rect>
+      <rect x="234" y="66" width="12" height="28" rx="6" fill="url(#eqGrad)"><animate attributeName="height" values="28;58;16;28" dur="1.15s" repeatCount="indefinite"/><animate attributeName="y" values="66;36;78;66" dur="1.15s" repeatCount="indefinite"/></rect>
+      <rect x="260" y="46" width="12" height="48" rx="6" fill="url(#eqGrad)"><animate attributeName="height" values="48;22;74;48" dur="1.35s" repeatCount="indefinite"/><animate attributeName="y" values="46;72;20;46" dur="1.35s" repeatCount="indefinite"/></rect>
+      <rect x="286" y="32" width="12" height="62" rx="6" fill="url(#eqGrad)"><animate attributeName="height" values="62;86;36;62" dur="1.1s" repeatCount="indefinite"/><animate attributeName="y" values="32;8;58;32" dur="1.1s" repeatCount="indefinite"/></rect>
+      <rect x="312" y="44" width="12" height="50" rx="6" fill="url(#eqGrad)"><animate attributeName="height" values="50;78;26;50" dur="1.55s" repeatCount="indefinite"/><animate attributeName="y" values="44;16;68;44" dur="1.55s" repeatCount="indefinite"/></rect>
+      <rect x="338" y="62" width="12" height="32" rx="6" fill="url(#eqGrad)"><animate attributeName="height" values="32;60;18;32" dur="1.2s" repeatCount="indefinite"/><animate attributeName="y" values="62;34;76;62" dur="1.2s" repeatCount="indefinite"/></rect>
+      <rect x="364" y="50" width="12" height="44" rx="6" fill="url(#eqGrad)"><animate attributeName="height" values="44;20;68;44" dur="1.4s" repeatCount="indefinite"/><animate attributeName="y" values="50;74;26;50" dur="1.4s" repeatCount="indefinite"/></rect>
+      <rect x="390" y="38" width="12" height="56" rx="6" fill="url(#eqGrad)"><animate attributeName="height" values="56;80;28;56" dur="1.05s" repeatCount="indefinite"/><animate attributeName="y" values="38;14;66;38" dur="1.05s" repeatCount="indefinite"/></rect>
+      <rect x="416" y="58" width="12" height="36" rx="6" fill="url(#eqGrad)"><animate attributeName="height" values="36;64;22;36" dur="1.5s" repeatCount="indefinite"/><animate attributeName="y" values="58;30;72;58" dur="1.5s" repeatCount="indefinite"/></rect>
+      <rect x="442" y="68" width="12" height="26" rx="6" fill="url(#eqGrad)"><animate attributeName="height" values="26;52;16;26" dur="1.25s" repeatCount="indefinite"/><animate attributeName="y" values="68;42;78;68" dur="1.25s" repeatCount="indefinite"/></rect>
+      <rect x="468" y="42" width="12" height="52" rx="6" fill="url(#eqGrad)"><animate attributeName="height" values="52;78;24;52" dur="1.3s" repeatCount="indefinite"/><animate attributeName="y" values="42;16;70;42" dur="1.3s" repeatCount="indefinite"/></rect>
+      <rect x="494" y="30" width="12" height="64" rx="6" fill="url(#eqGrad)"><animate attributeName="height" values="64;32;86;64" dur="1.15s" repeatCount="indefinite"/><animate attributeName="y" values="30;62;8;30" dur="1.15s" repeatCount="indefinite"/></rect>
+      <rect x="520" y="48" width="12" height="46" rx="6" fill="url(#eqGrad)"><animate attributeName="height" values="46;74;22;46" dur="1.45s" repeatCount="indefinite"/><animate attributeName="y" values="48;20;72;48" dur="1.45s" repeatCount="indefinite"/></rect>
+      <rect x="546" y="64" width="12" height="30" rx="6" fill="url(#eqGrad)"><animate attributeName="height" values="30;58;18;30" dur="1.1s" repeatCount="indefinite"/><animate attributeName="y" values="64;36;76;64" dur="1.1s" repeatCount="indefinite"/></rect>
+      <rect x="572" y="54" width="12" height="40" rx="6" fill="url(#eqGrad)"><animate attributeName="height" values="40;68;20;40" dur="1.35s" repeatCount="indefinite"/><animate attributeName="y" values="54;26;74;54" dur="1.35s" repeatCount="indefinite"/></rect>
+      <rect x="598" y="36" width="12" height="58" rx="6" fill="url(#eqGrad)"><animate attributeName="height" values="58;84;30;58" dur="1.2s" repeatCount="indefinite"/><animate attributeName="y" values="36;10;64;36" dur="1.2s" repeatCount="indefinite"/></rect>
+      <rect x="624" y="44" width="12" height="50" rx="6" fill="url(#eqGrad)"><animate attributeName="height" values="50;26;76;50" dur="1.6s" repeatCount="indefinite"/><animate attributeName="y" values="44;68;18;44" dur="1.6s" repeatCount="indefinite"/></rect>
+      <rect x="650" y="62" width="12" height="32" rx="6" fill="url(#eqGrad)"><animate attributeName="height" values="32;62;16;32" dur="1.15s" repeatCount="indefinite"/><animate attributeName="y" values="62;32;78;62" dur="1.15s" repeatCount="indefinite"/></rect>
+      <rect x="676" y="52" width="12" height="42" rx="6" fill="url(#eqGrad)"><animate attributeName="height" values="42;72;22;42" dur="1.4s" repeatCount="indefinite"/><animate attributeName="y" values="52;22;72;52" dur="1.4s" repeatCount="indefinite"/></rect>
+      <rect x="702" y="34" width="12" height="60" rx="6" fill="url(#eqGrad)"><animate attributeName="height" values="60;84;28;60" dur="1.05s" repeatCount="indefinite"/><animate attributeName="y" values="34;10;66;34" dur="1.05s" repeatCount="indefinite"/></rect>
+      <rect x="728" y="56" width="12" height="38" rx="6" fill="url(#eqGrad)"><animate attributeName="height" values="38;66;18;38" dur="1.5s" repeatCount="indefinite"/><animate attributeName="y" values="56;28;76;56" dur="1.5s" repeatCount="indefinite"/></rect>
+      <rect x="754" y="68" width="12" height="26" rx="6" fill="url(#eqGrad)"><animate attributeName="height" values="26;54;16;26" dur="1.25s" repeatCount="indefinite"/><animate attributeName="y" values="68;40;78;68" dur="1.25s" repeatCount="indefinite"/></rect>
+      <rect x="780" y="46" width="12" height="48" rx="6" fill="url(#eqGrad)"><animate attributeName="height" values="48;76;26;48" dur="1.3s" repeatCount="indefinite"/><animate attributeName="y" values="46;18;68;46" dur="1.3s" repeatCount="indefinite"/></rect>
+      <rect x="806" y="28" width="12" height="66" rx="6" fill="url(#eqGrad)"><animate attributeName="height" values="66;34;88;66" dur="1.15s" repeatCount="indefinite"/><animate attributeName="y" values="28;60;6;28" dur="1.15s" repeatCount="indefinite"/></rect>
+      <rect x="832" y="44" width="12" height="50" rx="6" fill="url(#eqGrad)"><animate attributeName="height" values="50;78;24;50" dur="1.45s" repeatCount="indefinite"/><animate attributeName="y" values="44;16;70;44" dur="1.45s" repeatCount="indefinite"/></rect>
+      <rect x="858" y="60" width="12" height="34" rx="6" fill="url(#eqGrad)"><animate attributeName="height" values="34;60;18;34" dur="1.2s" repeatCount="indefinite"/><animate attributeName="y" values="60;34;76;60" dur="1.2s" repeatCount="indefinite"/></rect>
+      <rect x="884" y="50" width="12" height="44" rx="6" fill="url(#eqGrad)"><animate attributeName="height" values="44;72;22;44" dur="1.35s" repeatCount="indefinite"/><animate attributeName="y" values="50;22;72;50" dur="1.35s" repeatCount="indefinite"/></rect>
+      <rect x="910" y="36" width="12" height="58" rx="6" fill="url(#eqGrad)"><animate attributeName="height" values="58;28;82;58" dur="1.1s" repeatCount="indefinite"/><animate attributeName="y" values="36;66;12;36" dur="1.1s" repeatCount="indefinite"/></rect>
+      <rect x="936" y="54" width="12" height="40" rx="6" fill="url(#eqGrad)"><animate attributeName="height" values="40;66;20;40" dur="1.5s" repeatCount="indefinite"/><animate attributeName="y" values="54;28;74;54" dur="1.5s" repeatCount="indefinite"/></rect>
+      <rect x="962" y="66" width="12" height="28" rx="6" fill="url(#eqGrad)"><animate attributeName="height" values="28;56;16;28" dur="1.25s" repeatCount="indefinite"/><animate attributeName="y" values="66;38;78;66" dur="1.25s" repeatCount="indefinite"/></rect>
+      <rect x="988" y="58" width="12" height="36" rx="6" fill="url(#eqGrad)"><animate attributeName="height" values="36;62;18;36" dur="1.4s" repeatCount="indefinite"/><animate attributeName="y" values="58;32;76;58" dur="1.4s" repeatCount="indefinite"/></rect>
+      <rect x="1014" y="68" width="12" height="26" rx="6" fill="url(#eqGrad)"><animate attributeName="height" values="26;48;14;26" dur="1.15s" repeatCount="indefinite"/><animate attributeName="y" values="68;46;80;68" dur="1.15s" repeatCount="indefinite"/></rect>
+      <rect x="1040" y="74" width="12" height="20" rx="6" fill="url(#eqGrad)"><animate attributeName="height" values="20;40;14;20" dur="1.3s" repeatCount="indefinite"/><animate attributeName="y" values="74;54;80;74" dur="1.3s" repeatCount="indefinite"/></rect>
+      <rect x="1066" y="76" width="12" height="18" rx="6" fill="url(#eqGrad)"><animate attributeName="height" values="18;36;12;18" dur="1.45s" repeatCount="indefinite"/><animate attributeName="y" values="76;58;82;76" dur="1.45s" repeatCount="indefinite"/></rect>
+    </g>
+  </g>
+  <rect x="8.5" y="8.5" width="1183" height="403" rx="27.5" stroke="url(#borderRim)" stroke-width="1.5" />
+</svg>

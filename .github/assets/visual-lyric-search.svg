@@ -1,0 +1,110 @@
+<svg width="1100" height="260" viewBox="0 0 1100 260" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <linearGradient id="lsBg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#17060F" />
+      <stop offset="100%" stop-color="#08060A" />
+    </linearGradient>
+    <linearGradient id="pulseLine" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#FF2E55" stop-opacity="0.3" />
+      <stop offset="50%" stop-color="#FDA4AF" stop-opacity="0.95" />
+      <stop offset="100%" stop-color="#FF2E55" stop-opacity="0.3" />
+    </linearGradient>
+  </defs>
+
+  <rect x="8" y="8" width="1084" height="244" rx="24" fill="url(#lsBg)" stroke="#FF2E55" stroke-opacity="0.30" stroke-width="1.2" />
+
+  <!-- Left: Search Input Pill -->
+  <g transform="translate(34, 62)">
+    <text x="4" y="-14" fill="#FDA4AF" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="11.5" font-weight="700" letter-spacing="1.2">MIDDLE-LYRIC QUERY</text>
+    <rect x="0" y="0" width="290" height="58" rx="29" fill="#FFFFFF" fill-opacity="0.06" stroke="#FF2E55" stroke-opacity="0.58" stroke-width="1.4" />
+    <circle cx="28" cy="29" r="8" fill="none" stroke="#FDA4AF" stroke-width="2" />
+    <line x1="34" y1="35" x2="39" y2="40" stroke="#FDA4AF" stroke-width="2" stroke-linecap="round" />
+    <text x="50" y="26" fill="#FFFFFF" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="12.5" font-weight="600">"dil mera dekho na meri haisiyat..."</text>
+    <text x="50" y="43" fill="#94A3B8" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="10.5">Hindi • Odia • English • Punjabi</text>
+    <rect x="262" y="16" width="2" height="16" fill="#FF3B5C">
+      <animate attributeName="opacity" values="1;0;1" dur="0.9s" repeatCount="indefinite" />
+    </rect>
+    <rect x="0" y="78" width="290" height="52" rx="14" fill="#FFFFFF" fill-opacity="0.03" stroke="#FFFFFF" stroke-opacity="0.1" />
+    <text x="16" y="99" fill="#E2E8F0" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="11.5" font-weight="600">Title Noise Sanitizer + Consensus</text>
+    <text x="16" y="117" fill="#94A3B8" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="10.5">Strips (Lyrics) / 4K / channel echo noise</text>
+  </g>
+
+  <!-- Animated Bezier Connectors Left -> Middle -->
+  <g fill="none" stroke="#FF2E55" stroke-opacity="0.45" stroke-width="1.8" stroke-dasharray="6 6">
+    <path d="M 328 91 C 378 91, 378 44, 424 44">
+      <animate attributeName="stroke-dashoffset" values="24;0" dur="1.3s" repeatCount="indefinite" />
+    </path>
+    <path d="M 328 91 C 378 91, 378 98, 424 98">
+      <animate attributeName="stroke-dashoffset" values="24;0" dur="1.1s" repeatCount="indefinite" />
+    </path>
+    <path d="M 328 91 C 378 91, 378 152, 424 152">
+      <animate attributeName="stroke-dashoffset" values="24;0" dur="1.5s" repeatCount="indefinite" />
+    </path>
+    <path d="M 328 91 C 378 91, 378 206, 424 206">
+      <animate attributeName="stroke-dashoffset" values="24;0" dur="1.7s" repeatCount="indefinite" />
+    </path>
+  </g>
+
+  <!-- Center: 4 Parallel Lyric Resolvers -->
+  <g transform="translate(426, 24)" font-family="Segoe UI, Inter, Arial, sans-serif">
+    <rect x="0" y="0" width="248" height="40" rx="12" fill="#FFFFFF" fill-opacity="0.06" stroke="#34D399" stroke-opacity="0.45" />
+    <circle cx="18" cy="20" r="4" fill="#34D399"><animate attributeName="opacity" values="1;0.3;1" dur="1.5s" repeatCount="indefinite"/></circle>
+    <text x="32" y="24" fill="#FFFFFF" font-size="12" font-weight="600">MongoDB lyrics_index ($text)</text>
+
+    <rect x="0" y="54" width="248" height="40" rx="12" fill="#FFFFFF" fill-opacity="0.06" stroke="#FF2E55" stroke-opacity="0.50" />
+    <circle cx="18" cy="74" r="4" fill="#FF3B5C"><animate attributeName="opacity" values="0.3;1;0.3" dur="1.5s" repeatCount="indefinite"/></circle>
+    <text x="32" y="78" fill="#FFFFFF" font-size="12" font-weight="600">YouTube Music WEB_REMIX (IN)</text>
+
+    <rect x="0" y="108" width="248" height="40" rx="12" fill="#FFFFFF" fill-opacity="0.06" stroke="#FFFFFF" stroke-opacity="0.16" />
+    <circle cx="18" cy="128" r="4" fill="#FDA4AF" />
+    <text x="32" y="132" fill="#FFFFFF" font-size="12" font-weight="600">iTunes Search India Consensus</text>
+
+    <rect x="0" y="162" width="248" height="40" rx="12" fill="#FFFFFF" fill-opacity="0.05" stroke="#FFFFFF" stroke-opacity="0.14" />
+    <circle cx="18" cy="182" r="4" fill="#94A3B8" />
+    <text x="32" y="186" fill="#CBD5E1" font-size="12" font-weight="600">YouTube WEB Fallback + Saavn</text>
+  </g>
+
+  <!-- Animated Bezier Connectors Middle -> Result -->
+  <g fill="none" stroke="url(#pulseLine)" stroke-width="2" stroke-dasharray="6 6">
+    <path d="M 678 44 C 722 44, 722 128, 764 128">
+      <animate attributeName="stroke-dashoffset" values="24;0" dur="1.2s" repeatCount="indefinite" />
+    </path>
+    <path d="M 678 98 C 722 98, 722 128, 764 128">
+      <animate attributeName="stroke-dashoffset" values="24;0" dur="1.0s" repeatCount="indefinite" />
+    </path>
+    <path d="M 678 152 C 722 152, 722 128, 764 128">
+      <animate attributeName="stroke-dashoffset" values="24;0" dur="1.4s" repeatCount="indefinite" />
+    </path>
+    <path d="M 678 206 C 722 206, 722 128, 764 128">
+      <animate attributeName="stroke-dashoffset" values="24;0" dur="1.6s" repeatCount="indefinite" />
+    </path>
+  </g>
+  <circle r="4.5" fill="#34D399">
+    <animateMotion path="M 328 91 C 378 91, 378 44, 424 44" dur="1.6s" repeatCount="indefinite" />
+    <animate attributeName="opacity" values="0;1;1;0" dur="1.6s" repeatCount="indefinite" />
+  </circle>
+  <circle r="4.5" fill="#FF3B5C">
+    <animateMotion path="M 328 91 C 378 91, 378 98, 424 98" dur="1.3s" repeatCount="indefinite" />
+    <animate attributeName="opacity" values="0;1;1;0" dur="1.3s" repeatCount="indefinite" />
+  </circle>
+  <circle r="5" fill="#FFE4E6">
+    <animateMotion path="M 678 98 C 722 98, 722 128, 764 128" dur="1.2s" repeatCount="indefinite" />
+    <animate attributeName="opacity" values="0;1;1;0" dur="1.2s" repeatCount="indefinite" />
+  </circle>
+
+  <!-- Right: Ranked Playable Track Result Card -->
+  <g transform="translate(768, 56)" font-family="Segoe UI, Inter, Arial, sans-serif">
+    <text x="4" y="-12" fill="#FDA4AF" font-size="11.5" font-weight="700" letter-spacing="1.2">#1 PLAYABLE STREAM MATCH</text>
+    <rect x="0" y="0" width="296" height="142" rx="20" fill="#210914" stroke="#FF2E55" stroke-opacity="0.65" stroke-width="1.5" />
+    <circle cx="42" cy="48" r="24" fill="#FF2E55" fill-opacity="0.22" stroke="#FDA4AF" stroke-width="1.5" />
+    <polygon points="37,39 37,57 52,48" fill="#FFFFFF" />
+    <text x="80" y="42" fill="#FFFFFF" font-size="16" font-weight="700">Khairiyat</text>
+    <text x="80" y="60" fill="#CBD5E1" font-size="12">Pritam, Arijit Singh • Hindi</text>
+
+    <!-- Matched Lyrics Pill -->
+    <rect x="18" y="84" width="260" height="24" rx="12" fill="#FF2E55" fill-opacity="0.24" stroke="#FB7185" stroke-opacity="0.6" />
+    <text x="148" y="100" text-anchor="middle" fill="#FFE4E6" font-size="11" font-weight="600">✨ Matched lyrics · "dil mera dekho..."</text>
+
+    <text x="148" y="128" text-anchor="middle" fill="#34D399" font-size="10.5" font-weight="700">320kbps MP4 Stream  •  Ranked #1 (+1650 Boost)</text>
+  </g>
+</svg>

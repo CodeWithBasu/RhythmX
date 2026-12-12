@@ -1,0 +1,35 @@
+<svg width="1200" height="130" viewBox="0 0 1200 130" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <clipPath id="ftClip">
+      <rect x="8" y="6" width="1184" height="118" rx="24" />
+    </clipPath>
+    <linearGradient id="ftBg" x1="0" y1="0" x2="1200" y2="130" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#14050C" />
+      <stop offset="50%" stop-color="#09070B" />
+      <stop offset="100%" stop-color="#19050F" />
+    </linearGradient>
+    <linearGradient id="ftWave" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#FF2E55" stop-opacity="0" />
+      <stop offset="50%" stop-color="#FF2E55" stop-opacity="0.45" />
+      <stop offset="100%" stop-color="#FF8FA3" stop-opacity="0" />
+    </linearGradient>
+  </defs>
+
+  <g clip-path="url(#ftClip)">
+    <rect x="8" y="6" width="1184" height="118" fill="url(#ftBg)" />
+    <path d="M 0 92 Q 300 54 600 92 T 1200 92 T 1800 92 L 1800 130 L 0 130 Z" fill="#FF2E55" fill-opacity="0.12">
+      <animateTransform attributeName="transform" type="translate" values="0,0;-600,0;0,0" dur="10s" repeatCount="indefinite" />
+    </path>
+    <path d="M 0 100 Q 250 72 500 100 T 1000 100 T 1500 100" fill="none" stroke="url(#ftWave)" stroke-width="2">
+      <animateTransform attributeName="transform" type="translate" values="-250,0;0,0;-250,0" dur="7s" repeatCount="indefinite" />
+    </path>
+
+    <text x="600" y="54" text-anchor="middle" fill="#FFFFFF" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="22" font-weight="800">
+      Rhythm<tspan fill="#FF3B5C">X</tspan> — Pure Music, Zero Noise
+    </text>
+    <text x="600" y="82" text-anchor="middle" fill="#FDA4AF" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="13" font-weight="500" opacity="0.9">
+      Built with ❤️ by CodeWithBasu  •  Free Open-Access Studio Audio Platform  •  v2.3.6
+    </text>
+  </g>
+  <rect x="8.5" y="6.5" width="1183" height="117" rx="23.5" stroke="#FF2E55" stroke-opacity="0.35" />
+</svg>
