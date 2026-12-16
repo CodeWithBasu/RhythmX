@@ -134,6 +134,7 @@ import com.rhythmx.app.ui.components.RhythmArtwork
 import com.rhythmx.app.ui.theme.RhythmRed
 import com.rhythmx.app.ui.theme.RhythmRose
 import com.rhythmx.app.ui.theme.RhythmSurface
+import com.rhythmx.app.ui.theme.RhythmTheme
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -146,16 +147,19 @@ fun RhythmXModalsHost(
   party: PartySlice,
   authUser: AuthUserSnapshot?,
   accentColor: Color,
+  onStartMix: () -> Unit = {},
   onRequestNotificationPermission: () -> Unit = {},
 ) {
+  val palette = RhythmTheme
+  val effectiveAccent = if (palette.isDefaultCrimsonDark) accentColor else palette.accent
   if (modals.showPartySheet) {
     ModalBottomSheet(
       onDismissRequest = { vm.updateModals { it.copy(showPartySheet = false) } },
       sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-      containerColor = RhythmSurface,
-      contentColor = Color.White,
+      containerColor = palette.modalSurface,
+      contentColor = palette.textPrimary,
     ) {
-      PartySyncSheetContent(vm = vm, party = party, accentColor = accentColor)
+      PartySyncSheetContent(vm = vm, party = party, accentColor = effectiveAccent)
     }
   }
 
@@ -163,13 +167,13 @@ fun RhythmXModalsHost(
     ModalBottomSheet(
       onDismissRequest = { vm.updateModals { it.copy(showAuthSheet = false) } },
       sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-      containerColor = RhythmSurface,
-      contentColor = Color.White,
+      containerColor = palette.modalSurface,
+      contentColor = palette.textPrimary,
     ) {
       AuthSheetContent(
         authManager = vm.authManager,
         authUser = authUser,
-        accentColor = accentColor,
+        accentColor = effectiveAccent,
         onToast = vm::showToast,
         onClose = { vm.updateModals { it.copy(showAuthSheet = false) } },
       )
@@ -180,15 +184,15 @@ fun RhythmXModalsHost(
     ModalBottomSheet(
       onDismissRequest = { vm.updateModals { it.copy(showSettingsSheet = false) } },
       sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-      containerColor = RhythmSurface,
-      contentColor = Color.White,
+      containerColor = palette.modalSurface,
+      contentColor = palette.textPrimary,
     ) {
       SettingsSheetContent(
         vm = vm,
         playback = playback,
         catalog = catalog,
         authUser = authUser,
-        accentColor = accentColor,
+        accentColor = effectiveAccent,
         onOpenSupport = { vm.updateModals { it.copy(showSettingsSheet = false, showSupportSheet = true) } },
         onOpenAuth = { vm.updateModals { it.copy(showSettingsSheet = false, showAuthSheet = true) } },
         onRequestNotificationPermission = onRequestNotificationPermission,
@@ -200,13 +204,13 @@ fun RhythmXModalsHost(
     ModalBottomSheet(
       onDismissRequest = { vm.updateModals { it.copy(showSupportSheet = false) } },
       sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-      containerColor = RhythmSurface,
-      contentColor = Color.White,
+      containerColor = palette.modalSurface,
+      contentColor = palette.textPrimary,
     ) {
       SupportSheetContent(
         api = vm.api,
         authUser = authUser,
-        accentColor = accentColor,
+        accentColor = effectiveAccent,
         onToast = vm::showToast,
         onClose = { vm.updateModals { it.copy(showSupportSheet = false) } },
       )
@@ -216,14 +220,18 @@ fun RhythmXModalsHost(
   if (modals.showQueueSheet) {
     ModalBottomSheet(
       onDismissRequest = { vm.updateModals { it.copy(showQueueSheet = false) } },
-      containerColor = RhythmSurface,
-      contentColor = Color.White,
+      containerColor = palette.modalSurface,
+      contentColor = palette.textPrimary,
     ) {
       QueueSheetContent(
         playback = playback,
-        accentColor = accentColor,
+        accentColor = effectiveAccent,
         resolveUrl = vm.api::resolveUrl,
         onClearQueue = vm::clearQueue,
+        onStartMix = {
+          onStartMix()
+          vm.updateModals { it.copy(showQueueSheet = false) }
+        },
         onSelectTrack = { s ->
           vm.playSong(s, playback.queue, openExpanded = false)
           vm.updateModals { it.copy(showQueueSheet = false) }
@@ -235,8 +243,8 @@ fun RhythmXModalsHost(
   if (modals.showControlsSheet) {
     ModalBottomSheet(
       onDismissRequest = { vm.updateModals { it.copy(showControlsSheet = false) } },
-      containerColor = RhythmSurface,
-      contentColor = Color.White,
+      containerColor = palette.modalSurface,
+      contentColor = palette.textPrimary,
     ) {
       AudioControlsSheetContent(
         speed = playback.playbackSpeed,
@@ -244,7 +252,7 @@ fun RhythmXModalsHost(
         isMuted = playback.isMuted,
         paletteMode = catalog.paletteMode,
         visualizerTheme = catalog.visualizerTheme,
-        accentColor = accentColor,
+        accentColor = effectiveAccent,
         onSetSpeed = vm::setPlaybackSpeed,
         onToggle8D = vm::toggle8DMode,
         onToggleMute = vm::toggleMute,
@@ -263,8 +271,8 @@ fun RhythmXModalsHost(
     ModalBottomSheet(
       onDismissRequest = vm::closeSongDnaSheet,
       sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-      containerColor = RhythmSurface,
-      contentColor = Color.White,
+      containerColor = palette.modalSurface,
+      contentColor = palette.textPrimary,
     ) {
       SongDnaSheetContent(
         song = playback.currentSong,
@@ -272,7 +280,7 @@ fun RhythmXModalsHost(
         crossfadeSeconds = catalog.crossfadeSeconds,
         is8DEnabled = playback.is8DEnabled,
         isFollowed = playback.currentSong.resolvedArtist in catalog.followedArtists,
-        accentColor = accentColor,
+        accentColor = effectiveAccent,
         resolveUrl = vm.api::resolveUrl,
         onToggleFollow = { vm.toggleFollowArtist(playback.currentSong.resolvedArtist) },
         onClose = vm::closeSongDnaSheet,
@@ -283,12 +291,12 @@ fun RhythmXModalsHost(
   if (modals.showSleepSheet) {
     ModalBottomSheet(
       onDismissRequest = { vm.updateModals { it.copy(showSleepSheet = false) } },
-      containerColor = RhythmSurface,
-      contentColor = Color.White,
+      containerColor = palette.modalSurface,
+      contentColor = palette.textPrimary,
     ) {
       SleepTimerSheetContent(
         remainingSec = playback.sleepRemainingSec,
-        accentColor = accentColor,
+        accentColor = effectiveAccent,
         onSelectMinutes = { mins ->
           vm.setSleepTimerMinutes(mins)
           vm.updateModals { it.copy(showSleepSheet = false) }
@@ -300,7 +308,7 @@ fun RhythmXModalsHost(
   modals.editingSong?.let { song ->
     EditSongDialog(
       song = song,
-      accentColor = accentColor,
+      accentColor = effectiveAccent,
       onDismiss = { vm.updateModals { it.copy(editingSong = null) } },
       onSave = { t, a, l, m, img -> vm.saveEditedSong(song, t, a, l, m, img) },
     )
@@ -309,19 +317,22 @@ fun RhythmXModalsHost(
   modals.deletingSong?.let { song ->
     AlertDialog(
       onDismissRequest = { vm.updateModals { it.copy(deletingSong = null) } },
+      containerColor = palette.dialogSurface,
+      titleContentColor = palette.textPrimary,
+      textContentColor = palette.textPrimary,
       title = { Text("Delete Track?") },
       text = { Text("Remove \"${song.cleanTitle}\" permanently?") },
       confirmButton = {
         Button(
           onClick = { vm.confirmDeleteSong(song) },
-          colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFE11D48)),
+          colors = ButtonDefaults.buttonColors(containerColor = palette.accentStrong, contentColor = palette.onAccent),
         ) {
-          Text("Delete", color = Color.White)
+          Text("Delete")
         }
       },
       dismissButton = {
         TextButton(onClick = { vm.updateModals { it.copy(deletingSong = null) } }) {
-          Text("Cancel")
+          Text("Cancel", color = palette.textPrimary)
         }
       },
     )
@@ -329,7 +340,7 @@ fun RhythmXModalsHost(
 
   if (modals.showNotificationConsentDialog) {
     NotificationConsentDialog(
-      accentColor = accentColor,
+      accentColor = effectiveAccent,
       onNotNow = vm::dismissNotificationConsentDialog,
       onAllow = onRequestNotificationPermission,
     )
@@ -339,11 +350,11 @@ fun RhythmXModalsHost(
     ModalBottomSheet(
       onDismissRequest = vm::closeVoiceAssistantSheet,
       sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-      containerColor = RhythmSurface,
-      contentColor = Color.White,
+      containerColor = palette.modalSurface,
+      contentColor = palette.textPrimary,
     ) {
       VoiceAssistantSheetContent(
-        accentColor = accentColor,
+        accentColor = effectiveAccent,
         onExecuteCommand = { spoken ->
           vm.closeVoiceAssistantSheet()
           vm.executeVoiceCommand(spoken)
@@ -377,6 +388,7 @@ private fun PartySyncSheetContent(
   party: PartySlice,
   accentColor: Color,
 ) {
+  val palette = RhythmTheme
   var joinInput by remember { mutableStateOf("") }
   var chatDraft by remember { mutableStateOf("") }
   val ctx = LocalContext.current
@@ -388,17 +400,17 @@ private fun PartySyncSheetContent(
       .padding(bottom = 26.dp),
     verticalArrangement = Arrangement.spacedBy(12.dp),
   ) {
-    Text("Party Sync Room", fontSize = 22.sp, fontWeight = FontWeight.Black)
+    Text("Party Sync Room", color = palette.textPrimary, fontSize = 22.sp, fontWeight = FontWeight.Black)
 
     if (party.roomId == null) {
       Text(
         "Listen in real-time synchronization with friends across Web & Android via Pusher.",
-        color = Color.White.copy(alpha = 0.7f),
+        color = palette.textSecondary,
         fontSize = 13.sp,
       )
       Button(
         onClick = { vm.createPartySession() },
-        colors = ButtonDefaults.buttonColors(containerColor = accentColor, contentColor = Color(0xFF0A0A0D)),
+        colors = ButtonDefaults.buttonColors(containerColor = accentColor, contentColor = palette.onAccent),
         shape = RoundedCornerShape(16.dp),
         modifier = Modifier.fillMaxWidth().height(48.dp),
       ) {
@@ -427,7 +439,7 @@ private fun PartySyncSheetContent(
         modifier = Modifier
           .fillMaxWidth()
           .clip(RoundedCornerShape(16.dp))
-          .background(Color.White.copy(alpha = 0.08f))
+          .background(palette.wellSurface)
           .padding(12.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
@@ -441,13 +453,13 @@ private fun PartySyncSheetContent(
           )
           Text(
             text = party.roomId,
-            color = Color.White,
+            color = palette.textPrimary,
             fontSize = 13.sp,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
           )
           party.statusMessage?.let {
-            Text(it, color = Color.White.copy(alpha = 0.58f), fontSize = 11.sp)
+            Text(it, color = palette.textMuted, fontSize = 11.sp)
           }
         }
         TextButton(onClick = {
@@ -465,7 +477,7 @@ private fun PartySyncSheetContent(
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
       ) {
-        Text("Sync Trim: ${party.syncOffsetMs} ms", fontSize = 13.sp, color = Color.White.copy(alpha = 0.8f))
+        Text("Sync Trim: ${party.syncOffsetMs} ms", fontSize = 13.sp, color = palette.textSecondary)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
           OutlinedButton(onClick = { vm.adjustPartySyncOffset(-100) }) { Text("-100ms") }
           OutlinedButton(onClick = { vm.adjustPartySyncOffset(100) }) { Text("+100ms") }
@@ -481,7 +493,7 @@ private fun PartySyncSheetContent(
           Box(
             modifier = Modifier
               .clip(CircleShape)
-              .background(Color.White.copy(alpha = 0.1f))
+              .background(palette.wellSurface)
               .clickable { vm.sendPartyReaction(emoji) }
               .padding(horizontal = 14.dp, vertical = 8.dp),
           ) {
@@ -496,14 +508,14 @@ private fun PartySyncSheetContent(
           .fillMaxWidth()
           .heightIn(min = 80.dp, max = 160.dp)
           .clip(RoundedCornerShape(16.dp))
-          .background(Color.Black.copy(alpha = 0.3f))
+          .background(palette.wellSurface)
           .padding(10.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
       ) {
         itemsIndexed(party.chatMessages, key = { idx, msg -> "chat-$idx-${msg.id}" }, contentType = { _, _ -> "chat-msg" }) { _, msg ->
           Text(
             text = "${msg.author}: ${msg.text}",
-            color = if (msg.sender == "user") accentColor else Color.White,
+            color = if (msg.sender == "user") accentColor else palette.textPrimary,
             fontSize = 13.sp,
           )
         }
@@ -530,17 +542,17 @@ private fun PartySyncSheetContent(
             .clip(CircleShape)
             .background(accentColor),
         ) {
-          Icon(Icons.AutoMirrored.Rounded.Send, contentDescription = "Send", tint = Color(0xFF0A0A0D))
+          Icon(Icons.AutoMirrored.Rounded.Send, contentDescription = "Send", tint = palette.onAccent)
         }
       }
 
       Button(
         onClick = { vm.leaveOrEndParty() },
-        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF991B1B)),
+        colors = ButtonDefaults.buttonColors(containerColor = palette.accentStrong, contentColor = palette.onAccent),
         shape = RoundedCornerShape(16.dp),
         modifier = Modifier.fillMaxWidth(),
       ) {
-        Text(if (party.isHost) "End Party for All" else "Leave Party", color = Color.White, fontWeight = FontWeight.Bold)
+        Text(if (party.isHost) "End Party for All" else "Leave Party", fontWeight = FontWeight.Bold)
       }
     }
   }
@@ -555,6 +567,7 @@ private fun AuthSheetContent(
   onClose: () -> Unit,
 ) {
   val scope = rememberCoroutineScope()
+  val palette = RhythmTheme
   val activity = LocalContext.current as? Activity
   var isSignUp by remember { mutableStateOf(false) }
   var name by remember { mutableStateOf("") }
@@ -570,9 +583,9 @@ private fun AuthSheetContent(
     verticalArrangement = Arrangement.spacedBy(12.dp),
   ) {
     if (authUser != null) {
-      Text("Account", fontSize = 22.sp, fontWeight = FontWeight.Black)
+      Text("Account", color = palette.textPrimary, fontSize = 22.sp, fontWeight = FontWeight.Black)
       Text(authUser.displayName, fontSize = 18.sp, fontWeight = FontWeight.Bold, color = accentColor)
-      Text(authUser.email, fontSize = 13.sp, color = Color.White.copy(alpha = 0.7f))
+      Text(authUser.email, fontSize = 13.sp, color = palette.textSecondary)
       Spacer(Modifier.height(6.dp))
       Button(
         onClick = {
@@ -582,18 +595,18 @@ private fun AuthSheetContent(
             onClose()
           }
         },
-        colors = ButtonDefaults.buttonColors(containerColor = Color.White.copy(alpha = 0.14f)),
+        colors = ButtonDefaults.buttonColors(containerColor = palette.wellSurface, contentColor = palette.textPrimary),
         shape = RoundedCornerShape(16.dp),
         modifier = Modifier.fillMaxWidth(),
       ) {
-        Icon(Icons.AutoMirrored.Rounded.Logout, contentDescription = null, tint = Color.White)
+        Icon(Icons.AutoMirrored.Rounded.Logout, contentDescription = null, tint = palette.textPrimary)
         Spacer(Modifier.width(8.dp))
-        Text("Sign Out", color = Color.White, fontWeight = FontWeight.Bold)
+        Text("Sign Out", color = palette.textPrimary, fontWeight = FontWeight.Bold)
       }
       return
     }
 
-    Text(if (isSignUp) "Create RhythmX Account" else "Sign In to RhythmX", fontSize = 22.sp, fontWeight = FontWeight.Black)
+    Text(if (isSignUp) "Create RhythmX Account" else "Sign In to RhythmX", color = palette.textPrimary, fontSize = 22.sp, fontWeight = FontWeight.Black)
 
     if (activity != null) {
       Button(
@@ -610,7 +623,10 @@ private fun AuthSheetContent(
           }
         },
         enabled = !busy,
-        colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Color(0xFF0A0A0D)),
+        colors = ButtonDefaults.buttonColors(
+          containerColor = if (palette.isDark) Color.White else palette.textPrimary,
+          contentColor = if (palette.isDark) Color(0xFF0A0A0D) else Color.White,
+        ),
         shape = RoundedCornerShape(16.dp),
         modifier = Modifier.fillMaxWidth().height(48.dp),
       ) {
@@ -663,7 +679,7 @@ private fun AuthSheetContent(
         }
       },
       enabled = !busy && email.isNotBlank() && password.length >= 6,
-      colors = ButtonDefaults.buttonColors(containerColor = accentColor, contentColor = Color(0xFF0A0A0D)),
+      colors = ButtonDefaults.buttonColors(containerColor = accentColor, contentColor = palette.onAccent),
       shape = RoundedCornerShape(16.dp),
       modifier = Modifier.fillMaxWidth().height(48.dp),
     ) {
@@ -682,7 +698,7 @@ private fun AuthSheetContent(
               .onFailure { onToast(it.message ?: "Reset failed") }
           }
         }) {
-          Text("Reset Password", color = Color.White.copy(alpha = 0.75f))
+          Text("Reset Password", color = palette.textSecondary)
         }
       }
     }
@@ -1478,6 +1494,7 @@ private fun SupportSheetContent(
   onClose: () -> Unit,
 ) {
   val scope = rememberCoroutineScope()
+  val palette = RhythmTheme
   var name by remember { mutableStateOf(authUser?.displayName.orEmpty()) }
   var email by remember { mutableStateOf(authUser?.email.orEmpty()) }
   var message by remember { mutableStateOf("") }
@@ -1490,7 +1507,7 @@ private fun SupportSheetContent(
       .padding(bottom = 26.dp),
     verticalArrangement = Arrangement.spacedBy(12.dp),
   ) {
-    Text("RhythmX Support Hub", fontSize = 22.sp, fontWeight = FontWeight.Black)
+    Text("RhythmX Support Hub", color = palette.textPrimary, fontSize = 22.sp, fontWeight = FontWeight.Black)
     OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
     OutlinedTextField(value = email, onValueChange = { email = it }, label = { Text("Email") }, singleLine = true, modifier = Modifier.fillMaxWidth())
     OutlinedTextField(value = message, onValueChange = { message = it }, label = { Text("How can we help?") }, minLines = 3, modifier = Modifier.fillMaxWidth())
@@ -1508,7 +1525,7 @@ private fun SupportSheetContent(
         }
       },
       enabled = !sending && name.isNotBlank() && email.contains('@') && message.isNotBlank(),
-      colors = ButtonDefaults.buttonColors(containerColor = accentColor, contentColor = Color(0xFF0A0A0D)),
+      colors = ButtonDefaults.buttonColors(containerColor = accentColor, contentColor = palette.onAccent),
       shape = RoundedCornerShape(16.dp),
       modifier = Modifier.fillMaxWidth().height(48.dp),
     ) {
@@ -1523,8 +1540,10 @@ private fun QueueSheetContent(
   accentColor: Color,
   resolveUrl: (String?) -> String,
   onClearQueue: () -> Unit,
+  onStartMix: () -> Unit = {},
   onSelectTrack: (SongDto) -> Unit,
 ) {
+  val palette = RhythmTheme
   Column(
     modifier = Modifier
       .fillMaxWidth()
@@ -1532,9 +1551,12 @@ private fun QueueSheetContent(
       .padding(bottom = 26.dp),
   ) {
     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-      Text("Up Next (${playback.queue.size})", fontSize = 20.sp, fontWeight = FontWeight.Black)
-      if (playback.queue.size > 1) {
-        TextButton(onClick = onClearQueue) { Text("Clear Queue", color = accentColor) }
+      Text("Up Next (${playback.queue.size})", color = palette.textPrimary, fontSize = 20.sp, fontWeight = FontWeight.Black)
+      Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        TextButton(onClick = onStartMix) { Text("Smart Mix", color = accentColor, fontWeight = FontWeight.Bold) }
+        if (playback.queue.size > 1) {
+          TextButton(onClick = onClearQueue) { Text("Clear", color = palette.textSecondary) }
+        }
       }
     }
     Spacer(Modifier.height(10.dp))
@@ -1546,7 +1568,8 @@ private fun QueueSheetContent(
             .fillMaxWidth()
             .padding(vertical = 4.dp)
             .clip(RoundedCornerShape(14.dp))
-            .background(if (active) accentColor.copy(alpha = 0.16f) else Color.White.copy(alpha = 0.05f))
+            .background(if (active) palette.rowActiveSurface else palette.rowSurface)
+            .border(0.75.dp, if (active) palette.rowActiveBorder else palette.rowBorder, RoundedCornerShape(14.dp))
             .clickable { onSelectTrack(s) }
             .padding(10.dp),
           verticalAlignment = Alignment.CenterVertically,
@@ -1559,8 +1582,8 @@ private fun QueueSheetContent(
           )
           Spacer(Modifier.width(12.dp))
           Column(modifier = Modifier.weight(1f)) {
-            Text(s.cleanTitle, color = if (active) accentColor else Color.White, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(s.resolvedArtist, color = Color.White.copy(alpha = 0.62f), fontSize = 12.sp, maxLines = 1)
+            Text(s.cleanTitle, color = if (active) palette.activeTitle else palette.textPrimary, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(s.resolvedArtist, color = palette.textSecondary, fontSize = 12.sp, maxLines = 1)
           }
         }
       }
@@ -1583,6 +1606,7 @@ private fun AudioControlsSheetContent(
   onSelectVisualizerTheme: (VisualizerTheme) -> Unit,
   onOpenSongDna: () -> Unit = {},
 ) {
+  val palette = RhythmTheme
   Column(
     modifier = Modifier
       .fillMaxWidth()
@@ -1590,39 +1614,44 @@ private fun AudioControlsSheetContent(
       .padding(bottom = 26.dp),
     verticalArrangement = Arrangement.spacedBy(14.dp),
   ) {
-    Text("Studio Controls", fontSize = 20.sp, fontWeight = FontWeight.Black)
+    Text("Studio Controls", color = palette.textPrimary, fontSize = 20.sp, fontWeight = FontWeight.Black)
 
     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
       Box(
         modifier = Modifier
           .weight(1f)
           .clip(RoundedCornerShape(14.dp))
-          .background(if (isMuted) Color(0xCCDC2626) else Color.White.copy(alpha = 0.08f))
+          .background(if (isMuted) palette.accentStrong else palette.wellSurface)
           .clickable(onClick = onToggleMute)
           .padding(vertical = 10.dp),
         contentAlignment = Alignment.Center,
       ) {
-        Text(if (isMuted) "Muted" else "Sound On", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+        Text(
+          text = if (isMuted) "Muted" else "Sound On",
+          color = if (isMuted) palette.onAccent else palette.textPrimary,
+          fontWeight = FontWeight.Bold,
+          fontSize = 12.sp,
+        )
       }
       Box(
         modifier = Modifier
           .weight(1f)
           .clip(RoundedCornerShape(14.dp))
-          .background(if (is8D) accentColor else Color.White.copy(alpha = 0.08f))
+          .background(if (is8D) accentColor else palette.wellSurface)
           .clickable(onClick = onToggle8D)
           .padding(vertical = 10.dp),
         contentAlignment = Alignment.Center,
       ) {
         Text(
           text = if (is8D) "8D ON" else "8D OFF",
-          color = if (is8D) Color(0xFF120408) else Color.White,
+          color = if (is8D) palette.onAccent else palette.textPrimary,
           fontWeight = FontWeight.Bold,
           fontSize = 12.sp,
         )
       }
     }
 
-    Text("Dynamic Palette", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = Color.White.copy(alpha = 0.7f))
+    Text("Dynamic Palette", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = palette.textSecondary)
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
       DynamicPaletteMode.entries.chunked(3).forEach { rowModes ->
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -1632,14 +1661,14 @@ private fun AudioControlsSheetContent(
               modifier = Modifier
                 .weight(1f)
                 .clip(RoundedCornerShape(10.dp))
-                .background(if (selected) Color.White else Color.White.copy(alpha = 0.07f))
+                .background(if (selected) accentColor else palette.chipContainer)
                 .clickable { onSelectPalette(mode) }
                 .padding(vertical = 8.dp, horizontal = 4.dp),
               contentAlignment = Alignment.Center,
             ) {
               Text(
                 text = mode.label.uppercase(),
-                color = if (selected) Color(0xFF120408) else Color.White.copy(alpha = 0.78f),
+                color = if (selected) palette.onAccent else palette.textSecondary,
                 fontSize = 10.sp,
                 fontWeight = FontWeight.Bold,
                 maxLines = 1,
@@ -1651,7 +1680,7 @@ private fun AudioControlsSheetContent(
       }
     }
 
-    Text("Visualizer Theme", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = Color.White.copy(alpha = 0.7f))
+    Text("Visualizer Theme", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = palette.textSecondary)
     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
       VisualizerTheme.entries.forEach { t ->
         val selected = visualizerTheme == t
@@ -1659,17 +1688,17 @@ private fun AudioControlsSheetContent(
           modifier = Modifier
             .weight(1f)
             .clip(RoundedCornerShape(10.dp))
-            .background(if (selected) Color.White else Color.White.copy(alpha = 0.07f))
+            .background(if (selected) accentColor else palette.chipContainer)
             .clickable { onSelectVisualizerTheme(t) }
             .padding(vertical = 7.dp),
           contentAlignment = Alignment.Center,
         ) {
-          Text(t.label.uppercase(), color = if (selected) Color(0xFF120408) else Color.White.copy(alpha = 0.72f), fontSize = 10.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+          Text(t.label.uppercase(), color = if (selected) palette.onAccent else palette.textSecondary, fontSize = 10.sp, fontWeight = FontWeight.Bold, maxLines = 1)
         }
       }
     }
 
-    Text("Playback Speed", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = Color.White.copy(alpha = 0.7f))
+    Text("Playback Speed", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = palette.textSecondary)
     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
       listOf(0.75f, 1.0f, 1.25f, 1.5f).forEach { sp ->
         val selected = speed == sp
@@ -1677,12 +1706,12 @@ private fun AudioControlsSheetContent(
           modifier = Modifier
             .weight(1f)
             .clip(RoundedCornerShape(14.dp))
-            .background(if (selected) accentColor else Color.White.copy(alpha = 0.08f))
+            .background(if (selected) accentColor else palette.wellSurface)
             .clickable { onSetSpeed(sp) }
             .padding(vertical = 10.dp),
           contentAlignment = Alignment.Center,
         ) {
-          Text("${sp}x", color = if (selected) Color(0xFF120408) else Color.White, fontWeight = FontWeight.Bold)
+          Text("${sp}x", color = if (selected) palette.onAccent else palette.textPrimary, fontWeight = FontWeight.Bold)
         }
       }
     }
@@ -1690,7 +1719,7 @@ private fun AudioControlsSheetContent(
     Button(
       onClick = onOpenSongDna,
       shape = CircleShape,
-      colors = ButtonDefaults.buttonColors(containerColor = Color.White.copy(alpha = 0.12f), contentColor = Color.White),
+      colors = ButtonDefaults.buttonColors(containerColor = palette.wellSurface, contentColor = palette.textPrimary),
       modifier = Modifier.fillMaxWidth(),
     ) {
       Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = accentColor, modifier = Modifier.size(16.dp))
@@ -1718,6 +1747,7 @@ private fun SongDnaSheetContent(
   onClose: () -> Unit,
 ) {
   val context = LocalContext.current
+  val palette = RhythmTheme
   val insights = lyricsInsights.insights
   val artUrl = resolveUrl(insights?.artworkUrl ?: song.imageUrl).takeIf { it.isNotBlank() }
 
@@ -1736,10 +1766,10 @@ private fun SongDnaSheetContent(
     ) {
       Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = accentColor, modifier = Modifier.size(20.dp))
-        Text("Song DNA", fontSize = 22.sp, fontWeight = FontWeight.Black, color = Color.White)
+        Text("Song DNA", fontSize = 22.sp, fontWeight = FontWeight.Black, color = palette.textPrimary)
       }
       IconButton(onClick = onClose) {
-        Icon(Icons.Rounded.Close, contentDescription = "Close", tint = Color.White.copy(alpha = 0.7f))
+        Icon(Icons.Rounded.Close, contentDescription = "Close", tint = palette.textSecondary)
       }
     }
 
@@ -1748,8 +1778,8 @@ private fun SongDnaSheetContent(
       modifier = Modifier
         .fillMaxWidth()
         .clip(RoundedCornerShape(20.dp))
-        .background(Color.White.copy(alpha = 0.06f))
-        .border(1.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(20.dp))
+        .background(palette.cardContainer)
+        .border(1.dp, palette.rowBorder, RoundedCornerShape(20.dp))
         .padding(14.dp),
       horizontalArrangement = Arrangement.spacedBy(14.dp),
       verticalAlignment = Alignment.CenterVertically,
@@ -1761,19 +1791,22 @@ private fun SongDnaSheetContent(
         modifier = Modifier.size(72.dp).clip(RoundedCornerShape(14.dp)),
       )
       Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-        Text(song.cleanTitle, color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.ExtraBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
-        Text(insights?.artistName ?: song.resolvedArtist, color = Color.White.copy(alpha = 0.72f), fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(song.cleanTitle, color = palette.textPrimary, fontSize = 17.sp, fontWeight = FontWeight.ExtraBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        Text(insights?.artistName ?: song.resolvedArtist, color = palette.textSecondary, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         val albumLabel = insights?.albumName ?: song.language
         Text(albumLabel, color = accentColor, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
       }
       Box(
         modifier = Modifier
           .clip(CircleShape)
-          .background(if (isFollowed) Brush.horizontalGradient(listOf(RhythmRed, RhythmRose)) else Brush.horizontalGradient(listOf(Color.White.copy(alpha = 0.12f), Color.White.copy(alpha = 0.12f))))
+          .background(
+            if (isFollowed) Brush.horizontalGradient(listOf(palette.accentStrong, palette.accent))
+            else Brush.horizontalGradient(listOf(palette.wellSurface, palette.wellSurface)),
+          )
           .clickable(onClick = onToggleFollow)
           .padding(horizontal = 12.dp, vertical = 6.dp),
       ) {
-        Text(if (isFollowed) "Following" else "+ Follow", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+        Text(if (isFollowed) "Following" else "+ Follow", color = if (isFollowed) palette.onAccent else palette.textPrimary, fontSize = 11.sp, fontWeight = FontWeight.Bold)
       }
     }
 
@@ -1794,12 +1827,12 @@ private fun SongDnaSheetContent(
         Column(
           modifier = Modifier
             .clip(RoundedCornerShape(14.dp))
-            .background(Color.White.copy(alpha = 0.06f))
-            .border(1.dp, Color.White.copy(alpha = 0.1f), RoundedCornerShape(14.dp))
+            .background(palette.cardContainer)
+            .border(1.dp, palette.rowBorder, RoundedCornerShape(14.dp))
             .padding(horizontal = 12.dp, vertical = 8.dp),
         ) {
-          Text(k.uppercase(), color = Color.White.copy(alpha = 0.48f), fontSize = 9.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.8.sp)
-          Text(v, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+          Text(k.uppercase(), color = palette.textMuted, fontSize = 9.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.8.sp)
+          Text(v, color = palette.textPrimary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
         }
       }
     }
@@ -1810,25 +1843,25 @@ private fun SongDnaSheetContent(
       modifier = Modifier
         .fillMaxWidth()
         .clip(RoundedCornerShape(18.dp))
-        .background(Color.White.copy(alpha = 0.05f))
-        .border(1.dp, Color.White.copy(alpha = 0.1f), RoundedCornerShape(18.dp))
+        .background(palette.wellSurface)
+        .border(1.dp, palette.rowBorder, RoundedCornerShape(18.dp))
         .padding(14.dp),
       verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
       Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         Icon(Icons.Rounded.Album, contentDescription = null, tint = accentColor, modifier = Modifier.size(16.dp))
-        Text("Performers & Sound Engine", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+        Text("Performers & Sound Engine", color = palette.textPrimary, fontSize = 13.sp, fontWeight = FontWeight.Bold)
       }
       FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         credits.forEach { person ->
           Box(
             modifier = Modifier
               .clip(CircleShape)
-              .background(accentColor.copy(alpha = 0.16f))
-              .border(1.dp, accentColor.copy(alpha = 0.35f), CircleShape)
+              .background(palette.softBadgeBg)
+              .border(1.dp, palette.softBadgeBorder, CircleShape)
               .padding(horizontal = 10.dp, vertical = 5.dp),
           ) {
-            Text(person, color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+            Text(person, color = palette.textPrimary, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
           }
         }
       }
@@ -1837,7 +1870,7 @@ private fun SongDnaSheetContent(
       val dspText = if (is8DEnabled) "8D Orbit Active" else "Stereo Hi-Fi"
       Text(
         text = "DSP: $dspText • Fade: $crossfadeText • Lyrics: $lyricsBadge",
-        color = Color.White.copy(alpha = 0.6f),
+        color = palette.textMuted,
         fontSize = 11.sp,
       )
     }
@@ -1849,13 +1882,13 @@ private fun SongDnaSheetContent(
         modifier = Modifier
           .fillMaxWidth()
           .clip(RoundedCornerShape(18.dp))
-          .background(Color.White.copy(alpha = 0.05f))
-          .border(1.dp, Color.White.copy(alpha = 0.1f), RoundedCornerShape(18.dp))
+          .background(palette.wellSurface)
+          .border(1.dp, palette.rowBorder, RoundedCornerShape(18.dp))
           .padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
       ) {
-        Text("Behind the Track", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-        Text(story, color = Color.White.copy(alpha = 0.76f), fontSize = 12.sp, lineHeight = 18.sp)
+        Text("Behind the Track", color = palette.textPrimary, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+        Text(story, color = palette.textSecondary, fontSize = 12.sp, lineHeight = 18.sp)
       }
     }
 
@@ -1866,13 +1899,13 @@ private fun SongDnaSheetContent(
         modifier = Modifier
           .fillMaxWidth()
           .clip(RoundedCornerShape(18.dp))
-          .background(Color.White.copy(alpha = 0.05f))
-          .border(1.dp, Color.White.copy(alpha = 0.1f), RoundedCornerShape(18.dp))
+          .background(palette.wellSurface)
+          .border(1.dp, palette.rowBorder, RoundedCornerShape(18.dp))
           .padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
       ) {
-        Text("Artist Biography", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-        Text(bio, color = Color.White.copy(alpha = 0.76f), fontSize = 12.sp, lineHeight = 18.sp)
+        Text("Artist Biography", color = palette.textPrimary, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+        Text(bio, color = palette.textSecondary, fontSize = 12.sp, lineHeight = 18.sp)
         val wiki = insights.wikiUrl
         if (!wiki.isNullOrBlank()) {
           Row(
@@ -1891,7 +1924,7 @@ private fun SongDnaSheetContent(
         }
       }
     } else if (lyricsInsights.isLoadingInsights) {
-      Text("Resolving deep Song DNA & Wikipedia notes...", color = Color.White.copy(alpha = 0.56f), fontSize = 12.sp)
+      Text("Resolving deep Song DNA & Wikipedia notes...", color = palette.textMuted, fontSize = 12.sp)
     }
   }
 }
@@ -1902,6 +1935,7 @@ private fun SleepTimerSheetContent(
   accentColor: Color,
   onSelectMinutes: (Int) -> Unit,
 ) {
+  val palette = RhythmTheme
   Column(
     modifier = Modifier
       .fillMaxWidth()
@@ -1911,6 +1945,7 @@ private fun SleepTimerSheetContent(
   ) {
     Text(
       text = if (remainingSec > 0) "Sleep Timer (${remainingSec / 60}m ${remainingSec % 60}s left)" else "Sleep Timer",
+      color = palette.textPrimary,
       fontSize = 20.sp,
       fontWeight = FontWeight.Black,
     )
@@ -1920,13 +1955,13 @@ private fun SleepTimerSheetContent(
           modifier = Modifier
             .weight(1f)
             .clip(RoundedCornerShape(14.dp))
-            .background(Color.White.copy(alpha = 0.09f))
+            .background(palette.wellSurface)
             .border(1.dp, accentColor.copy(alpha = 0.35f), RoundedCornerShape(14.dp))
             .clickable { onSelectMinutes(mins) }
             .padding(vertical = 12.dp),
           contentAlignment = Alignment.Center,
         ) {
-          Text(label, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+          Text(label, color = palette.textPrimary, fontWeight = FontWeight.Bold, fontSize = 13.sp)
         }
       }
     }
@@ -1940,6 +1975,7 @@ private fun EditSongDialog(
   onDismiss: () -> Unit,
   onSave: (title: String, artist: String, language: String, mood: String, imageUrl: String?) -> Unit,
 ) {
+  val palette = RhythmTheme
   var title by remember { mutableStateOf(song.cleanTitle) }
   var artist by remember { mutableStateOf(song.artist) }
   var language by remember { mutableStateOf(song.language) }
@@ -1948,6 +1984,9 @@ private fun EditSongDialog(
 
   AlertDialog(
     onDismissRequest = onDismiss,
+    containerColor = palette.dialogSurface,
+    titleContentColor = palette.textPrimary,
+    textContentColor = palette.textPrimary,
     title = { Text("Edit Track Details") },
     text = {
       Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1961,13 +2000,13 @@ private fun EditSongDialog(
     confirmButton = {
       Button(
         onClick = { onSave(title, artist, language, mood, imageUrl) },
-        colors = ButtonDefaults.buttonColors(containerColor = accentColor, contentColor = Color(0xFF0A0A0D)),
+        colors = ButtonDefaults.buttonColors(containerColor = accentColor, contentColor = palette.onAccent),
       ) {
         Text("Save Changes", fontWeight = FontWeight.Bold)
       }
     },
     dismissButton = {
-      TextButton(onClick = onDismiss) { Text("Cancel") }
+      TextButton(onClick = onDismiss) { Text("Cancel", color = palette.textPrimary) }
     },
   )
 }
@@ -1979,6 +2018,7 @@ private fun NotificationConsentDialog(
   onNotNow: () -> Unit,
   onAllow: () -> Unit,
 ) {
+  val palette = RhythmTheme
   BasicAlertDialog(
     onDismissRequest = onNotNow,
     properties = DialogProperties(usePlatformDefaultWidth = false),
@@ -1988,18 +2028,18 @@ private fun NotificationConsentDialog(
         .padding(horizontal = 20.dp)
         .fillMaxWidth(),
       shape = RoundedCornerShape(28.dp),
-      color = Color(0xFF202026),
+      color = palette.dialogSurface,
       tonalElevation = 8.dp,
     ) {
       Column(
         modifier = Modifier
-          .border(1.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(28.dp))
+          .border(1.dp, palette.rowBorder, RoundedCornerShape(28.dp))
           .padding(horizontal = 18.dp, vertical = 18.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
       ) {
         Surface(
           shape = RoundedCornerShape(22.dp),
-          color = Color(0xFF2A2A32),
+          color = palette.cardContainerAlt,
         ) {
           Column(
             modifier = Modifier
@@ -2009,7 +2049,7 @@ private fun NotificationConsentDialog(
           ) {
             Surface(
               shape = RoundedCornerShape(12.dp),
-              color = accentColor.copy(alpha = 0.2f),
+              color = accentColor.copy(alpha = if (palette.isDark) 0.20f else 0.14f),
             ) {
               Row(
                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
@@ -2032,7 +2072,7 @@ private fun NotificationConsentDialog(
             }
             Text(
               text = "Enable Updates, Trending Hits & Mood Boosts",
-              color = Color.White,
+              color = palette.textPrimary,
               fontSize = 19.sp,
               fontWeight = FontWeight.Bold,
               lineHeight = 25.sp,
@@ -2044,25 +2084,25 @@ private fun NotificationConsentDialog(
           modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(18.dp))
-            .background(Color(0xFF141418))
+            .background(palette.wellSurface)
             .padding(14.dp),
           verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
           Text(
             text = "• App Updates: Get notified as soon as a new RhythmX release is ready before Play Store launch.",
-            color = Color.White.copy(alpha = 0.88f),
+            color = palette.textSecondary,
             fontSize = 13.sp,
             lineHeight = 18.sp,
           )
           Text(
             text = "• Trending Songs: New Hindi & English hits straight from Today's Charts.",
-            color = Color.White.copy(alpha = 0.88f),
+            color = palette.textSecondary,
             fontSize = 13.sp,
             lineHeight = 18.sp,
           )
           Text(
             text = "• Mood Boosters: Time-to-time bilingual (Hindi + English) feel-good reminders & status-bar Now Playing controls.",
-            color = Color.White.copy(alpha = 0.88f),
+            color = palette.textSecondary,
             fontSize = 13.sp,
             lineHeight = 18.sp,
           )
@@ -2074,13 +2114,13 @@ private fun NotificationConsentDialog(
           verticalAlignment = Alignment.CenterVertically,
         ) {
           TextButton(onClick = onNotNow, shape = RoundedCornerShape(18.dp)) {
-            Text("Not now", color = Color.White.copy(alpha = 0.7f), fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+            Text("Not now", color = palette.textSecondary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
           }
           Spacer(Modifier.width(8.dp))
           Button(
             onClick = onAllow,
             shape = RoundedCornerShape(18.dp),
-            colors = ButtonDefaults.buttonColors(containerColor = accentColor, contentColor = Color(0xFF0A0A0D)),
+            colors = ButtonDefaults.buttonColors(containerColor = accentColor, contentColor = palette.onAccent),
           ) {
             Text("Allow Notifications", fontSize = 14.sp, fontWeight = FontWeight.Bold)
           }
@@ -2103,11 +2143,12 @@ private fun AppUpdateAvailableDialog(
   onUpdateClick: () -> Unit,
   onBrowserFallback: () -> Unit,
 ) {
-  val accentBlue = Color(0xFF9EC5FF)
-  val badgeBg = Color(0xFF1E4C91)
-  val badgeFg = Color(0xFFD6E4FF)
-  val pillActionBg = Color(0xFFA8C7FA)
-  val pillActionFg = Color(0xFF062E6F)
+  val palette = RhythmTheme
+  val accentTint = if (palette.isDefaultCrimsonDark) Color(0xFF9EC5FF) else palette.accent
+  val badgeBg = if (palette.isDefaultCrimsonDark) Color(0xFF1E4C91) else palette.softBadgeBg
+  val badgeFg = if (palette.isDefaultCrimsonDark) Color(0xFFD6E4FF) else palette.softBadgeText
+  val pillActionBg = if (palette.isDefaultCrimsonDark) Color(0xFFA8C7FA) else palette.accent
+  val pillActionFg = if (palette.isDefaultCrimsonDark) Color(0xFF062E6F) else palette.onAccent
 
   BasicAlertDialog(
     onDismissRequest = { if (!mandatory) onDismiss() },
@@ -2122,19 +2163,19 @@ private fun AppUpdateAvailableDialog(
         .padding(horizontal = 18.dp)
         .fillMaxWidth(),
       shape = RoundedCornerShape(28.dp),
-      color = Color(0xFF202026),
+      color = palette.dialogSurface,
       tonalElevation = 8.dp,
     ) {
       Column(
         modifier = Modifier
-          .border(1.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(28.dp))
+          .border(1.dp, palette.rowBorder, RoundedCornerShape(28.dp))
           .padding(horizontal = 16.dp, vertical = 16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
       ) {
         // Header Block: Update Badge + Version Heading
         Surface(
           shape = RoundedCornerShape(22.dp),
-          color = Color(0xFF2A2A32),
+          color = palette.cardContainerAlt,
         ) {
           Column(
             modifier = Modifier
@@ -2171,7 +2212,7 @@ private fun AppUpdateAvailableDialog(
             }
             Text(
               text = "Version $verLabel is available",
-              color = Color.White,
+              color = palette.textPrimary,
               fontSize = 21.sp,
               fontWeight = FontWeight.Bold,
               lineHeight = 26.sp,
@@ -2186,7 +2227,7 @@ private fun AppUpdateAvailableDialog(
               .fillMaxWidth()
               .heightIn(min = 120.dp, max = 360.dp),
             shape = RoundedCornerShape(20.dp),
-            color = Color(0xFF141418),
+            color = palette.wellSurface,
           ) {
             Column(
               modifier = Modifier
@@ -2197,7 +2238,7 @@ private fun AppUpdateAvailableDialog(
             ) {
               Text(
                 text = "Changelog",
-                color = accentBlue,
+                color = accentTint,
                 fontSize = 15.sp,
                 fontWeight = FontWeight.Bold,
               )
@@ -2205,7 +2246,7 @@ private fun AppUpdateAvailableDialog(
               if (info.summary.isNotBlank()) {
                 Text(
                   text = info.summary,
-                  color = Color.White.copy(alpha = 0.80f),
+                  color = palette.textSecondary,
                   fontSize = 13.sp,
                   lineHeight = 19.sp,
                 )
@@ -2215,7 +2256,7 @@ private fun AppUpdateAvailableDialog(
                 if (sec.title.isNotBlank()) {
                   Text(
                     text = sec.title,
-                    color = accentBlue,
+                    color = accentTint,
                     fontSize = 14.sp,
                     fontWeight = FontWeight.Bold,
                     modifier = Modifier.padding(top = 4.dp),
@@ -2228,14 +2269,14 @@ private fun AppUpdateAvailableDialog(
                   ) {
                     Text(
                       text = "•",
-                      color = accentBlue,
+                      color = accentTint,
                       fontSize = 14.sp,
                       fontWeight = FontWeight.Bold,
                     )
                     val colonIdx = rawBullet.indexOf(':')
                     val formatted = buildAnnotatedString {
                       if (colonIdx in 1..42) {
-                        withStyle(SpanStyle(fontWeight = FontWeight.Bold, color = Color.White)) {
+                        withStyle(SpanStyle(fontWeight = FontWeight.Bold, color = palette.textPrimary)) {
                           append(rawBullet.substring(0, colonIdx + 1))
                         }
                         append(rawBullet.substring(colonIdx + 1))
@@ -2245,7 +2286,7 @@ private fun AppUpdateAvailableDialog(
                     }
                     Text(
                       text = formatted,
-                      color = Color.White.copy(alpha = 0.88f),
+                      color = palette.textSecondary,
                       fontSize = 13.sp,
                       lineHeight = 19.sp,
                       modifier = Modifier.weight(1f),
@@ -2265,13 +2306,13 @@ private fun AppUpdateAvailableDialog(
                 progress = { downloadProgress.coerceIn(0f, 1f) },
                 modifier = Modifier.fillMaxWidth().height(5.dp).clip(CircleShape),
                 color = pillActionBg,
-                trackColor = Color.White.copy(alpha = 0.14f),
+                trackColor = palette.rowBorder,
               )
             } else {
               LinearProgressIndicator(
                 modifier = Modifier.fillMaxWidth().height(5.dp).clip(CircleShape),
                 color = pillActionBg,
-                trackColor = Color.White.copy(alpha = 0.14f),
+                trackColor = palette.rowBorder,
               )
             }
             val mbRead = downloadedBytes / (1024f * 1024f)
@@ -2284,7 +2325,7 @@ private fun AppUpdateAvailableDialog(
             }
             Text(
               text = statusStr,
-              color = accentBlue,
+              color = accentTint,
               fontSize = 11.sp,
               fontWeight = FontWeight.SemiBold,
             )
@@ -2297,12 +2338,12 @@ private fun AppUpdateAvailableDialog(
           ) {
             Text(
               text = if (info.apkSizeLabel.isNotBlank()) "Direct APK • ${info.apkSizeLabel}" else "Direct APK update",
-              color = Color.White.copy(alpha = 0.52f),
+              color = palette.textMuted,
               fontSize = 11.sp,
             )
             Text(
               text = "Open in browser",
-              color = accentBlue.copy(alpha = 0.9f),
+              color = accentTint.copy(alpha = 0.9f),
               fontSize = 11.sp,
               fontWeight = FontWeight.SemiBold,
               modifier = Modifier
@@ -2368,6 +2409,7 @@ private fun VoiceAssistantSheetContent(
   onClose: () -> Unit,
 ) {
   val context = LocalContext.current
+  val palette = RhythmTheme
   var isListening by remember { mutableStateOf(false) }
   var partialText by remember { mutableStateOf("") }
   var statusText by remember { mutableStateOf("Tap mic and speak naturally") }
@@ -2519,10 +2561,10 @@ private fun VoiceAssistantSheetContent(
     ) {
       Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = accentColor, modifier = Modifier.size(18.dp))
-        Text("RhythmX Voice AI DJ", color = Color.White, fontWeight = FontWeight.ExtraBold, fontSize = 18.sp)
+        Text("RhythmX Voice AI DJ", color = palette.textPrimary, fontWeight = FontWeight.ExtraBold, fontSize = 18.sp)
       }
       IconButton(onClick = onClose) {
-        Icon(Icons.Rounded.Close, contentDescription = "Close", tint = Color.White.copy(alpha = 0.72f))
+        Icon(Icons.Rounded.Close, contentDescription = "Close", tint = palette.textSecondary)
       }
     }
 
@@ -2553,16 +2595,16 @@ private fun VoiceAssistantSheetContent(
           .clip(CircleShape)
           .background(
             Brush.linearGradient(
-              listOf(accentColor, Color(0xFF9333EA)),
+              listOf(accentColor, palette.accentStrong),
             ),
           )
-          .border(1.5.dp, Color.White.copy(alpha = 0.3f), CircleShape),
+          .border(1.5.dp, palette.rowBorder, CircleShape),
         contentAlignment = Alignment.Center,
       ) {
         Icon(
           imageVector = Icons.Rounded.Mic,
           contentDescription = "Tap to Speak",
-          tint = Color.White,
+          tint = palette.onAccent,
           modifier = Modifier.size(30.dp),
         )
       }
@@ -2570,7 +2612,7 @@ private fun VoiceAssistantSheetContent(
 
     Text(
       text = if (partialText.isNotBlank()) "\"$partialText\"" else statusText,
-      color = if (partialText.isNotBlank()) Color.White else Color.White.copy(alpha = 0.76f),
+      color = if (partialText.isNotBlank()) palette.textPrimary else palette.textSecondary,
       fontSize = 14.sp,
       fontWeight = if (partialText.isNotBlank()) FontWeight.Bold else FontWeight.Medium,
       textAlign = TextAlign.Center,
@@ -2601,12 +2643,12 @@ private fun VoiceAssistantSheetContent(
         Box(
           modifier = Modifier
             .clip(CircleShape)
-            .background(Color.White.copy(alpha = 0.08f))
-            .border(1.dp, Color.White.copy(alpha = 0.14f), CircleShape)
+            .background(palette.wellSurface)
+            .border(1.dp, palette.rowBorder, CircleShape)
             .clickable { onExecuteCommand(chip) }
             .padding(horizontal = 12.dp, vertical = 7.dp),
         ) {
-          Text(chip, color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+          Text(chip, color = palette.textPrimary, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
         }
       }
     }

@@ -23,6 +23,7 @@ import androidx.palette.graphics.Palette
 import coil.imageLoader
 import coil.request.ImageRequest
 import coil.request.SuccessResult
+import com.rhythmx.app.model.AppThemePalette
 import com.rhythmx.app.model.DynamicPaletteMode
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -125,13 +126,29 @@ fun hslToRgb(h: Float, s: Float, l: Float): Rgb {
 }
 
 /**
+ * Returns the signature RGB seed for any selected [AppThemePalette] so fallback themes,
+ * Expanded Player, and Music Flow inherit chosen palettes (Sapphire Blue, Emerald, Gold, etc.).
+ */
+fun themePaletteSeedRgb(palette: AppThemePalette): Rgb = when (palette) {
+  AppThemePalette.CRIMSON -> Rgb(225, 29, 72)
+  AppThemePalette.SAPPHIRE -> Rgb(37, 99, 235)
+  AppThemePalette.EMERALD -> Rgb(16, 185, 129)
+  AppThemePalette.AMETHYST -> Rgb(139, 92, 246)
+  AppThemePalette.AMBER_GOLD -> Rgb(245, 158, 11)
+  AppThemePalette.OBSIDIAN_CYAN -> Rgb(6, 182, 212)
+  AppThemePalette.ROSE_QUARTZ -> Rgb(236, 72, 153)
+  AppThemePalette.NOTHING_MONO -> Rgb(215, 25, 33)
+}
+
+/**
  * Generates exact 1:1 album-reactive background & 6-orb glow palettes matching `lib/artwork-cache.ts`
- * and Echo-Music's PlayerColorExtractor + GLOW_ANIMATED engine.
+ * and Echo-Music's PlayerColorExtractor + GLOW_ANIMATED engine, adapting gracefully for light mode.
  */
 fun generateDynamicThemeColors(
   baseRgb: Rgb,
   mode: DynamicPaletteMode,
   palette: List<Rgb> = listOf(baseRgb),
+  isDark: Boolean = true,
 ): DynamicThemeColors {
   val hsl = rgbToHsl(baseRgb)
   val h = hsl.h
@@ -207,47 +224,54 @@ fun generateDynamicThemeColors(
     }
   }
 
-  val glowRgb = hslToRgb(h, (s * 1.25f).coerceIn(68f, 94f), 54f)
+  val glowRgb = hslToRgb(h, (s * 1.25f).coerceIn(68f, 94f), if (isDark) 54f else 44f)
   val computedOrbs = when (mode) {
     DynamicPaletteMode.GLOW -> swatches.mapIndexed { idx, sw ->
       val swHsl = rgbToHsl(sw)
       val orbS = (swHsl.s * 1.25f).coerceIn(60f, 96f)
       val orbL = when (idx % 3) {
-        0 -> 44f
-        1 -> 34f
-        else -> 26f
+        0 -> if (isDark) 44f else 74f
+        1 -> if (isDark) 34f else 82f
+        else -> if (isDark) 26f else 88f
       }
-      hslToRgb(swHsl.h, orbS, orbL).toColor(0.58f)
+      hslToRgb(swHsl.h, orbS, orbL).toColor(if (isDark) 0.58f else 0.36f)
     }
 
     DynamicPaletteMode.AURORA -> listOf(
-      pRgb.toColor(0.55f),
-      secRgb.toColor(0.52f),
-      hslToRgb((h + 125f) % 360f, 82f, 34f).toColor(0.45f),
-      triRgb.toColor(0.55f),
-      hslToRgb((h - 45f + 360f) % 360f, 78f, 38f).toColor(0.42f),
-      swatches[1].toColor(0.36f),
+      pRgb.toColor(if (isDark) 0.55f else 0.32f),
+      secRgb.toColor(if (isDark) 0.52f else 0.28f),
+      hslToRgb((h + 125f) % 360f, 82f, if (isDark) 34f else 72f).toColor(if (isDark) 0.45f else 0.28f),
+      triRgb.toColor(if (isDark) 0.55f else 0.30f),
+      hslToRgb((h - 45f + 360f) % 360f, 78f, if (isDark) 38f else 76f).toColor(if (isDark) 0.42f else 0.26f),
+      swatches[1].toColor(if (isDark) 0.36f else 0.22f),
     )
 
     else -> listOf(
-      pRgb.toColor(0.55f),
-      secRgb.toColor(0.50f),
-      swatches[1].toColor(0.42f),
-      swatches[2].toColor(0.38f),
-      swatches[3].toColor(0.34f),
-      triRgb.toColor(0.55f),
+      pRgb.toColor(if (isDark) 0.55f else 0.32f),
+      secRgb.toColor(if (isDark) 0.50f else 0.28f),
+      swatches[1].toColor(if (isDark) 0.42f else 0.24f),
+      swatches[2].toColor(if (isDark) 0.38f else 0.22f),
+      swatches[3].toColor(if (isDark) 0.34f else 0.20f),
+      triRgb.toColor(if (isDark) 0.55f else 0.28f),
     )
   }
 
+  val accentColor = glowRgb.toColor()
+  val topColor = if (isDark) pRgb.toColor() else hslToRgb(h, (s * 0.72f).coerceIn(24f, 68f), 88f).toColor()
+  val midColor = if (isDark) secRgb.toColor() else hslToRgb(h, (s * 0.56f).coerceIn(18f, 52f), 94f).toColor()
+  val botColor = if (isDark) triRgb.toColor() else Color(0xFFFFFFFF)
+  val lum = 0.2126f * accentColor.red + 0.7152f * accentColor.green + 0.0722f * accentColor.blue
+  val smartOnAccent = if (isDark) Color(0xFF120408) else if (lum > 0.56f) Color(0xFF0F172A) else Color.White
+
   return DynamicThemeColors(
-    accent = glowRgb.toColor(),
+    accent = accentColor,
     accentMuted = secRgb.toColor(),
-    surfaceTint = pRgb.toColor(),
-    heroTop = pRgb.toColor(),
-    heroMid = secRgb.toColor(),
-    heroBottom = triRgb.toColor(),
-    shadowColor = glowRgb.toColor(),
-    onAccent = Color(0xFF120408),
+    surfaceTint = topColor,
+    heroTop = topColor,
+    heroMid = midColor,
+    heroBottom = botColor,
+    shadowColor = accentColor,
+    onAccent = smartOnAccent,
     orbColors = computedOrbs,
   )
 }
@@ -385,6 +409,10 @@ private class OrbShaderSlot {
 fun GlowMeshBackground(
   orbColors: List<Color>,
   modifier: Modifier = Modifier,
+  isDark: Boolean = true,
+  baseColor: Color = if (isDark) Color(0xFF090508) else Color(0xFFF8FAFC),
+  veilMidColor: Color = if (isDark) Color(0x33080406) else Color(0x22FFFFFF),
+  veilBottomColor: Color = if (isDark) Color(0xBB080406) else Color(0x88F8FAFC),
 ) {
   val safeColors = remember(orbColors) {
     List(6) { i -> orbColors.getOrElse(i) { orbColors.firstOrNull() ?: Color(0xFF9E1F46) } }
@@ -398,12 +426,12 @@ fun GlowMeshBackground(
   val anim5 = animateColorAsState(safeColors[5], tween(1100, easing = FastOutSlowInEasing), label = "orb5")
   val paletteStates = remember { arrayOf(anim0, anim1, anim2, anim3, anim4, anim5) }
   val orbSlots = remember { Array(6) { OrbShaderSlot() } }
-  val veilBrush = remember {
+  val veilBrush = remember(veilMidColor, veilBottomColor) {
     Brush.verticalGradient(
       colors = listOf(
         Color.Transparent,
-        Color(0x33080406),
-        Color(0xBB080406),
+        veilMidColor,
+        veilBottomColor,
       ),
     )
   }
@@ -420,7 +448,7 @@ fun GlowMeshBackground(
   )
 
   Canvas(modifier = modifier.fillMaxSize()) {
-    drawRect(Color(0xFF090508))
+    drawRect(baseColor)
     val phase = phaseState.value
     val w = size.width
     val h = size.height

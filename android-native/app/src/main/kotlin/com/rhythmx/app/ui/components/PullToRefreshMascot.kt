@@ -61,6 +61,7 @@ import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.rhythmx.app.ui.theme.DynamicThemeColors
+import com.rhythmx.app.ui.theme.RhythmTheme
 import kotlin.math.PI
 import kotlin.math.exp
 import kotlin.math.sin
@@ -181,23 +182,29 @@ fun RhythmPullToRefreshBox(
       .fillMaxSize()
       .nestedScroll(pullConnection),
   ) {
-    // Seamless dynamic-theme obsidian reveal behind shifted content (pure RenderNode opacity)
+    val palette = RhythmTheme
+    // Seamless dynamic-theme reveal behind shifted content (pure RenderNode opacity)
     if (slotVisible) {
       val bgAlpha = (animatedPullPx / thresholdPx).coerceIn(0f, 1f)
+      val gradientColors = if (palette.isDefaultCrimsonDark) {
+        listOf(
+          lerp(Color(0xFF0A0205), themeColors.heroBottom, 0.55f),
+          lerp(Color(0xFF16040A), themeColors.heroTop, 0.36f),
+          themeColors.heroBottom,
+        )
+      } else {
+        listOf(
+          palette.backdropRadialTop,
+          palette.backdropRadialMid,
+          palette.backdropBase,
+        )
+      }
       Box(
         modifier = Modifier
           .fillMaxWidth()
           .height(176.dp)
           .graphicsLayer { alpha = bgAlpha }
-          .background(
-            Brush.verticalGradient(
-              colors = listOf(
-                lerp(Color(0xFF0A0205), themeColors.heroBottom, 0.55f),
-                lerp(Color(0xFF16040A), themeColors.heroTop, 0.36f),
-                themeColors.heroBottom,
-              ),
-            ),
-          ),
+          .background(Brush.verticalGradient(colors = gradientColors)),
       )
     }
 
@@ -257,7 +264,7 @@ fun RhythmPullToRefreshBox(
             ) {
               Text(
                 text = if (ready) "Release to refresh ✨" else "Pull down to refresh",
-                color = if (ready) themeColors.accent else Color.White.copy(alpha = 0.84f),
+                color = if (ready) palette.accent else palette.textPrimary.copy(alpha = 0.84f),
                 fontSize = 11.5.sp,
                 fontWeight = if (ready) FontWeight.Bold else FontWeight.Medium,
                 letterSpacing = 0.2.sp,
@@ -321,39 +328,48 @@ fun RhythmHeadphoneBuddy(
   tiltDegrees: Float = 0f,
   openOverride: Float? = null,
 ) {
-  val inf = rememberInfiniteTransition(label = "buddyMotion")
-  val groovePhase by inf.animateFloat(
-    initialValue = 0f,
-    targetValue = (2.0 * PI).toFloat(),
-    animationSpec = infiniteRepeatable(
-      animation = tween(1400, easing = androidx.compose.animation.core.LinearEasing),
-      repeatMode = RepeatMode.Restart,
-    ),
-    label = "groovePhase",
-  )
+  val groovePhase: Float
+  val eyeOpenProgress: Float
+  if (animateLoop) {
+    val inf = rememberInfiniteTransition(label = "buddyMotion")
+    val g by inf.animateFloat(
+      initialValue = 0f,
+      targetValue = (2.0 * PI).toFloat(),
+      animationSpec = infiniteRepeatable(
+        animation = tween(1400, easing = androidx.compose.animation.core.LinearEasing),
+        repeatMode = RepeatMode.Restart,
+      ),
+      label = "groovePhase",
+    )
 
-  // Continuous buttery blink cycle (smooth easing keyframes, zero sudden snaps)
-  val eyeOpenProgress by inf.animateFloat(
-    initialValue = 0f,
-    targetValue = 1f,
-    animationSpec = infiniteRepeatable(
-      animation = keyframes {
-        durationMillis = 1550
-        0f at 0 using FastOutSlowInEasing
-        1.04f at 220 using FastOutSlowInEasing
-        1.0f at 540
-        0f at 680 using FastOutSlowInEasing
-        0f at 840
-        1.04f at 1040 using FastOutSlowInEasing
-        1.0f at 1200
-        0f at 1340 using FastOutSlowInEasing
-        0f at 1440
-        0.45f at 1550
-      },
-      repeatMode = RepeatMode.Restart,
-    ),
-    label = "blinkOpenClose",
-  )
+    // Continuous buttery blink cycle (smooth easing keyframes, zero sudden snaps)
+    val e by inf.animateFloat(
+      initialValue = 0f,
+      targetValue = 1f,
+      animationSpec = infiniteRepeatable(
+        animation = keyframes {
+          durationMillis = 1550
+          0f at 0 using FastOutSlowInEasing
+          1.04f at 220 using FastOutSlowInEasing
+          1.0f at 540
+          0f at 680 using FastOutSlowInEasing
+          0f at 840
+          1.04f at 1040 using FastOutSlowInEasing
+          1.0f at 1200
+          0f at 1340 using FastOutSlowInEasing
+          0f at 1440
+          0.45f at 1550
+        },
+        repeatMode = RepeatMode.Restart,
+      ),
+      label = "blinkOpenClose",
+    )
+    groovePhase = g
+    eyeOpenProgress = e
+  } else {
+    groovePhase = 0f
+    eyeOpenProgress = 0f
+  }
 
   val bounceSin = if (animateLoop) sin(groovePhase.toDouble()).toFloat() else 0f
   val rockSin = if (animateLoop) sin((groovePhase / 2f).toDouble()).toFloat() else 0f

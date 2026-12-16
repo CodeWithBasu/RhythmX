@@ -46,7 +46,20 @@ const discoverCache = new LRUCache<string, DiscoverTrack[]>({
 const inflightDiscover = new Map<string, Promise<DiscoverTrack[]>>();
 
 const CATEGORY_QUERY_LISTS: Record<string, string[]> = {
-  trending: ['Arijit Singh', 'Pritam', 'Anuv Jain', 'Shreya Ghoshal', 'Vishal-Shekhar', 'Sachin-Jigar'],
+  trending: [
+    'Arijit Singh',
+    'Pritam',
+    'Anuv Jain',
+    'Shreya Ghoshal',
+    'Vishal-Shekhar',
+    'Sachin-Jigar',
+    'Diljit Dosanjh',
+    'Karan Aujla',
+    'Armaan Malik',
+    'Atif Aslam',
+    'Jubin Nautiyal',
+    'The Weeknd',
+  ],
   odia: ['Humane Sagar', 'Rangabati', 'Mantu Chhuria', 'Diptirekha Padhi', 'Aseema Panda', 'Swayam Padhi'],
   hindi90s: ['Kumar Sanu', 'Udit Narayan', 'Alka Yagnik', 'Sonu Nigam', 'Abhijeet', 'Kavita Krishnamurthy'],
   punjabi: ['Diljit Dosanjh', 'AP Dhillon', 'Karan Aujla', 'Shubh', 'Talwiinder', 'Harrdy Sandhu'],
@@ -229,10 +242,15 @@ export async function GET(request: Request) {
     const category = (searchParams.get('category') || '').trim().toLowerCase();
     const limitParam = Number(searchParams.get('limit'));
     const limit = Number.isInteger(limitParam) && limitParam > 0 ? Math.min(limitParam, 30) : 20;
+    const fresh = searchParams.get('fresh') === '1' || searchParams.get('nocache') === '1';
     const seedParam = Number(searchParams.get('seed'));
     const timeSlot = Math.floor(Date.now() / 180_000);
     const rotationSeed =
-      Number.isInteger(seedParam) && seedParam > 0 ? seedParam % 24 : timeSlot;
+      Number.isInteger(seedParam) && seedParam > 0
+        ? seedParam % 97
+        : fresh
+          ? Math.floor(Date.now() / 1000) % 97
+          : timeSlot;
 
     const fullCategoryList = CATEGORY_QUERY_LISTS[category] || CATEGORY_QUERY_LISTS.trending;
     const startIdx = rotationSeed % fullCategoryList.length;
@@ -246,14 +264,14 @@ export async function GET(request: Request) {
           ];
     const resolvedQuery = rawQuery || categoryQueries.join(' • ');
     const cacheKey = rawQuery
-      ? `${rawQuery.toLowerCase()}::${limit}:v7`
-      : `cat:${category || 'trending'}::slot:${rotationSeed % 24}::${limit}:v7`;
+      ? `${rawQuery.toLowerCase()}::${limit}:v8`
+      : `cat:${category || 'trending'}::slot:${rotationSeed % 36}::${limit}:v8`;
 
-    const edgeHeaders = {
-      'Cache-Control': 'public, s-maxage=180, stale-while-revalidate=900',
-    };
+    const edgeHeaders = fresh
+      ? { 'Cache-Control': 'no-store' }
+      : { 'Cache-Control': 'public, s-maxage=180, stale-while-revalidate=900' };
 
-    const cached = discoverCache.get(cacheKey);
+    const cached = fresh ? undefined : discoverCache.get(cacheKey);
     if (cached) {
       const res = NextResponse.json({ tracks: cached, query: resolvedQuery, cached: true }, { headers: edgeHeaders });
       return attachRateLimitHeaders(withCors(request, res), rl);
@@ -414,7 +432,7 @@ export async function GET(request: Request) {
         ? ranked.slice(0, limit)
         : buildRotatingShelf(ranked, rotationSeed, `discover:${category}`).slice(0, limit);
 
-      if (out.length > 0) {
+      if (out.length > 0 && !fresh) {
         discoverCache.set(cacheKey, out);
       }
       return out;

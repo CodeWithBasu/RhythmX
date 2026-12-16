@@ -36,7 +36,26 @@ class SpectrumAnd8DAudioProcessor : BaseAudioProcessor() {
   @Volatile var is8DEnabled: Boolean = false
   @Volatile var isVisualizerActive: Boolean = false
   @Volatile var stereoWidth: Float = 1.0f // 1.0 = neutral, 1.35 = Progenitor Stereo Widener
+  @Volatile var reverbPreset: ProgenitorReverbPreset = ProgenitorReverbPreset.OFF
+  @Volatile var reverbRoomSize: Float = 0.58f
+    set(value) { field = value.coerceIn(0.10f, 0.96f) }
+  @Volatile var reverbWetMix: Float = 0.24f
+    set(value) { field = value.coerceIn(0f, 0.72f) }
   @Volatile private var activeSampleRate: Int = 44100
+
+  // Allocation-free Progenitor Schroeder stereo reverb state (allocated on onConfigure)
+  private val combDelaysBase = intArrayOf(1557, 1617, 1491, 1422)
+  private val allPassDelaysBase = intArrayOf(556, 441)
+  private var combL = Array(4) { FloatArray(1) }
+  private var combR = Array(4) { FloatArray(1) }
+  private var combIdxL = IntArray(4)
+  private var combIdxR = IntArray(4)
+  private var combFilterL = FloatArray(4)
+  private var combFilterR = FloatArray(4)
+  private var allPassL = Array(2) { FloatArray(1) }
+  private var allPassR = Array(2) { FloatArray(1) }
+  private var allPassIdxL = IntArray(2)
+  private var allPassIdxR = IntArray(2)
 
   private val bandEnergies = FloatArray(BAND_COUNT) { 0.02f }
   private val rawTargets = FloatArray(BAND_COUNT) { 0.02f }
@@ -128,7 +147,39 @@ class SpectrumAnd8DAudioProcessor : BaseAudioProcessor() {
       return AudioFormat.NOT_SET
     }
     activeSampleRate = inputAudioFormat.sampleRate.coerceAtLeast(8000)
+    allocateReverbBuffers(activeSampleRate)
     return inputAudioFormat
+  }
+
+  private fun allocateReverbBuffers(sr: Int) {
+    val scale = sr / 44100f
+    for (i in 0 until 4) {
+      val lenL = (combDelaysBase[i] * scale).toInt().coerceAtLeast(32)
+      val lenR = ((combDelaysBase[i] + 23) * scale).toInt().coerceAtLeast(32)
+      combL[i] = FloatArray(lenL)
+      combR[i] = FloatArray(lenR)
+      combIdxL[i] = 0
+      combIdxR[i] = 0
+      combFilterL[i] = 0f
+      combFilterR[i] = 0f
+    }
+    for (i in 0 until 2) {
+      val lenL = (allPassDelaysBase[i] * scale).toInt().coerceAtLeast(16)
+      val lenR = ((allPassDelaysBase[i] + 23) * scale).toInt().coerceAtLeast(16)
+      allPassL[i] = FloatArray(lenL)
+      allPassR[i] = FloatArray(lenR)
+      allPassIdxL[i] = 0
+      allPassIdxR[i] = 0
+    }
+  }
+
+  private fun reverbDampingFor(preset: ProgenitorReverbPreset): Float = when (preset) {
+    ProgenitorReverbPreset.OFF -> 0.5f
+    ProgenitorReverbPreset.INTIMATE -> 0.52f
+    ProgenitorReverbPreset.STUDIO -> 0.45f
+    ProgenitorReverbPreset.HALL -> 0.55f
+    ProgenitorReverbPreset.ARENA -> 0.35f
+    ProgenitorReverbPreset.PLATE -> 0.22f
   }
 
   override fun queueInput(inputBuffer: ByteBuffer) {
@@ -145,6 +196,13 @@ class SpectrumAnd8DAudioProcessor : BaseAudioProcessor() {
     val twoPiOver94s = (2.0 * PI) / (9.42 * sr) // Smooth 8D orbit ~9.4s period matching Web Audio
     val isStereo = channels == 2
     val apply8D = is8DEnabled && isStereo
+    val revPreset = reverbPreset
+    val reverbOn = isStereo && revPreset != ProgenitorReverbPreset.OFF && reverbWetMix > 0.005f
+    val revRoom = (0.70f + reverbRoomSize * 0.27f).coerceIn(0.65f, 0.97f)
+    val revDamp1 = reverbDampingFor(revPreset)
+    val revDamp2 = 1f - revDamp1
+    val revWet = reverbWetMix
+    val revDry = 1f - (revWet * 0.35f)
     val width = stereoWidth.coerceIn(0.8f, 1.6f)
     val applyWidth = isStereo && kotlin.math.abs(width - 1f) > 0.02f
 
@@ -169,12 +227,42 @@ class SpectrumAnd8DAudioProcessor : BaseAudioProcessor() {
             val angle = (pan + 1.0) * (PI / 4.0)
             val gL = (cos(angle) * 1.32).toFloat()
             val gR = (sin(angle) * 1.32).toFloat()
-            outBuffer.putFloat((rawL * gL).coerceIn(-1f, 1f))
-            outBuffer.putFloat((rawR * gR).coerceIn(-1f, 1f))
-          } else {
-            outBuffer.putFloat(rawL)
-            outBuffer.putFloat(rawR)
+            rawL *= gL
+            rawR *= gR
           }
+          if (reverbOn) {
+            val monoIn = (rawL + rawR) * 0.015f
+            var outL = 0f
+            var outR = 0f
+            for (i in 0 until 4) {
+              val bL = combL[i]; val idxL = combIdxL[i]; val yL = bL[idxL]
+              combFilterL[i] = yL * revDamp2 + combFilterL[i] * revDamp1
+              bL[idxL] = monoIn + combFilterL[i] * revRoom
+              combIdxL[i] = if (idxL + 1 >= bL.size) 0 else idxL + 1
+              outL += yL
+
+              val bR = combR[i]; val idxR = combIdxR[i]; val yR = bR[idxR]
+              combFilterR[i] = yR * revDamp2 + combFilterR[i] * revDamp1
+              bR[idxR] = monoIn + combFilterR[i] * revRoom
+              combIdxR[i] = if (idxR + 1 >= bR.size) 0 else idxR + 1
+              outR += yR
+            }
+            for (i in 0 until 2) {
+              val apL = allPassL[i]; val idxL = allPassIdxL[i]; val bvL = apL[idxL]
+              val noL = -outL + bvL; apL[idxL] = outL + bvL * 0.5f
+              allPassIdxL[i] = if (idxL + 1 >= apL.size) 0 else idxL + 1
+              outL = noL
+
+              val apR = allPassR[i]; val idxR = allPassIdxR[i]; val bvR = apR[idxR]
+              val noR = -outR + bvR; apR[idxR] = outR + bvR * 0.5f
+              allPassIdxR[i] = if (idxR + 1 >= apR.size) 0 else idxR + 1
+              outR = noR
+            }
+            rawL = rawL * revDry + outL * revWet * 16f
+            rawR = rawR * revDry + outR * revWet * 16f
+          }
+          outBuffer.putFloat(rawL.coerceIn(-1f, 1f))
+          outBuffer.putFloat(rawR.coerceIn(-1f, 1f))
         } else {
           val analyzeSpectrum = isVisualizerActive
           var acc = 0f
@@ -199,15 +287,50 @@ class SpectrumAnd8DAudioProcessor : BaseAudioProcessor() {
           pushFftSample(mono)
         }
 
-        if (apply8D) {
-          val pan = sin(panPhaseRad) * 0.80 // [-0.8 .. +0.8]
-          panPhaseRad += twoPiOver94s
-          if (panPhaseRad > 2.0 * PI) panPhaseRad -= 2.0 * PI
-          val angle = (pan + 1.0) * (PI / 4.0)
-          val gL = cos(angle) * 1.32
-          val gR = sin(angle) * 1.32
-          val outL = (rawL * gL).toInt().coerceIn(-32768, 32767).toShort()
-          val outR = (rawR * gR).toInt().coerceIn(-32768, 32767).toShort()
+        if (apply8D || reverbOn) {
+          var fl = rawL / 32768f
+          var fr = rawR / 32768f
+          if (apply8D) {
+            val pan = sin(panPhaseRad) * 0.80 // [-0.8 .. +0.8]
+            panPhaseRad += twoPiOver94s
+            if (panPhaseRad > 2.0 * PI) panPhaseRad -= 2.0 * PI
+            val angle = (pan + 1.0) * (PI / 4.0)
+            fl *= (cos(angle) * 1.32).toFloat()
+            fr *= (sin(angle) * 1.32).toFloat()
+          }
+          if (reverbOn) {
+            val monoIn = (fl + fr) * 0.015f
+            var outL = 0f
+            var outR = 0f
+            for (i in 0 until 4) {
+              val bL = combL[i]; val idxL = combIdxL[i]; val yL = bL[idxL]
+              combFilterL[i] = yL * revDamp2 + combFilterL[i] * revDamp1
+              bL[idxL] = monoIn + combFilterL[i] * revRoom
+              combIdxL[i] = if (idxL + 1 >= bL.size) 0 else idxL + 1
+              outL += yL
+
+              val bR = combR[i]; val idxR = combIdxR[i]; val yR = bR[idxR]
+              combFilterR[i] = yR * revDamp2 + combFilterR[i] * revDamp1
+              bR[idxR] = monoIn + combFilterR[i] * revRoom
+              combIdxR[i] = if (idxR + 1 >= bR.size) 0 else idxR + 1
+              outR += yR
+            }
+            for (i in 0 until 2) {
+              val apL = allPassL[i]; val idxL = allPassIdxL[i]; val bvL = apL[idxL]
+              val noL = -outL + bvL; apL[idxL] = outL + bvL * 0.5f
+              allPassIdxL[i] = if (idxL + 1 >= apL.size) 0 else idxL + 1
+              outL = noL
+
+              val apR = allPassR[i]; val idxR = allPassIdxR[i]; val bvR = apR[idxR]
+              val noR = -outR + bvR; apR[idxR] = outR + bvR * 0.5f
+              allPassIdxR[i] = if (idxR + 1 >= apR.size) 0 else idxR + 1
+              outR = noR
+            }
+            fl = fl * revDry + outL * revWet * 16f
+            fr = fr * revDry + outR * revWet * 16f
+          }
+          val outL = (fl * 32767f).toInt().coerceIn(-32768, 32767).toShort()
+          val outR = (fr * 32767f).toInt().coerceIn(-32768, 32767).toShort()
           outBuffer.putShort(outL)
           outBuffer.putShort(outR)
         } else {
@@ -387,6 +510,16 @@ class SpectrumAnd8DAudioProcessor : BaseAudioProcessor() {
     ringIndex = 0
     samplesSinceFft = 0
     rawTargets.fill(0.02f)
+    for (i in 0 until 4) {
+      combL[i].fill(0f)
+      combR[i].fill(0f)
+      combFilterL[i] = 0f
+      combFilterR[i] = 0f
+    }
+    for (i in 0 until 2) {
+      allPassL[i].fill(0f)
+      allPassR[i].fill(0f)
+    }
     if (clearEnvelope) {
       panPhaseRad = 0.0
       bandEnergies.fill(0.02f)

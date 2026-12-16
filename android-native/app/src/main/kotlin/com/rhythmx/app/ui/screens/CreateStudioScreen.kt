@@ -66,9 +66,8 @@ import com.rhythmx.app.model.MetadataCleaner
 import com.rhythmx.app.ui.BatchAudioDraft
 import com.rhythmx.app.ui.StudioUploadSlice
 import com.rhythmx.app.ui.theme.DynamicThemeColors
-import com.rhythmx.app.ui.theme.RhythmCrimsonBackdrop
-import com.rhythmx.app.ui.theme.RhythmRed
-import com.rhythmx.app.ui.theme.RhythmRose
+import com.rhythmx.app.ui.theme.RhythmBackdrop
+import com.rhythmx.app.ui.theme.RhythmTheme
 import java.io.File
 
 @Composable
@@ -181,18 +180,19 @@ fun CreateStudioScreen(
     if (uri != null) coverUri = uri
   }
 
+  val palette = RhythmTheme
   val fieldColors = OutlinedTextFieldDefaults.colors(
-    focusedBorderColor = RhythmRose,
-    unfocusedBorderColor = Color.White.copy(alpha = 0.18f),
-    focusedContainerColor = Color(0x99160208),
-    unfocusedContainerColor = Color(0x80160208),
-    focusedTextColor = Color.White,
-    unfocusedTextColor = Color.White,
-    focusedLabelColor = Color(0xFFFDA4AF),
-    unfocusedLabelColor = Color.White.copy(alpha = 0.65f),
+    focusedBorderColor = palette.accent,
+    unfocusedBorderColor = palette.chipBorder,
+    focusedContainerColor = if (palette.isDefaultCrimsonDark) Color(0x99160208) else palette.searchFieldBg,
+    unfocusedContainerColor = if (palette.isDefaultCrimsonDark) Color(0x80160208) else palette.searchFieldBg,
+    focusedTextColor = palette.textPrimary,
+    unfocusedTextColor = palette.textPrimary,
+    focusedLabelColor = palette.accentSoft,
+    unfocusedLabelColor = palette.textSecondary,
   )
 
-  RhythmCrimsonBackdrop {
+  RhythmBackdrop {
     Column(
       modifier = Modifier
         .fillMaxSize()
@@ -201,10 +201,10 @@ fun CreateStudioScreen(
         .padding(top = 74.dp, start = 18.dp, end = 18.dp, bottom = 176.dp),
       verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-      Text("Create Studio", color = Color.White, fontSize = 28.sp, fontWeight = FontWeight.Black)
+      Text("Create Studio", color = palette.textPrimary, fontSize = 28.sp, fontWeight = FontWeight.Black)
       Text(
         "Upload mastered audio & artwork directly from your phone to RhythmX Cloud.",
-        color = Color.White.copy(alpha = 0.68f),
+        color = palette.textSecondary,
         fontSize = 13.sp,
       )
 
@@ -213,17 +213,17 @@ fun CreateStudioScreen(
           modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(22.dp))
-            .background(Color.White.copy(alpha = 0.08f))
-            .border(1.dp, RhythmRose.copy(alpha = 0.45f), RoundedCornerShape(22.dp))
+            .background(palette.rowSurface)
+            .border(1.dp, palette.accent.copy(alpha = 0.45f), RoundedCornerShape(22.dp))
             .clickable(onClick = onOpenAuth)
             .padding(14.dp),
           verticalAlignment = Alignment.CenterVertically,
           horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-          Icon(Icons.Rounded.Person, contentDescription = null, tint = Color(0xFFFDA4AF))
+          Icon(Icons.Rounded.Person, contentDescription = null, tint = palette.accentSoft)
           Column(modifier = Modifier.weight(1f)) {
-            Text("Sign in required to publish", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-            Text("Tap to sign in with Google or Email", color = Color.White.copy(alpha = 0.7f), fontSize = 12.sp)
+            Text("Sign in required to publish", color = palette.textPrimary, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+            Text("Tap to sign in with Google or Email", color = palette.textSecondary, fontSize = 12.sp)
           }
         }
       }
@@ -233,8 +233,8 @@ fun CreateStudioScreen(
           modifier = Modifier
             .size(104.dp)
             .clip(RoundedCornerShape(24.dp))
-            .background(Color.White.copy(alpha = 0.08f))
-            .border(1.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(24.dp))
+            .background(palette.rowSurface)
+            .border(1.dp, palette.rowBorder, RoundedCornerShape(24.dp))
             .clickable(enabled = !uploadState.isUploading) { coverPicker.launch("image/*") },
           contentAlignment = Alignment.Center,
         ) {
@@ -250,9 +250,9 @@ fun CreateStudioScreen(
             )
           } else {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-              Icon(Icons.Rounded.MusicNote, contentDescription = null, tint = Color(0xFFFDA4AF))
+              Icon(Icons.Rounded.MusicNote, contentDescription = null, tint = palette.accentSoft)
               Spacer(Modifier.height(4.dp))
-              Text("Cover Art", color = Color.White.copy(alpha = 0.72f), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+              Text("Cover Art", color = palette.textSecondary, fontSize = 11.sp, fontWeight = FontWeight.Bold)
             }
           }
         }
@@ -262,10 +262,10 @@ fun CreateStudioScreen(
             .weight(1f)
             .height(104.dp)
             .clip(RoundedCornerShape(24.dp))
-            .background(Color.White.copy(alpha = 0.08f))
+            .background(palette.rowSurface)
             .border(
               1.dp,
-              if (audioUri != null) RhythmRose else Color.White.copy(alpha = 0.16f),
+              if (audioUri != null) palette.accent else palette.rowBorder,
               RoundedCornerShape(24.dp),
             )
             .clickable(enabled = !uploadState.isUploading) { audioPicker.launch("audio/*") }
@@ -273,10 +273,10 @@ fun CreateStudioScreen(
           verticalArrangement = Arrangement.Center,
         ) {
           Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Icon(Icons.Rounded.CloudUpload, contentDescription = null, tint = Color(0xFFFDA4AF))
+            Icon(Icons.Rounded.CloudUpload, contentDescription = null, tint = palette.accentSoft)
             Text(
               text = if (audioUri != null) "Audio Selected" else "Select Audio",
-              color = Color.White,
+              color = palette.textPrimary,
               fontWeight = FontWeight.Bold,
               fontSize = 14.sp,
             )
@@ -288,7 +288,7 @@ fun CreateStudioScreen(
             } else {
               "MP3, FLAC, WAV, AAC supported"
             },
-            color = Color.White.copy(alpha = 0.62f),
+            color = palette.textSecondary,
             fontSize = 12.sp,
           )
         }
@@ -338,15 +338,15 @@ fun CreateStudioScreen(
           modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(18.dp))
-            .background(Color.White.copy(alpha = 0.08f))
+            .background(palette.rowSurface)
             .padding(14.dp),
         ) {
-          Text(uploadState.stage, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+          Text(uploadState.stage, color = palette.textPrimary, fontSize = 13.sp, fontWeight = FontWeight.Bold)
           Spacer(Modifier.height(8.dp))
           LinearProgressIndicator(
             progress = { uploadState.progress.coerceIn(0f, 1f) },
-            color = RhythmRose,
-            trackColor = Color.White.copy(alpha = 0.14f),
+            color = palette.accent,
+            trackColor = palette.wellSurface,
             modifier = Modifier.fillMaxWidth().height(6.dp).clip(CircleShape),
           )
         }
@@ -359,8 +359,8 @@ fun CreateStudioScreen(
           .height(52.dp)
           .clip(CircleShape)
           .background(
-            if (canSubmit) Brush.horizontalGradient(listOf(RhythmRed, RhythmRose))
-            else Brush.horizontalGradient(listOf(Color.White.copy(alpha = 0.12f), Color.White.copy(alpha = 0.12f))),
+            if (canSubmit) Brush.horizontalGradient(listOf(palette.accentStrong, palette.accent))
+            else Brush.horizontalGradient(listOf(palette.inactiveButtonFill, palette.inactiveButtonFill)),
           )
           .clickable(enabled = canSubmit) {
             val selected = audioUri ?: return@clickable
@@ -376,7 +376,7 @@ fun CreateStudioScreen(
       ) {
         Text(
           text = "Publish to RhythmX",
-          color = if (canSubmit) Color.White else Color.White.copy(alpha = 0.45f),
+          color = if (canSubmit) palette.onAccent else palette.textMuted,
           fontWeight = FontWeight.Black,
           fontSize = 15.sp,
         )
@@ -389,8 +389,8 @@ fun CreateStudioScreen(
         modifier = Modifier
           .fillMaxWidth()
           .clip(RoundedCornerShape(24.dp))
-          .background(Color.White.copy(alpha = 0.06f))
-          .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(24.dp))
+          .background(palette.cardContainer)
+          .border(1.dp, palette.rowBorder, RoundedCornerShape(24.dp))
           .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
       ) {
@@ -400,23 +400,23 @@ fun CreateStudioScreen(
           verticalAlignment = Alignment.CenterVertically,
         ) {
           Column(modifier = Modifier.weight(1f)) {
-            Text("Upload Block (Multiple Songs)", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.ExtraBold)
+            Text("Upload Block (Multiple Songs)", color = palette.textPrimary, fontSize = 16.sp, fontWeight = FontWeight.ExtraBold)
             Text(
               "Pick many songs at once — reads ID3 titles, artists & covers automatically.",
-              color = Color.White.copy(alpha = 0.62f),
+              color = palette.textSecondary,
               fontSize = 11.sp,
             )
           }
           Box(
             modifier = Modifier
               .clip(CircleShape)
-              .background(Color.White)
+              .background(palette.playPillBg)
               .clickable(enabled = !uploadState.isUploading) { batchPicker.launch(arrayOf("audio/*")) }
               .padding(horizontal = 14.dp, vertical = 8.dp),
           ) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-              Icon(Icons.Rounded.LibraryAdd, contentDescription = null, tint = Color(0xFF120408), modifier = Modifier.size(15.dp))
-              Text("Select Block", color = Color(0xFF120408), fontSize = 12.sp, fontWeight = FontWeight.Bold)
+              Icon(Icons.Rounded.LibraryAdd, contentDescription = null, tint = palette.playPillIcon, modifier = Modifier.size(15.dp))
+              Text("Select Block", color = palette.playPillIcon, fontSize = 12.sp, fontWeight = FontWeight.Bold)
             }
           }
         }
@@ -427,17 +427,17 @@ fun CreateStudioScreen(
               modifier = Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(14.dp))
-                .background(Color.Black.copy(alpha = 0.32f))
+                .background(palette.wellSurface)
                 .padding(horizontal = 12.dp, vertical = 8.dp),
               verticalAlignment = Alignment.CenterVertically,
               horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-              Text("${idx + 1}.", color = RhythmRose, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+              Text("${idx + 1}.", color = palette.accent, fontSize = 12.sp, fontWeight = FontWeight.Bold)
               Column(modifier = Modifier.weight(1f)) {
-                Text(draft.title, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(draft.title, color = palette.textPrimary, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(
                   "${draft.artist} • $language",
-                  color = Color.White.copy(alpha = 0.6f),
+                  color = palette.textSecondary,
                   fontSize = 11.sp,
                   maxLines = 1,
                   overflow = TextOverflow.Ellipsis,
@@ -448,7 +448,7 @@ fun CreateStudioScreen(
                   onClick = { batchDrafts = batchDrafts.filterIndexed { i, _ -> i != idx } },
                   modifier = Modifier.size(28.dp),
                 ) {
-                  Icon(Icons.Rounded.Close, contentDescription = "Remove", tint = Color.White.copy(alpha = 0.65f), modifier = Modifier.size(16.dp))
+                  Icon(Icons.Rounded.Close, contentDescription = "Remove", tint = palette.textSecondary, modifier = Modifier.size(16.dp))
                 }
               }
             }
@@ -463,7 +463,7 @@ fun CreateStudioScreen(
             },
             enabled = !uploadState.isUploading && batchDrafts.isNotEmpty(),
             shape = CircleShape,
-            colors = ButtonDefaults.buttonColors(containerColor = themeColors.accent, contentColor = Color(0xFF120408)),
+            colors = ButtonDefaults.buttonColors(containerColor = palette.accent, contentColor = palette.onAccent),
             modifier = Modifier.fillMaxWidth(),
           ) {
             Text("Upload All (${batchDrafts.size} Songs)", fontWeight = FontWeight.Black)

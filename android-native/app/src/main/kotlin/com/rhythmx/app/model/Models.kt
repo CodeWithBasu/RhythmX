@@ -185,6 +185,60 @@ data class TrackInsights(
   val songStory: String? = null,
 )
 
+enum class AppAppearanceMode(val id: String, val label: String, val subtitle: String) {
+  SYSTEM("system", "Auto (System)", "White mode in daylight, Red dark luxury at night"),
+  DARK("dark", "Dark Luxury", "Rich atmospheric dark canvas everywhere"),
+  LIGHT("light", "Pure White", "Crisp full-white theme with ink typography"),
+  AMOLED("amoled", "AMOLED Black", "True zero-light OLED dark surfaces");
+
+  companion object {
+    fun fromId(raw: String?): AppAppearanceMode =
+      entries.firstOrNull { it.id == raw } ?: SYSTEM
+  }
+}
+
+enum class AppThemePalette(val id: String, val label: String, val tagline: String, val swatchArgb: Long) {
+  CRIMSON("crimson", "Crimson Noir", "Original signature RhythmX red (Default)", 0xFFF43F5EL),
+  SAPPHIRE("sapphire", "Sapphire Royal", "Deep midnight royal blue & crystal glow", 0xFF3B82F6L),
+  EMERALD("emerald", "Emerald Velour", "Obsidian emerald green & mint aura", 0xFF10B981L),
+  AMETHYST("amethyst", "Amethyst Imperial", "Velvet royal violet & iris bloom", 0xFF8B5CF6L),
+  AMBER_GOLD("amber_gold", "Champagne Gold", "Warm burnished gold & bronze obsidian", 0xFFF59E0BL),
+  OBSIDIAN_CYAN("obsidian_cyan", "Arctic Cyan", "Midnight glacier teal & electric cyan", 0xFF06B6D4L),
+  ROSE_QUARTZ("rose_quartz", "Rose Couture", "Velvet magenta & couture rose highlights", 0xFFEC4899L),
+  NOTHING_MONO("nothing_mono", "Nothing Minimal", "Monochrome high-contrast UI with #D71921 accent", 0xFFD71921L);
+
+  companion object {
+    fun fromId(raw: String?): AppThemePalette =
+      entries.firstOrNull { it.id == raw } ?: CRIMSON
+  }
+}
+
+enum class HapticIntensity(val id: String, val label: String) {
+  OFF("off", "Off"),
+  LIGHT("light", "Light"),
+  MEDIUM("medium", "Balanced"),
+  STRONG("strong", "Strong");
+
+  companion object {
+    fun fromId(raw: String?): HapticIntensity =
+      entries.firstOrNull { it.id == raw } ?: MEDIUM
+  }
+}
+
+enum class CrossmixStyle(val id: String, val label: String, val subtitle: String) {
+  AUTO("auto", "Auto Mix", "Smart equal-power blend tuned per track"),
+  SMOOTH_BLEND("smooth_blend", "Smooth Blend", "Silky long overlap with gentle vocal handoff"),
+  BEAT_MATCH("beat_match", "Beat Drop", "Crisp tempo-tight intro & hook segue"),
+  WARM_FADE("warm_fade", "Warm Fade", "Soft studio tail decay into next intro"),
+  ECHO_OUT("echo_out", "Echo Trail", "Spacious tail ringout across transitions"),
+  QUICK_CUT("quick_cut", "Snap Cut", "Tight snappy switch without gaps");
+
+  companion object {
+    fun fromId(raw: String?): CrossmixStyle =
+      entries.firstOrNull { it.id == raw } ?: AUTO
+  }
+}
+
 enum class DynamicPaletteMode(val id: String, val label: String) {
   MONOCHROME("monochrome", "Mono"),
   TONAL("tonal", "Tonal"),
@@ -411,17 +465,25 @@ data class CleanedMetadata(
 object MetadataCleaner {
   private val GENERIC_ARTIST = Regex("^(unknown artist|local audio file|rhythmx|various artists)$", RegexOption.IGNORE_CASE)
   private val JUNK_PAREN = Regex(
-    """\s*\(.*?\b(official\s+music\s+video|official\s+video|official\s+audio|music\s+video|lyric\s+video|lyrics\s+video|official\s+visualizer|visualizer|video|audio|mv|pv|hd|hq|4k|1080p|720p|60fps|uhd|320\s*kbps|flac|mp3|full\s+song|lyrical)\b.*?\)""",
+    """\s*\(.*?\b(official\s+music\s+video|official\s+video|official\s+audio|music\s+video|lyric\s+video|lyrics\s+video|official\s+visualizer|visualizer|lyrics?|video|audio|mv|pv|hd|hq|4k|1080p|720p|60fps|uhd|320\s*kbps|flac|mp3|full\s+song|lyrical)\b.*?\)""",
     RegexOption.IGNORE_CASE,
   )
   private val JUNK_BRACKET = Regex(
-    """\s*\[.*?\b(official\s+music\s+video|official\s+video|official\s+audio|music\s+video|lyric\s+video|lyrics\s+video|official\s+visualizer|visualizer|video|audio|mv|pv|hd|hq|4k|1080p|720p|60fps|uhd|320\s*kbps|flac|mp3|full\s+song|lyrical)\b.*?]""",
+    """\s*\[.*?\b(official\s+music\s+video|official\s+video|official\s+audio|music\s+video|lyric\s+video|lyrics\s+video|official\s+visualizer|visualizer|lyrics?|video|audio|mv|pv|hd|hq|4k|1080p|720p|60fps|uhd|320\s*kbps|flac|mp3|full\s+song|lyrical)\b.*?]""",
     RegexOption.IGNORE_CASE,
   )
   private val VERSION_TAG = Regex(
     """\b(remix|flip|bootleg|vip|re-edit|club mix|dub|live|session|unplugged|acoustic|orchestral|remaster|remastered|instrumental|karaoke|radio edit|extended|slowed|reverb|sped up|nightcore)\b""",
     RegexOption.IGNORE_CASE,
   )
+  private val EXTRA_JUNK_TAG = Regex(
+    """\b(official|video|visualizer|audio|mv|pv|lyrics?|remaster|hd|4k|320kbps|mp3|remix)\b""",
+    RegexOption.IGNORE_CASE,
+  )
+  private val SPLIT_DASH_REGEX = Regex("\\s+-\\s+")
+  private val WHITESPACE_REGEX = Regex("\\s+")
+  private val TOPIC_VEVO_REGEX = Regex("topic|vevo", RegexOption.IGNORE_CASE)
+  private val CAMEL_CASE_VEVO_REGEX = Regex("(?<=[a-z])(?=[A-Z])")
   private val PIPE_OR_SLASH_TRAILING = Regex("""\s*(?:\||//)\s*(.*)$""")
   private val HASH_TAG = Regex("""\s*#\w+""")
   private val DASH_JUNK_SUFFIX = Regex("""\s*-\s*(official|video|audio|lyrics|lyric|visualizer).*$""", RegexOption.IGNORE_CASE)
@@ -429,31 +491,42 @@ object MetadataCleaner {
   private val FEAT_INLINE = Regex("""(?:\s+|^)(?:feat\.?|ft\.?|featuring)\s+([^()\[\]\-|]+)""", RegexOption.IGNORE_CASE)
   private val ARTIST_SEPARATORS = listOf(" & ", ", ", " feat. ", " feat ", " ft. ", " ft ", " featuring ", " and ", " x ", " X ")
 
+  private val cleanCache: MutableMap<String, CleanedMetadata> =
+    java.util.Collections.synchronizedMap(
+      object : java.util.LinkedHashMap<String, CleanedMetadata>(512, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, CleanedMetadata>?): Boolean = size > 1200
+      },
+    )
+
   fun isLikelyJunkTag(text: String): Boolean =
-    JUNK_PAREN.containsMatchIn("($text)") || VERSION_TAG.containsMatchIn(text) ||
-      Regex("""\b(official|video|visualizer|audio|mv|pv|lyrics?|remaster|hd|4k|320kbps|mp3|remix)\b""", RegexOption.IGNORE_CASE)
-        .containsMatchIn(text)
+    JUNK_PAREN.containsMatchIn("($text)") || VERSION_TAG.containsMatchIn(text) || EXTRA_JUNK_TAG.containsMatchIn(text)
 
   fun clean(rawTitle: String, rawArtist: String = ""): CleanedMetadata {
+    val cacheKey = "$rawTitle\u0001$rawArtist"
+    cleanCache[cacheKey]?.let { return it }
+
     var workingTitle = rawTitle.removePrefix("~/").trim()
     val safeArtist = if (GENERIC_ARTIST.matches(rawArtist.trim())) "" else rawArtist.trim()
     var workingArtist = safeArtist
 
-    // Split `"Artist - Title"` when title contains separator cleanly (ignoring stripped parenthetical noise)
-    val splitParts = workingTitle.split(Regex("\\s+-\\s+"), limit = 2)
+    // Split `"Artist - Title"` when title contains separator cleanly (ignoring stripped parenthetical/pipe noise)
+    val splitParts = workingTitle.split(SPLIT_DASH_REGEX, limit = 2)
     if (splitParts.size == 2) {
       val leftArtist = splitParts[0].trim()
       val rightTitle = splitParts[1].trim()
-      val rightCore = rightTitle
+      val rightNoPipe = PIPE_OR_SLASH_TRAILING.find(rightTitle)?.let { match ->
+        if (isLikelyJunkTag(match.groupValues[1])) rightTitle.substring(0, match.range.first).trim() else rightTitle
+      } ?: rightTitle
+      val rightCore = rightNoPipe
         .replace(JUNK_PAREN, " ")
         .replace(JUNK_BRACKET, " ")
         .replace(FEAT_PARENS, " ")
-        .replace(Regex("\\s+"), " ")
+        .replace(WHITESPACE_REGEX, " ")
         .trim()
       if (leftArtist.isNotBlank() && rightCore.isNotBlank() && !isLikelyJunkTag(rightCore)) {
         if (workingArtist.isBlank() || workingArtist.contains(leftArtist, ignoreCase = true) ||
           leftArtist.contains(workingArtist, ignoreCase = true) ||
-          Regex("topic|vevo", RegexOption.IGNORE_CASE).containsMatchIn(workingArtist)
+          TOPIC_VEVO_REGEX.containsMatchIn(workingArtist)
         ) {
           workingArtist = leftArtist
           workingTitle = rightTitle
@@ -482,7 +555,7 @@ object MetadataCleaner {
       workingTitle = (workingTitle.substring(0, m.range.first) + workingTitle.substring(m.range.last + 1)).trim()
     }
 
-    workingTitle = workingTitle.replace(Regex("\\s+"), " ").trim().trimEnd('-', '–', '—', '|', '/').trim()
+    workingTitle = workingTitle.replace(WHITESPACE_REGEX, " ").trim().trimEnd('-', '–', '—', '|', '/').trim()
     workingArtist = scrubChannelJunk(workingArtist)
     val artistTokens = splitArtistTokens(workingArtist)
     val primaryArtist = artistTokens.firstOrNull().orEmpty()
@@ -501,7 +574,7 @@ object MetadataCleaner {
       cleanArtist = workingArtist.ifBlank { primaryArtist },
       featuredArtists = allFeatured,
       searchQuery = searchQuery,
-    )
+    ).also { cleanCache[cacheKey] = it }
   }
 
   private fun scrubChannelJunk(raw: String): String {
@@ -511,7 +584,7 @@ object MetadataCleaner {
     }
     if (out.endsWith("VEVO", ignoreCase = true)) {
       val base = out.substring(0, out.length - 4).trim()
-      out = base.replace(Regex("(?<=[a-z])(?=[A-Z])"), " ")
+      out = base.replace(CAMEL_CASE_VEVO_REGEX, " ")
     }
     if (out.endsWith(" Records", ignoreCase = true)) {
       out = out.substring(0, out.length - 8).trim()
@@ -1075,17 +1148,28 @@ object HomeMixRotation {
 
   private fun spreadConsecutiveArtists(items: List<SongDto>): List<SongDto> {
     if (items.size <= 2) return items
-    val remaining = items.toMutableList()
+    val keys = Array(items.size) { idx ->
+      TrackRanking.primaryArtistKey(items[idx].title, items[idx].resolvedArtist)
+    }
+    val used = BooleanArray(items.size)
     val out = ArrayList<SongDto>(items.size)
     var lastArtist = ""
-    while (remaining.isNotEmpty()) {
-      val pickIdx = remaining.indexOfFirst { item ->
-        val aKey = TrackRanking.primaryArtistKey(item.title, item.resolvedArtist)
-        lastArtist.isEmpty() || aKey.isEmpty() || aKey != lastArtist
-      }.let { if (it >= 0) it else 0 }
-      val picked = remaining.removeAt(pickIdx)
-      out.add(picked)
-      lastArtist = TrackRanking.primaryArtistKey(picked.title, picked.resolvedArtist)
+    var firstAvailable = 0
+    repeat(items.size) {
+      while (firstAvailable < items.size && used[firstAvailable]) firstAvailable++
+      var pickedIdx = firstAvailable
+      for (i in firstAvailable until items.size) {
+        if (!used[i]) {
+          val k = keys[i]
+          if (lastArtist.isEmpty() || k.isEmpty() || k != lastArtist) {
+            pickedIdx = i
+            break
+          }
+        }
+      }
+      used[pickedIdx] = true
+      out.add(items[pickedIdx])
+      lastArtist = keys[pickedIdx]
     }
     return out
   }
@@ -1304,57 +1388,235 @@ object FriendlyErrors {
 data class BilingualNotificationCopy(
   val title: String,
   val body: String,
-  val action: String, // "trending" | "mood"
+  val action: String, // "trending" | "mood" | "artist"
   val songQuery: String = "",
+  val songKey: String = "",
+  val artistName: String = "",
+  val artworkUrl: String? = null,
 )
 
 /**
- * Generates alternating Hindi + English trending music alerts and feel-good mood reminders
- * grounded in live catalog songs whenever present.
+ * Generates non-repeating bilingual Hindi/English/Punjabi/Odia trending artist notifications
+ * grounded in live tracks, followed artists, and a sliding seen-history window so users never
+ * receive identical notifications twice in a row.
  */
 object NotificationContentPlanner {
-  fun buildPeriodicMessage(cycleIndex: Int, catalog: List<SongDto>): BilingualNotificationCopy {
-    val hindiTrack = catalog.firstOrNull {
-      it.language.equals("Hindi", ignoreCase = true) ||
-        it.language.equals("Urdu", ignoreCase = true) ||
-        it.language.equals("Punjabi", ignoreCase = true)
-    }?.cleanTitle?.takeIf { it.isNotBlank() } ?: "Alfaaz & Jhol"
+  private val GENERIC_ARTISTS = setOf("", "rhythmx", "unknown artist", "local audio file", "various artists")
 
-    val englishTrack = catalog.firstOrNull {
-      it.language.equals("English", ignoreCase = true)
-    }?.cleanTitle?.takeIf { it.isNotBlank() } ?: "Today's Top English Hits"
+  private fun isNamedArtistTrack(song: SongDto): Boolean {
+    if (song.cleanTitle.isBlank()) return false
+    val artistLower = song.resolvedArtist.trim().lowercase()
+    return artistLower !in GENERIC_ARTISTS
+  }
 
-    val moodTrack = catalog.firstOrNull {
+  private fun selectFreshCandidate(
+    primaryPool: List<SongDto>,
+    fallbackPool: List<SongDto>,
+    recentKeys: Set<String>,
+    lastArtist: String,
+    seedOffset: Int,
+  ): SongDto? {
+    val primary = primaryPool.distinctBy { it.songKey }
+    val primaryKeys = primary.mapTo(HashSet()) { it.songKey }
+    val fallback = fallbackPool.filter { it.songKey !in primaryKeys }.distinctBy { it.songKey }
+    if (primary.isEmpty() && fallback.isEmpty()) return null
+
+    fun pickFrom(list: List<SongDto>): SongDto? {
+      if (list.isEmpty()) return null
+      val idx = Math.floorMod(seedOffset, list.size)
+      return list[idx]
+    }
+
+    pickFrom(
+      primary.filter {
+        isNamedArtistTrack(it) &&
+          it.songKey !in recentKeys &&
+          !it.resolvedArtist.equals(lastArtist, ignoreCase = true)
+      },
+    )?.let { return it }
+
+    pickFrom(
+      fallback.filter {
+        isNamedArtistTrack(it) &&
+          it.songKey !in recentKeys &&
+          !it.resolvedArtist.equals(lastArtist, ignoreCase = true)
+      },
+    )?.let { return it }
+
+    pickFrom(primary.filter { it.cleanTitle.isNotBlank() && it.songKey !in recentKeys })?.let { return it }
+    pickFrom(fallback.filter { it.cleanTitle.isNotBlank() && it.songKey !in recentKeys })?.let { return it }
+
+    val all = primary + fallback
+    pickFrom(all.filter { isNamedArtistTrack(it) && !it.resolvedArtist.equals(lastArtist, ignoreCase = true) })?.let { return it }
+    return pickFrom(all.filter { it.cleanTitle.isNotBlank() })
+  }
+
+  fun buildPeriodicMessage(cycleIndex: Int, catalog: List<SongDto>): BilingualNotificationCopy =
+    buildFreshPeriodicMessage(
+      cycleIndex = cycleIndex,
+      catalog = catalog,
+      followedArtists = emptySet(),
+      recentSongKeys = emptyList(),
+      lastArtistName = "",
+    )
+
+  fun buildFreshPeriodicMessage(
+    cycleIndex: Int,
+    catalog: List<SongDto>,
+    followedArtists: Set<String> = emptySet(),
+    recentSongKeys: List<String> = emptyList(),
+    lastArtistName: String = "",
+  ): BilingualNotificationCopy {
+    val recentSet = recentSongKeys.toHashSet()
+    val slot = Math.floorMod(cycleIndex, 12)
+    val uniquePool = catalog.distinctBy { it.songKey }
+
+    val hindiPool = uniquePool.filter {
+      it.language.equals("Hindi", ignoreCase = true) || it.language.equals("Urdu", ignoreCase = true)
+    }
+    val punjabiPool = uniquePool.filter { it.language.equals("Punjabi", ignoreCase = true) }
+    val odiaPool = uniquePool.filter { it.language.equals("Odia", ignoreCase = true) }
+    val englishPool = uniquePool.filter { it.language.equals("English", ignoreCase = true) }
+    val feelGoodPool = uniquePool.filter {
       val m = it.mood.orEmpty()
-      m.equals("Feel Good", ignoreCase = true) ||
-        m.equals("Relax", ignoreCase = true) ||
-        m.equals("Romance", ignoreCase = true)
-    }?.cleanTitle?.takeIf { it.isNotBlank() } ?: hindiTrack
+      m.equals("Feel Good", true) || m.equals("Relax", true) || m.equals("Romance", true) || HomeCategory.FEEL_GOOD.matches(it)
+    }
+    val energyPool = uniquePool.filter { HomeCategory.WORKOUT.matches(it) || HomeCategory.PARTY.matches(it) }
+    val followedPool = if (followedArtists.isNotEmpty()) {
+      uniquePool.filter { HomeMixRotation.matchesSavedArtists(it, followedArtists) }
+    } else emptyList()
 
-    return when (Math.floorMod(cycleIndex, 4)) {
+    val chosen: SongDto? = when (slot) {
+      0 -> selectFreshCandidate(hindiPool, uniquePool, recentSet, lastArtistName, cycleIndex)
+      1 -> selectFreshCandidate(feelGoodPool, hindiPool + uniquePool, recentSet, lastArtistName, cycleIndex + 3)
+      2 -> selectFreshCandidate(englishPool, uniquePool, recentSet, lastArtistName, cycleIndex + 1)
+      3 -> selectFreshCandidate(followedPool, punjabiPool + hindiPool + uniquePool, recentSet, lastArtistName, cycleIndex + 2)
+      4 -> selectFreshCandidate(punjabiPool, hindiPool + uniquePool, recentSet, lastArtistName, cycleIndex + 5)
+      5 -> selectFreshCandidate(uniquePool.filter { HomeCategory.ROMANCE.matches(it) }, hindiPool + uniquePool, recentSet, lastArtistName, cycleIndex + 7)
+      6 -> selectFreshCandidate(odiaPool, hindiPool + uniquePool, recentSet, lastArtistName, cycleIndex + 4)
+      7 -> selectFreshCandidate(englishPool, feelGoodPool + uniquePool, recentSet, lastArtistName, cycleIndex + 9)
+      8 -> selectFreshCandidate(uniquePool.filter { HomeCategory.RELAX.matches(it) || HomeCategory.RELIEF.matches(it) }, uniquePool, recentSet, lastArtistName, cycleIndex + 6)
+      9 -> selectFreshCandidate(energyPool, englishPool + uniquePool, recentSet, lastArtistName, cycleIndex + 8)
+      10 -> selectFreshCandidate(uniquePool, hindiPool, recentSet, lastArtistName, cycleIndex * 3 + 1)
+      else -> selectFreshCandidate(followedPool + feelGoodPool, uniquePool, recentSet, lastArtistName, cycleIndex * 2 + 5)
+    }
+
+    val fallbackArtist = listOf("Arijit Singh", "The Weeknd", "Diljit Dosanjh", "Anuv Jain")[slot % 4]
+    val fallbackTitle = listOf("Alfaaz", "Timeless", "Born to Shine", "Husn")[slot % 4]
+    val trackTitle = chosen?.cleanTitle?.takeIf { it.isNotBlank() } ?: fallbackTitle
+    val artistName = chosen?.resolvedArtist?.takeIf { it.trim().lowercase() !in GENERIC_ARTISTS } ?: fallbackArtist
+    val songKey = chosen?.songKey.orEmpty()
+    val artworkUrl = chosen?.imageUrl
+    val searchQuery = if (artistName.isNotBlank()) "$trackTitle $artistName" else trackTitle
+
+    return when (slot) {
       0 -> BilingualNotificationCopy(
-        title = "Trending Now 🔥 • Naya Vibe",
-        body = "Abhi suno $hindiTrack aur fresh Hindi trending hits — tap karke play karo!",
+        title = "Trending Now 🔥 • $artistName",
+        body = "Abhi suno \"$trackTitle\" by $artistName — trending charts me top par chal raha hai!",
         action = "trending",
-        songQuery = hindiTrack,
+        songQuery = searchQuery,
+        songKey = songKey,
+        artistName = artistName,
+        artworkUrl = artworkUrl,
       )
       1 -> BilingualNotificationCopy(
-        title = "Mood Fresh Karo 💛 • Feel-Good Hindi",
-        body = "Thoda tired ya low feel ho raha hai? Play $moodTrack & feel better right away.",
+        title = "Mood Fresh Karo 💛 • Feel-Good Pick",
+        body = "Thoda tired feel ho raha hai? Play \"$trackTitle\" by $artistName & boost your mood right now.",
         action = "mood",
-        songQuery = moodTrack,
+        songQuery = searchQuery,
+        songKey = songKey,
+        artistName = artistName,
+        artworkUrl = artworkUrl,
       )
       2 -> BilingualNotificationCopy(
-        title = "Fresh Trending Drops ✨ • Global Hits",
-        body = "Spin $englishTrack & today's hottest English hits right now on RhythmX.",
+        title = "Global Hot Drop ✨ • $artistName",
+        body = "Spin \"$trackTitle\" by $artistName — today's fresh English hit is ready to play on RhythmX.",
         action = "trending",
-        songQuery = englishTrack,
+        songQuery = searchQuery,
+        songKey = songKey,
+        artistName = artistName,
+        artworkUrl = artworkUrl,
+      )
+      3 -> BilingualNotificationCopy(
+        title = "Artist Spotlight 🎤 • $artistName",
+        body = "Naya vibe suno: \"$trackTitle\" by $artistName — tap to stream instantly!",
+        action = if (followedArtists.isNotEmpty()) "artist" else "mood",
+        songQuery = searchQuery,
+        songKey = songKey,
+        artistName = artistName,
+        artworkUrl = artworkUrl,
+      )
+      4 -> BilingualNotificationCopy(
+        title = "Punjabi Beat Drop 🚀 • $artistName",
+        body = "Full volume karo! \"$trackTitle\" by $artistName aaj ke Punjabi chartbusters me trend ho raha hai.",
+        action = "trending",
+        songQuery = searchQuery,
+        songKey = songKey,
+        artistName = artistName,
+        artworkUrl = artworkUrl,
+      )
+      5 -> BilingualNotificationCopy(
+        title = "Romantic Vibe ❤️ • $artistName",
+        body = "Apna sukoon dhoondho with \"$trackTitle\" ($artistName) — tap karke seedha play karo.",
+        action = "mood",
+        songQuery = searchQuery,
+        songKey = songKey,
+        artistName = artistName,
+        artworkUrl = artworkUrl,
+      )
+      6 -> BilingualNotificationCopy(
+        title = "Regional & Desi Hit ✨ • $artistName",
+        body = "Fresh pick for you: \"$trackTitle\" by $artistName is buzzing right now — listen free!",
+        action = "trending",
+        songQuery = searchQuery,
+        songKey = songKey,
+        artistName = artistName,
+        artworkUrl = artworkUrl,
+      )
+      7 -> BilingualNotificationCopy(
+        title = "Reset Your Vibe 🎧 • $artistName",
+        body = "Need an instant uplift? Hit play on \"$trackTitle\" by $artistName for smooth English-Hindi flow.",
+        action = "mood",
+        songQuery = searchQuery,
+        songKey = songKey,
+        artistName = artistName,
+        artworkUrl = artworkUrl,
+      )
+      8 -> BilingualNotificationCopy(
+        title = "Chill & Unwind 🌙 • $artistName",
+        body = "Shaam ki thakan door karo — listen to \"$trackTitle\" by $artistName in Studio 8D clarity.",
+        action = "mood",
+        songQuery = searchQuery,
+        songKey = songKey,
+        artistName = artistName,
+        artworkUrl = artworkUrl,
+      )
+      9 -> BilingualNotificationCopy(
+        title = "High Energy Boost ⚡ • $artistName",
+        body = "Power up your day with \"$trackTitle\" ($artistName) — tap to jump right into the beat!",
+        action = "trending",
+        songQuery = searchQuery,
+        songKey = songKey,
+        artistName = artistName,
+        artworkUrl = artworkUrl,
+      )
+      10 -> BilingualNotificationCopy(
+        title = "Live Chart Climber 📈 • $artistName",
+        body = "Listeners can't stop replaying \"$trackTitle\" by $artistName — join the wave on RhythmX.",
+        action = "trending",
+        songQuery = searchQuery,
+        songKey = songKey,
+        artistName = artistName,
+        artworkUrl = artworkUrl,
       )
       else -> BilingualNotificationCopy(
-        title = "Reset Your Mood 🎧 • Relax & Vibe",
-        body = "Apna mood set karo — uplifting English & Hindi feel-good songs ready hain!",
+        title = "Late-Night Velvet Pick ✨ • $artistName",
+        body = "Dil ko sukoon dene wala track: \"$trackTitle\" by $artistName — tap to play now.",
         action = "mood",
-        songQuery = moodTrack,
+        songQuery = searchQuery,
+        songKey = songKey,
+        artistName = artistName,
+        artworkUrl = artworkUrl,
       )
     }
   }

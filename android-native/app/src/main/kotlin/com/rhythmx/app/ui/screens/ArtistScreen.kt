@@ -103,6 +103,7 @@ import com.rhythmx.app.ui.ArtistSlice
 import com.rhythmx.app.ui.components.PulsingEqBars
 import com.rhythmx.app.ui.components.RhythmArtwork
 import com.rhythmx.app.ui.theme.DynamicThemeColors
+import com.rhythmx.app.ui.theme.RhythmTheme
 import com.rhythmx.app.ui.theme.deriveSeededRgb
 import com.rhythmx.app.ui.theme.extractArtworkPalette
 import com.rhythmx.app.ui.theme.generateDynamicThemeColors
@@ -259,13 +260,24 @@ fun ArtistProfileScreen(
     rawArtistTheme = generateDynamicThemeColors(primary, DynamicPaletteMode.EXPRESSIVE, palette)
   }
 
+  val palette = RhythmTheme
+  val isLightArtist = !palette.isDark
   val luxuryTarget = remember(rawArtistTheme) { refineLuxuryArtistPalette(rawArtistTheme) }
   val accent by animateColorAsState(luxuryTarget.accent, tween(420), label = "artistAccent")
   val onJewelAccent by animateColorAsState(luxuryTarget.onAccent, tween(420), label = "artistOnAccent")
-  val backdropTop by animateColorAsState(luxuryTarget.backdropTop, tween(420), label = "artistBackdropTop")
-  val backdropDeep by animateColorAsState(luxuryTarget.backdropDeep, tween(420), label = "artistBackdropDeep")
+  val rawTop by animateColorAsState(luxuryTarget.backdropTop, tween(420), label = "artistBackdropTop")
+  val rawDeep by animateColorAsState(luxuryTarget.backdropDeep, tween(420), label = "artistBackdropDeep")
   val atmosphereCol by animateColorAsState(luxuryTarget.atmosphere, tween(420), label = "artistAtmosphere")
-  val cardSurface by animateColorAsState(luxuryTarget.cardSurface, tween(420), label = "artistCardSurface")
+  val rawCardSurface by animateColorAsState(luxuryTarget.cardSurface, tween(420), label = "artistCardSurface")
+
+  val backdropTop = if (isLightArtist) lerp(palette.backdropBase, atmosphereCol, 0.28f) else rawTop
+  val backdropDeep = if (isLightArtist) palette.backdropBase else rawDeep
+  val cardSurface = if (isLightArtist) palette.cardContainer else rawCardSurface
+  val inkPrimary = if (isLightArtist) palette.textPrimary else Color.White
+  val inkSecondary = if (isLightArtist) palette.textSecondary else Color.White.copy(alpha = 0.66f)
+  val borderSubtle = if (isLightArtist) palette.rowBorder else Color.White.copy(alpha = 0.14f)
+  val pillSurface = if (isLightArtist) palette.inactiveButtonFill else Color.White.copy(alpha = 0.055f)
+  val topIconBg = if (isLightArtist) Color.White.copy(alpha = 0.84f) else Color(0xB80B090D)
 
   val isFollowed = remember(displayName, followedArtists) {
     followedArtists.any { it.equals(displayName, ignoreCase = true) }
@@ -334,7 +346,7 @@ fun ArtistProfileScreen(
             .fillMaxWidth()
             .height(456.dp),
         ) {
-          // 0. Monumental bold white architectural typography sitting BEHIND the artist portrait fade
+          // 0. Monumental architectural typography sitting BEHIND the artist portrait fade
           Box(
             modifier = Modifier
               .fillMaxWidth()
@@ -344,7 +356,7 @@ fun ArtistProfileScreen(
           ) {
             Text(
               text = displayName.uppercase(),
-              color = Color.White.copy(alpha = 0.095f),
+              color = inkPrimary.copy(alpha = if (isLightArtist) 0.075f else 0.095f),
               fontSize = if (displayName.length > 14) 50.sp else 72.sp,
               fontWeight = FontWeight.Black,
               letterSpacing = (-2.2).sp,
@@ -413,10 +425,10 @@ fun ArtistProfileScreen(
                 .background(
                   Brush.verticalGradient(
                     colorStops = arrayOf(
-                      0.0f to Color.Black.copy(alpha = 0.50f),
+                      0.0f to (if (isLightArtist) Color.White.copy(alpha = 0.35f) else Color.Black.copy(alpha = 0.50f)),
                       0.24f to Color.Transparent,
-                      0.66f to lerp(atmosphereCol, Color.Black, 0.72f).copy(alpha = 0.38f),
-                      1.0f to backdropTop.copy(alpha = 0.78f),
+                      0.66f to (if (isLightArtist) backdropTop.copy(alpha = 0.25f) else lerp(atmosphereCol, Color.Black, 0.72f).copy(alpha = 0.38f)),
+                      1.0f to (if (isLightArtist) backdropDeep else backdropTop.copy(alpha = 0.78f)),
                     ),
                   ),
                 ),
@@ -437,7 +449,7 @@ fun ArtistProfileScreen(
             )
           }
 
-          // 2. Minimal frosted obsidian Back + Share circular buttons
+          // 2. Minimal frosted Back + Share circular buttons
           Row(
             modifier = Modifier
               .fillMaxWidth()
@@ -450,15 +462,15 @@ fun ArtistProfileScreen(
               modifier = Modifier
                 .size(42.dp)
                 .clip(CircleShape)
-                .background(Color(0xB80B090D))
-                .border(0.75.dp, Color.White.copy(alpha = 0.16f), CircleShape)
+                .background(topIconBg)
+                .border(0.75.dp, borderSubtle, CircleShape)
                 .clickable(onClick = onBack),
               contentAlignment = Alignment.Center,
             ) {
               Icon(
                 imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowLeft,
                 contentDescription = "Back",
-                tint = Color.White,
+                tint = inkPrimary,
                 modifier = Modifier.size(26.dp),
               )
             }
@@ -467,8 +479,8 @@ fun ArtistProfileScreen(
               modifier = Modifier
                 .size(42.dp)
                 .clip(CircleShape)
-                .background(Color(0xB80B090D))
-                .border(0.75.dp, Color.White.copy(alpha = 0.16f), CircleShape)
+                .background(topIconBg)
+                .border(0.75.dp, borderSubtle, CircleShape)
                 .clickable {
                   val url = profile?.shareUrl?.takeIf { it.isNotBlank() } ?: "https://rhythm-x.vercel.app"
                   val clip = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
@@ -482,11 +494,11 @@ fun ArtistProfileScreen(
                 },
               contentAlignment = Alignment.Center,
             ) {
-              Icon(Icons.Rounded.Share, contentDescription = "Share artist", tint = Color.White, modifier = Modifier.size(19.dp))
+              Icon(Icons.Rounded.Share, contentDescription = "Share artist", tint = inkPrimary, modifier = Modifier.size(19.dp))
             }
           }
 
-          // 3. Verified pill + Crisp Bold Solid White Artist Name (Zero neon glow) + Stats
+          // 3. Verified pill + Crisp Bold Artist Name + Stats
           Column(
             modifier = Modifier
               .align(Alignment.BottomCenter)
@@ -500,19 +512,19 @@ fun ArtistProfileScreen(
                 horizontalArrangement = Arrangement.spacedBy(5.dp),
                 modifier = Modifier
                   .clip(CircleShape)
-                  .background(Color(0xB80B090D))
-                  .border(0.75.dp, Color.White.copy(alpha = 0.14f), CircleShape)
+                  .background(topIconBg)
+                  .border(0.75.dp, borderSubtle, CircleShape)
                   .padding(horizontal = 10.dp, vertical = 3.dp),
               ) {
                 Icon(Icons.Rounded.Verified, contentDescription = null, tint = accent, modifier = Modifier.size(12.dp))
-                Text("VERIFIED ARTIST", color = Color.White.copy(alpha = 0.90f), fontSize = 9.5.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.3.sp)
+                Text("VERIFIED ARTIST", color = inkPrimary.copy(alpha = 0.90f), fontSize = 9.5.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.3.sp)
               }
               Spacer(Modifier.height(8.dp))
             }
 
             Text(
               text = displayName,
-              color = Color.White,
+              color = inkPrimary,
               fontSize = if (displayName.length > 16) 35.sp else 42.sp,
               fontWeight = FontWeight.Black,
               textAlign = TextAlign.Center,
@@ -522,7 +534,7 @@ fun ArtistProfileScreen(
               overflow = TextOverflow.Ellipsis,
               style = TextStyle(
                 shadow = Shadow(
-                  color = Color.Black.copy(alpha = 0.55f),
+                  color = if (isLightArtist) Color.White.copy(alpha = 0.85f) else Color.Black.copy(alpha = 0.55f),
                   offset = Offset(0f, 3f),
                   blurRadius = 10f,
                 ),
@@ -545,7 +557,7 @@ fun ArtistProfileScreen(
             if (statLine.isNotBlank()) {
               Text(
                 text = statLine,
-                color = Color.White.copy(alpha = 0.68f),
+                color = inkSecondary,
                 fontSize = 12.5.sp,
                 fontWeight = FontWeight.Medium,
                 letterSpacing = 0.2.sp,
@@ -570,12 +582,12 @@ fun ArtistProfileScreen(
             modifier = Modifier
               .size(52.dp)
               .clip(CircleShape)
-              .background(Color.White.copy(alpha = 0.055f))
-              .border(0.75.dp, Color.White.copy(alpha = 0.16f), CircleShape)
+              .background(pillSurface)
+              .border(0.75.dp, borderSubtle, CircleShape)
               .clickable { onPlayAll(false) },
             contentAlignment = Alignment.Center,
           ) {
-            Icon(Icons.Rounded.Podcasts, contentDescription = "Artist Radio", tint = Color.White.copy(alpha = 0.92f), modifier = Modifier.size(22.dp))
+            Icon(Icons.Rounded.Podcasts, contentDescription = "Artist Radio", tint = inkPrimary.copy(alpha = 0.92f), modifier = Modifier.size(22.dp))
           }
 
           // Larger Centered Shuffle Play in rich jewel accent
@@ -596,15 +608,15 @@ fun ArtistProfileScreen(
             modifier = Modifier
               .size(52.dp)
               .clip(CircleShape)
-              .background(if (isFollowed) accent.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.055f))
-              .border(0.75.dp, if (isFollowed) accent else Color.White.copy(alpha = 0.16f), CircleShape)
+              .background(if (isFollowed) accent.copy(alpha = 0.22f) else pillSurface)
+              .border(0.75.dp, if (isFollowed) accent else borderSubtle, CircleShape)
               .clickable { onToggleFollow(displayName) },
             contentAlignment = Alignment.Center,
           ) {
             Icon(
               imageVector = if (isFollowed) Icons.Rounded.Check else Icons.Rounded.PersonAddAlt1,
               contentDescription = if (isFollowed) "Saved Artist" else "Save Artist",
-              tint = if (isFollowed) accent else Color.White.copy(alpha = 0.92f),
+              tint = if (isFollowed) accent else inkPrimary.copy(alpha = 0.92f),
               modifier = Modifier.size(22.dp),
             )
           }
@@ -620,7 +632,7 @@ fun ArtistProfileScreen(
           ) {
             CircularProgressIndicator(modifier = Modifier.size(24.dp), strokeWidth = 2.5.dp, color = accent)
             Spacer(Modifier.width(12.dp))
-            Text("Loading $displayName's discography...", color = Color.White.copy(alpha = 0.72f), fontSize = 13.sp)
+            Text("Loading $displayName's discography...", color = inkSecondary, fontSize = 13.sp)
           }
         }
       }
@@ -636,20 +648,20 @@ fun ArtistProfileScreen(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
           ) {
-            Text("Artists:", color = Color.White.copy(alpha = 0.56f), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+            Text("Artists:", color = inkSecondary, fontSize = 11.sp, fontWeight = FontWeight.Bold)
             artistState.coArtists.forEach { coName ->
               val currentMatch = coName.equals(displayName, ignoreCase = true)
               Box(
                 modifier = Modifier
                   .clip(CircleShape)
-                  .background(if (currentMatch) accent.copy(alpha = 0.24f) else Color.White.copy(alpha = 0.08f))
-                  .border(1.dp, if (currentMatch) accent else Color.White.copy(alpha = 0.16f), CircleShape)
+                  .background(if (currentMatch) accent.copy(alpha = 0.24f) else pillSurface)
+                  .border(1.dp, if (currentMatch) accent else borderSubtle, CircleShape)
                   .clickable(enabled = !currentMatch) { onOpenCoArtist(coName) }
                   .padding(horizontal = 12.dp, vertical = 6.dp),
               ) {
                 Text(
                   text = coName,
-                  color = if (currentMatch) Color.White else Color.White.copy(alpha = 0.86f),
+                  color = inkPrimary,
                   fontSize = 12.sp,
                   fontWeight = FontWeight.SemiBold,
                 )
@@ -672,7 +684,7 @@ fun ArtistProfileScreen(
               .clickable { bioExpanded = !bioExpanded },
             shape = RoundedCornerShape(20.dp),
             colors = CardDefaults.cardColors(containerColor = cardSurface),
-            border = BorderStroke(0.75.dp, Color.White.copy(alpha = 0.09f)),
+            border = BorderStroke(0.75.dp, borderSubtle),
           ) {
             Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
               Row(
@@ -680,18 +692,18 @@ fun ArtistProfileScreen(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
               ) {
-                Text("Artist Details", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                Text("Artist Details", color = inkPrimary, fontSize = 14.sp, fontWeight = FontWeight.Bold)
                 if (langSummary.isNotBlank()) {
                   Text(langSummary, color = accent, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
                 }
               }
               if (dobText.isNotBlank()) {
-                Text("Born: $dobText", color = Color.White.copy(alpha = 0.65f), fontSize = 11.sp)
+                Text("Born: $dobText", color = inkSecondary, fontSize = 11.sp)
               }
               if (bioText.isNotBlank()) {
                 Text(
                   text = bioText,
-                  color = Color.White.copy(alpha = 0.78f),
+                  color = inkPrimary.copy(alpha = 0.80f),
                   fontSize = 12.sp,
                   lineHeight = 18.sp,
                   maxLines = if (bioExpanded) 20 else 3,
@@ -712,7 +724,7 @@ fun ArtistProfileScreen(
             placeholder = {
               Text(
                 "Search in $displayName's songs...",
-                color = Color.White.copy(alpha = 0.54f),
+                color = inkSecondary,
                 fontSize = 13.sp,
               )
             },
@@ -722,7 +734,7 @@ fun ArtistProfileScreen(
             trailingIcon = {
               if (artistSongQuery.isNotEmpty()) {
                 IconButton(onClick = { artistSongQuery = "" }) {
-                  Icon(Icons.Rounded.Clear, contentDescription = "Clear", tint = Color.White.copy(alpha = 0.8f), modifier = Modifier.size(18.dp))
+                  Icon(Icons.Rounded.Clear, contentDescription = "Clear", tint = inkPrimary.copy(alpha = 0.8f), modifier = Modifier.size(18.dp))
                 }
               }
             },
@@ -730,11 +742,11 @@ fun ArtistProfileScreen(
             shape = CircleShape,
             colors = OutlinedTextFieldDefaults.colors(
               focusedBorderColor = accent,
-              unfocusedBorderColor = Color.White.copy(alpha = 0.12f),
+              unfocusedBorderColor = borderSubtle,
               focusedContainerColor = cardSurface,
               unfocusedContainerColor = cardSurface,
-              focusedTextColor = Color.White,
-              unfocusedTextColor = Color.White,
+              focusedTextColor = inkPrimary,
+              unfocusedTextColor = inkPrimary,
               cursorColor = accent,
             ),
             modifier = Modifier
@@ -764,7 +776,7 @@ fun ArtistProfileScreen(
             ) {
               Text(
                 text = "No loaded songs matched \"$artistSongQuery\".",
-                color = Color.White.copy(alpha = 0.68f),
+                color = inkSecondary,
                 fontSize = 13.sp,
               )
               if (profile?.hasMoreSongs == true) {
@@ -827,7 +839,7 @@ fun ArtistProfileScreen(
               horizontalArrangement = Arrangement.SpaceBetween,
               verticalAlignment = Alignment.CenterVertically,
             ) {
-              Text("Popular", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+              Text("Popular", color = inkPrimary, fontSize = 20.sp, fontWeight = FontWeight.Bold)
               if (artistState.allSongs.size > 5) {
                 Text(
                   text = if (showAllPopular) "Less" else "More",
@@ -923,7 +935,7 @@ fun ArtistProfileScreen(
                   if (artistState.isLoadingMore) {
                     CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = accent)
                     Spacer(Modifier.width(8.dp))
-                    Text("Loading more...", color = Color.White)
+                    Text("Loading more...", color = inkPrimary)
                   } else {
                     Text("Load All More Songs", color = accent, fontWeight = FontWeight.Bold)
                   }
@@ -940,8 +952,8 @@ fun ArtistProfileScreen(
       ModalBottomSheet(
         onDismissRequest = onCloseAlbum,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = Color(0xFF16080E),
-        contentColor = Color.White,
+        containerColor = if (isLightArtist) palette.modalSurface else Color(0xFF16080E),
+        contentColor = inkPrimary,
       ) {
         Column(
           modifier = Modifier
@@ -963,7 +975,7 @@ fun ArtistProfileScreen(
                 .clip(RoundedCornerShape(14.dp)),
             )
             Column(modifier = Modifier.weight(1f)) {
-              Text(artistState.selectedAlbumTitle, color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+              Text(artistState.selectedAlbumTitle, color = inkPrimary, fontSize = 18.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
               Text(displayName, color = accent, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
             }
             if (artistState.selectedAlbumSongs.isNotEmpty()) {
@@ -990,7 +1002,7 @@ fun ArtistProfileScreen(
             ) {
               CircularProgressIndicator(modifier = Modifier.size(22.dp), strokeWidth = 2.dp, color = accent)
               Spacer(Modifier.width(10.dp))
-              Text("Loading tracks...", color = Color.White.copy(alpha = 0.7f), fontSize = 13.sp)
+              Text("Loading tracks...", color = inkSecondary, fontSize = 13.sp)
             }
           } else {
             LazyColumn(
@@ -1027,7 +1039,7 @@ fun ArtistProfileScreen(
 private fun ArtistSectionTitle(title: String, modifier: Modifier = Modifier) {
   Text(
     text = title,
-    color = Color.White,
+    color = RhythmTheme.textPrimary,
     fontSize = 20.sp,
     fontWeight = FontWeight.Bold,
     modifier = modifier.padding(horizontal = 18.dp, vertical = 8.dp),
@@ -1040,12 +1052,13 @@ private fun ArtistAlbumCard(
   accentColor: Color,
   onClick: () -> Unit,
 ) {
+  val palette = RhythmTheme
   Column(
     modifier = Modifier
       .width(136.dp)
       .clip(RoundedCornerShape(16.dp))
-      .background(Color.White.copy(alpha = 0.05f))
-      .border(0.75.dp, Color.White.copy(alpha = 0.09f), RoundedCornerShape(16.dp))
+      .background(if (palette.isDark) Color.White.copy(alpha = 0.05f) else palette.cardContainer)
+      .border(0.75.dp, palette.rowBorder, RoundedCornerShape(16.dp))
       .clickable(onClick = onClick)
       .padding(8.dp),
   ) {
@@ -1079,9 +1092,9 @@ private fun ArtistAlbumCard(
       }
     }
     Spacer(Modifier.height(7.dp))
-    Text(album.title, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    Text(album.title, color = palette.textPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
     val sub = album.subtitle.ifBlank { if (album.isSingle) "Single" else "Album" }
-    Text(sub, color = Color.White.copy(alpha = 0.6f), fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    Text(sub, color = palette.textSecondary, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
   }
 }
 
@@ -1101,6 +1114,7 @@ private fun ArtistTrackRow(
   onDownload: () -> Unit,
   onAddToQueue: () -> Unit,
 ) {
+  val palette = RhythmTheme
   Row(
     modifier = Modifier
       .fillMaxWidth()
@@ -1126,7 +1140,7 @@ private fun ArtistTrackRow(
       Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         Text(
           text = song.cleanTitle,
-          color = if (isActive) accentColor else Color.White,
+          color = if (isActive) accentColor else palette.textPrimary,
           fontSize = 15.sp,
           fontWeight = FontWeight.SemiBold,
           maxLines = 1,
@@ -1143,7 +1157,7 @@ private fun ArtistTrackRow(
           add(song.resolvedArtist)
           if (song.language.isNotBlank() && !song.language.equals("Unknown", true)) add(song.language)
         }.joinToString(" • "),
-        color = Color.White.copy(alpha = 0.62f),
+        color = palette.textSecondary,
         fontSize = 12.sp,
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
@@ -1153,7 +1167,7 @@ private fun ArtistTrackRow(
     Icon(
       imageVector = if (isLiked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
       contentDescription = "Like",
-      tint = if (isLiked) Color(0xFFE11D48) else Color.White.copy(alpha = 0.55f),
+      tint = if (isLiked) Color(0xFFE11D48) else palette.textSecondary,
       modifier = Modifier
         .clip(CircleShape)
         .clickable(onClick = onToggleLike)
@@ -1173,7 +1187,7 @@ private fun ArtistTrackRow(
       isDownloaded -> Icon(
         imageVector = Icons.Rounded.Check,
         contentDescription = "Downloaded",
-        tint = Color(0xFF34D399),
+        tint = if (palette.isDark) Color(0xFF34D399) else Color(0xFF15803D),
         modifier = Modifier
           .clip(CircleShape)
           .clickable(onClick = onDownload)
@@ -1183,7 +1197,7 @@ private fun ArtistTrackRow(
       else -> Icon(
         imageVector = Icons.Rounded.Download,
         contentDescription = "Download",
-        tint = Color.White.copy(alpha = 0.55f),
+        tint = palette.textSecondary,
         modifier = Modifier
           .clip(CircleShape)
           .clickable(onClick = onDownload)
@@ -1195,7 +1209,7 @@ private fun ArtistTrackRow(
     Icon(
       imageVector = Icons.AutoMirrored.Rounded.QueueMusic,
       contentDescription = "Add to queue",
-      tint = Color.White.copy(alpha = 0.55f),
+      tint = palette.textSecondary,
       modifier = Modifier
         .clip(CircleShape)
         .clickable(onClick = onAddToQueue)

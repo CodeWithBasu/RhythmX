@@ -34,10 +34,12 @@ import androidx.compose.material.icons.automirrored.rounded.HelpOutline
 import androidx.compose.material.icons.rounded.Backup
 import androidx.compose.material.icons.rounded.Block
 import androidx.compose.material.icons.rounded.Cached
+import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ClearAll
 import androidx.compose.material.icons.rounded.DeleteForever
 import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.DownloadDone
+import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Group
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Language
@@ -48,23 +50,27 @@ import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Restore
 import androidx.compose.material.icons.rounded.Screenshot
 import androidx.compose.material.icons.rounded.SearchOff
+import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -86,6 +92,7 @@ import androidx.compose.ui.unit.sp
 import com.rhythmx.app.BuildConfig
 import com.rhythmx.app.R
 import com.rhythmx.app.data.AuthUserSnapshot
+import com.rhythmx.app.data.RhythmXApi
 import com.rhythmx.app.model.AppUpdateChecker
 import com.rhythmx.app.model.AppUpdateMetadataDto
 import com.rhythmx.app.ui.AppModalsSlice
@@ -96,6 +103,9 @@ import com.rhythmx.app.ui.components.EchoScreenTopBar
 import com.rhythmx.app.ui.components.EchoSettingsGroup
 import com.rhythmx.app.ui.components.EchoSettingsItem
 import com.rhythmx.app.ui.components.EchoSwitch
+import com.rhythmx.app.ui.theme.RhythmTheme
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -128,6 +138,7 @@ internal fun EchoAccountSettingsPage(
   onBack: () -> Unit,
 ) {
   val scope = rememberCoroutineScope()
+  val palette = RhythmTheme
   var profileName by remember(authUser?.displayName) { mutableStateOf(authUser?.displayName.orEmpty()) }
   var confirmDeleteAccount by remember { mutableStateOf(false) }
 
@@ -163,17 +174,26 @@ internal fun EchoAccountSettingsPage(
     if (authUser != null) {
       Card(
         shape = RoundedCornerShape(24.dp),
-        colors = CardDefaults.cardColors(containerColor = Color(0xD91A0B12)),
-        border = BorderStroke(0.75.dp, Color.White.copy(alpha = 0.08f)),
+        colors = CardDefaults.cardColors(containerColor = palette.cardContainer),
+        border = BorderStroke(0.75.dp, palette.rowBorder),
       ) {
         Column(modifier = Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-          Text("Edit Display Name", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+          Text("Edit Display Name", color = palette.textPrimary, fontWeight = FontWeight.Bold, fontSize = 14.sp)
           Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedTextField(
               value = profileName,
               onValueChange = { profileName = it },
               singleLine = true,
               label = { Text("Artist / Listener Name") },
+              colors = OutlinedTextFieldDefaults.colors(
+                focusedTextColor = palette.textPrimary,
+                unfocusedTextColor = palette.textPrimary,
+                focusedBorderColor = accentColor,
+                unfocusedBorderColor = palette.rowBorder,
+                focusedLabelColor = accentColor,
+                unfocusedLabelColor = palette.textMuted,
+                cursorColor = accentColor,
+              ),
               shape = RoundedCornerShape(14.dp),
               modifier = Modifier.weight(1f),
             )
@@ -185,7 +205,7 @@ internal fun EchoAccountSettingsPage(
                     .onFailure { vm.showToast(it.message ?: "Failed") }
                 }
               },
-              colors = ButtonDefaults.buttonColors(containerColor = accentColor, contentColor = Color(0xFF0A0508)),
+              colors = ButtonDefaults.buttonColors(containerColor = accentColor, contentColor = palette.onAccent),
             ) { Text("Save", fontWeight = FontWeight.Bold) }
           }
         }
@@ -199,7 +219,7 @@ internal fun EchoAccountSettingsPage(
             icon = Icons.Rounded.DeleteForever,
             title = "Delete Account & Data",
             description = "Permanently remove uploaded tracks, cloud profile & likes",
-            iconTint = Color(0xFFFB7185),
+            iconTint = palette.heart,
             onClick = { confirmDeleteAccount = true },
           ),
         ),
@@ -212,9 +232,9 @@ internal fun EchoAccountSettingsPage(
   if (confirmDeleteAccount) {
     AlertDialog(
       onDismissRequest = { confirmDeleteAccount = false },
-      containerColor = Color(0xFF1A0B12),
-      titleContentColor = Color.White,
-      textContentColor = Color.White,
+      containerColor = palette.dialogSurface,
+      titleContentColor = palette.textPrimary,
+      textContentColor = palette.textPrimary,
       title = { Text("Delete Account Permanently?") },
       text = { Text("Your uploaded tracks, profile, and cloud likes will be permanently removed.") },
       confirmButton = {
@@ -230,11 +250,11 @@ internal fun EchoAccountSettingsPage(
                 .onFailure { vm.showToast(it.message ?: "Account deletion requires recent login") }
             }
           },
-          colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFE11D48)),
-        ) { Text("Delete", color = Color.White) }
+          colors = ButtonDefaults.buttonColors(containerColor = palette.accentStrong, contentColor = palette.onAccent),
+        ) { Text("Delete") }
       },
       dismissButton = {
-        TextButton(onClick = { confirmDeleteAccount = false }) { Text("Cancel", color = Color.White) }
+        TextButton(onClick = { confirmDeleteAccount = false }) { Text("Cancel", color = palette.textPrimary) }
       },
     )
   }
@@ -246,8 +266,10 @@ internal fun EchoListeningSummaryPage(
   audioSettings: AudioSettingsSlice,
   accentColor: Color,
   onBack: () -> Unit,
+  dailyStats: Map<String, Long> = audioSettings.dailyListeningSeconds,
 ) {
-  val dailyMap = audioSettings.dailyListeningSeconds
+  val palette = RhythmTheme
+  val dailyMap = dailyStats.ifEmpty { audioSettings.dailyListeningSeconds }
   val totalSec = remember(dailyMap) { dailyMap.values.sum() }
   val topMood = remember(catalog.recentSongs, catalog.songs) {
     val pool = catalog.recentSongs.ifEmpty { catalog.songs }
@@ -281,15 +303,15 @@ internal fun EchoListeningSummaryPage(
 
     Card(
       shape = RoundedCornerShape(24.dp),
-      colors = CardDefaults.cardColors(containerColor = accentColor.copy(alpha = 0.16f)),
+      colors = CardDefaults.cardColors(containerColor = accentColor.copy(alpha = if (palette.isDark) 0.16f else 0.10f)),
       border = BorderStroke(1.dp, accentColor.copy(alpha = 0.35f)),
     ) {
       Column(modifier = Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text("Your Music Vibe This Week", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+        Text("Your Music Vibe This Week", color = palette.textPrimary, fontWeight = FontWeight.Bold, fontSize = 16.sp)
         Text("$topMood is your signature sound right now!", color = accentColor, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
         Text(
           text = "Based on ${catalog.recentSongs.size} recently played & ${catalog.likedIds.size} liked tracks.",
-          color = Color.White.copy(alpha = 0.68f),
+          color = palette.textSecondary,
           fontSize = 12.sp,
         )
       }
@@ -297,18 +319,18 @@ internal fun EchoListeningSummaryPage(
 
     Card(
       shape = RoundedCornerShape(24.dp),
-      colors = CardDefaults.cardColors(containerColor = Color(0xD91A0B12)),
-      border = BorderStroke(0.75.dp, Color.White.copy(alpha = 0.08f)),
+      colors = CardDefaults.cardColors(containerColor = palette.cardContainer),
+      border = BorderStroke(0.75.dp, palette.rowBorder),
     ) {
       Column(modifier = Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
         val mins = totalSec / 60L
         val hrs = mins / 60L
         val remMins = mins % 60L
         Column {
-          Text("Total listened (7 days)", color = Color.White.copy(alpha = 0.6f), fontSize = 12.sp)
+          Text("Total listened (7 days)", color = palette.textMuted, fontSize = 12.sp)
           Text(
             text = if (hrs > 0) "${hrs}h ${remMins}m" else "${mins}m",
-            color = Color.White,
+            color = palette.textPrimary,
             fontSize = 30.sp,
             fontWeight = FontWeight.Black,
           )
@@ -327,17 +349,17 @@ internal fun EchoListeningSummaryPage(
               verticalArrangement = Arrangement.Bottom,
               modifier = Modifier.weight(1f),
             ) {
-              Text("${secs / 60}m", color = Color.White.copy(alpha = 0.55f), fontSize = 9.sp)
+              Text("${secs / 60}m", color = palette.textMuted, fontSize = 9.sp)
               Spacer(Modifier.height(4.dp))
               Box(
                 modifier = Modifier
                   .width(22.dp)
                   .height((84f * ratio).dp)
                   .clip(RoundedCornerShape(topStart = 8.dp, topEnd = 8.dp))
-                  .background(if (secs > 0L) accentColor else Color.White.copy(alpha = 0.14f)),
+                  .background(if (secs > 0L) accentColor else palette.wellSurface),
               )
               Spacer(Modifier.height(6.dp))
-              Text(label, color = Color.White.copy(alpha = 0.72f), fontSize = 11.sp, fontWeight = FontWeight.Medium)
+              Text(label, color = palette.textSecondary, fontSize = 11.sp, fontWeight = FontWeight.Medium)
             }
           }
         }
@@ -356,6 +378,7 @@ internal fun EchoWrappedSettingsPage(
   onAccentColor: Color,
   onBack: () -> Unit,
 ) {
+  val palette = RhythmTheme
   val pool = remember(catalog.recentSongs, catalog.songs) { catalog.recentSongs.ifEmpty { catalog.songs } }
   val topArtists = remember(pool) {
     pool.groupingBy { it.resolvedArtist }.eachCount().entries.sortedByDescending { it.value }.take(5)
@@ -381,39 +404,39 @@ internal fun EchoWrappedSettingsPage(
           modifier = Modifier
             .weight(1f)
             .clip(RoundedCornerShape(20.dp))
-            .background(Color(0xD91A0B12))
-            .border(0.75.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(20.dp))
+            .background(palette.cardContainer)
+            .border(0.75.dp, palette.rowBorder, RoundedCornerShape(20.dp))
             .padding(14.dp),
           horizontalAlignment = Alignment.CenterHorizontally,
         ) {
           Text(valStr, color = accentColor, fontSize = 22.sp, fontWeight = FontWeight.Black)
-          Text(label, color = Color.White.copy(alpha = 0.65f), fontSize = 11.sp)
+          Text(label, color = palette.textSecondary, fontSize = 11.sp)
         }
       }
     }
 
     Card(
       shape = RoundedCornerShape(24.dp),
-      colors = CardDefaults.cardColors(containerColor = Color(0xD91A0B12)),
-      border = BorderStroke(0.75.dp, Color.White.copy(alpha = 0.08f)),
+      colors = CardDefaults.cardColors(containerColor = palette.cardContainer),
+      border = BorderStroke(0.75.dp, palette.rowBorder),
     ) {
       Column(modifier = Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text("Top Artists in Your Orbit", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+        Text("Top Artists in Your Orbit", color = palette.textPrimary, fontWeight = FontWeight.Bold, fontSize = 15.sp)
         if (topArtists.isEmpty()) {
-          Text("Play tracks across RhythmX to populate your Wrapped stats.", color = Color.White.copy(alpha = 0.56f), fontSize = 12.sp)
+          Text("Play tracks across RhythmX to populate your Wrapped stats.", color = palette.textMuted, fontSize = 12.sp)
         } else {
           topArtists.forEachIndexed { idx, entry ->
             Row(
               modifier = Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(14.dp))
-                .background(Color.White.copy(alpha = 0.05f))
+                .background(palette.wellSurface)
                 .clickable { vm.openArtistProfile(artistName = entry.key) }
                 .padding(horizontal = 12.dp, vertical = 10.dp),
               horizontalArrangement = Arrangement.SpaceBetween,
               verticalAlignment = Alignment.CenterVertically,
             ) {
-              Text("${idx + 1}. ${entry.key}", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+              Text("${idx + 1}. ${entry.key}", color = palette.textPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
               Text("${entry.value} tracks", color = accentColor, fontSize = 12.sp, fontWeight = FontWeight.Bold)
             }
           }
@@ -448,6 +471,7 @@ internal fun EchoContentSettingsPage(
   accentColor: Color,
   onBack: () -> Unit,
 ) {
+  val palette = RhythmTheme
   Column(
     modifier = Modifier
       .fillMaxSize()
@@ -460,12 +484,12 @@ internal fun EchoContentSettingsPage(
 
     Card(
       shape = RoundedCornerShape(24.dp),
-      colors = CardDefaults.cardColors(containerColor = Color(0xD91A0B12)),
-      border = BorderStroke(0.75.dp, Color.White.copy(alpha = 0.08f)),
+      colors = CardDefaults.cardColors(containerColor = palette.cardContainer),
+      border = BorderStroke(0.75.dp, palette.rowBorder),
     ) {
       Column(modifier = Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text("Default Content Language", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 15.sp)
-        Text("Prioritizes discovery mixes matching your language preference", color = Color.White.copy(alpha = 0.58f), fontSize = 12.sp)
+        Text("Default Content Language", color = palette.textPrimary, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+        Text("Prioritizes discovery mixes matching your language preference", color = palette.textMuted, fontSize = 12.sp)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
           listOf("all" to "All Languages", "hindi" to "Hindi", "english" to "English", "odia" to "Odia", "punjabi" to "Punjabi").forEach { (id, label) ->
             val selected = audioSettings.contentLanguageFilter.equals(id, true)
@@ -475,9 +499,9 @@ internal fun EchoContentSettingsPage(
               label = { Text(label, fontSize = 12.sp) },
               colors = FilterChipDefaults.filterChipColors(
                 selectedContainerColor = accentColor,
-                selectedLabelColor = Color(0xFF0A0508),
-                containerColor = Color.White.copy(alpha = 0.07f),
-                labelColor = Color.White,
+                selectedLabelColor = palette.onAccent,
+                containerColor = palette.chipContainer,
+                labelColor = palette.textPrimary,
               ),
             )
           }
@@ -500,7 +524,14 @@ internal fun EchoContentSettingsPage(
           icon = Icons.Rounded.Lyrics,
           title = "Lyrics Provider Stack",
           description = "LRCLIB → BetterLyrics (Apple/TTML) → YouLyPlus → Unison",
-          trailingContent = { Text("4 Active", color = Color(0xFF34D399), fontSize = 11.sp, fontWeight = FontWeight.Bold) },
+          trailingContent = {
+            Text(
+              "4 Active",
+              color = if (palette.isDark) Color(0xFF34D399) else Color(0xFF059669),
+              fontSize = 11.sp,
+              fontWeight = FontWeight.Bold,
+            )
+          },
         ),
       ),
     )
@@ -573,11 +604,12 @@ internal fun EchoStorageSettingsPage(
   }
 
   if (confirmClearCache) {
+    val palette = RhythmTheme
     AlertDialog(
       onDismissRequest = { confirmClearCache = false },
-      containerColor = Color(0xFF1A0B12),
-      titleContentColor = Color.White,
-      textContentColor = Color.White,
+      containerColor = palette.dialogSurface,
+      titleContentColor = palette.textPrimary,
+      textContentColor = palette.textPrimary,
       title = { Text("Clear Audio & Artwork Cache?") },
       text = { Text("Temporary artwork & cached metadata (${formatBytesLabel(cacheBytes)}) will be freed. Downloaded tracks remain safe.") },
       confirmButton = {
@@ -587,11 +619,11 @@ internal fun EchoStorageSettingsPage(
             vm.clearLocalCache()
             cacheBytes = 0L
           },
-          colors = ButtonDefaults.buttonColors(containerColor = accentColor, contentColor = Color(0xFF0A0508)),
+          colors = ButtonDefaults.buttonColors(containerColor = accentColor, contentColor = palette.onAccent),
         ) { Text("Clear Cache", fontWeight = FontWeight.Bold) }
       },
       dismissButton = {
-        TextButton(onClick = { confirmClearCache = false }) { Text("Cancel", color = Color.White) }
+        TextButton(onClick = { confirmClearCache = false }) { Text("Cancel", color = palette.textPrimary) }
       },
     )
   }
@@ -613,6 +645,11 @@ internal fun EchoBackupRestorePage(
     ActivityResultContracts.OpenDocument(),
   ) { uri ->
     if (uri != null) vm.importBackupFromUri(ctx, uri)
+  }
+  val playlistLauncher = rememberLauncherForActivityResult(
+    ActivityResultContracts.OpenDocument(),
+  ) { uri ->
+    if (uri != null) vm.importPlaylistFromUri(ctx, uri)
   }
 
   Column(
@@ -643,6 +680,23 @@ internal fun EchoBackupRestorePage(
           title = "Restore from local file",
           description = "Restore saved likes, artists, EQ curves & settings from backup",
           onClick = { restoreLauncher.launch(arrayOf("application/json", "text/plain", "*/*")) },
+        ),
+      ),
+    )
+
+    EchoSettingsGroup(
+      title = "Playlist Import",
+      accentColor = accentColor,
+      items = listOf(
+        EchoSettingsItem(
+          icon = Icons.Rounded.PlaylistAdd,
+          title = "Import M3U / CSV Playlist",
+          description = "Auto-match tracks from M3U, M3U8, or Spotify-style CSV exports into RhythmX Flow",
+          onClick = {
+            playlistLauncher.launch(
+              arrayOf("audio/x-mpegurl", "application/vnd.apple.mpegurl", "text/csv", "text/comma-separated-values", "text/plain", "*/*"),
+            )
+          },
         ),
       ),
     )
@@ -729,36 +783,38 @@ internal fun EchoPrivacySettingsPage(
   }
 
   if (confirmClearListen) {
+    val palette = RhythmTheme
     AlertDialog(
       onDismissRequest = { confirmClearListen = false },
-      containerColor = Color(0xFF1A0B12),
-      titleContentColor = Color.White,
-      textContentColor = Color.White,
+      containerColor = palette.dialogSurface,
+      titleContentColor = palette.textPrimary,
+      textContentColor = palette.textPrimary,
       title = { Text("Clear Listen History?") },
       text = { Text("All recently played songs and weekly stats will be cleared.") },
       confirmButton = {
-        Button(onClick = { confirmClearListen = false; vm.clearListenHistory() }, colors = ButtonDefaults.buttonColors(containerColor = accentColor, contentColor = Color(0xFF0A0508))) {
+        Button(onClick = { confirmClearListen = false; vm.clearListenHistory() }, colors = ButtonDefaults.buttonColors(containerColor = accentColor, contentColor = palette.onAccent)) {
           Text("Clear", fontWeight = FontWeight.Bold)
         }
       },
-      dismissButton = { TextButton(onClick = { confirmClearListen = false }) { Text("Cancel", color = Color.White) } },
+      dismissButton = { TextButton(onClick = { confirmClearListen = false }) { Text("Cancel", color = palette.textPrimary) } },
     )
   }
 
   if (confirmClearSearch) {
+    val palette = RhythmTheme
     AlertDialog(
       onDismissRequest = { confirmClearSearch = false },
-      containerColor = Color(0xFF1A0B12),
-      titleContentColor = Color.White,
-      textContentColor = Color.White,
+      containerColor = palette.dialogSurface,
+      titleContentColor = palette.textPrimary,
+      textContentColor = palette.textPrimary,
       title = { Text("Clear Search History?") },
       text = { Text("All saved search suggestions will be deleted.") },
       confirmButton = {
-        Button(onClick = { confirmClearSearch = false; vm.clearSearchHistory() }, colors = ButtonDefaults.buttonColors(containerColor = accentColor, contentColor = Color(0xFF0A0508))) {
+        Button(onClick = { confirmClearSearch = false; vm.clearSearchHistory() }, colors = ButtonDefaults.buttonColors(containerColor = accentColor, contentColor = palette.onAccent)) {
           Text("Clear", fontWeight = FontWeight.Bold)
         }
       },
-      dismissButton = { TextButton(onClick = { confirmClearSearch = false }) { Text("Cancel", color = Color.White) } },
+      dismissButton = { TextButton(onClick = { confirmClearSearch = false }) { Text("Cancel", color = palette.textPrimary) } },
     )
   }
 }
@@ -772,6 +828,7 @@ internal fun EchoSystemUpdatePage(
   onAccentColor: Color,
   onBack: () -> Unit,
 ) {
+  val palette = RhythmTheme
   val hasUpdate = latestRelease != null && AppUpdateChecker.isUpdateAvailable(BuildConfig.VERSION_CODE, latestRelease)
 
   Column(
@@ -802,7 +859,7 @@ internal fun EchoSystemUpdatePage(
             hasUpdate -> "Tap to download & install update APK"
             else -> "Tap to check for newer releases"
           },
-          descriptionColor = if (BuildConfig.ALLOW_SELF_UPDATE_APK && hasUpdate) Color(0xFFFB7185) else null,
+          descriptionColor = if (BuildConfig.ALLOW_SELF_UPDATE_APK && hasUpdate) palette.heart else null,
           onClick = {
             if (!BuildConfig.ALLOW_SELF_UPDATE_APK) {
               runCatching {
@@ -819,17 +876,17 @@ internal fun EchoSystemUpdatePage(
     if (latestRelease != null && latestRelease.sections.isNotEmpty()) {
       Card(
         shape = RoundedCornerShape(24.dp),
-        colors = CardDefaults.cardColors(containerColor = Color(0xD91A0B12)),
-        border = BorderStroke(0.75.dp, Color.White.copy(alpha = 0.08f)),
+        colors = CardDefaults.cardColors(containerColor = palette.cardContainer),
+        border = BorderStroke(0.75.dp, palette.rowBorder),
       ) {
         Column(modifier = Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-          Text("What's New (v${latestRelease.latestVersionName})", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+          Text("What's New (v${latestRelease.latestVersionName})", color = palette.textPrimary, fontWeight = FontWeight.Bold, fontSize = 16.sp)
           latestRelease.sections.forEach { sec ->
             Text(sec.title, color = accentColor, fontSize = 13.sp, fontWeight = FontWeight.Bold)
             sec.items.forEach { line ->
               Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("•", color = accentColor, fontWeight = FontWeight.Bold)
-                Text(line, color = Color.White.copy(alpha = 0.74f), fontSize = 12.sp, lineHeight = 17.sp)
+                Text(line, color = palette.textSecondary, fontSize = 12.sp, lineHeight = 17.sp)
               }
             }
           }
@@ -854,6 +911,7 @@ internal fun EchoAboutPage(
   onOpenSupport: () -> Unit,
   onBack: () -> Unit,
 ) {
+  val palette = RhythmTheme
   var flipped by remember { mutableStateOf(false) }
   val rot by animateFloatAsState(
     targetValue = if (flipped) 180f else 0f,
@@ -902,13 +960,13 @@ internal fun EchoAboutPage(
 
       Text(
         text = if (rot <= 90f) "RhythmX" else "Built by Basudev",
-        color = Color.White,
+        color = palette.textPrimary,
         fontSize = 22.sp,
         fontWeight = FontWeight.Bold,
       )
 
       Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Surface(shape = RoundedCornerShape(8.dp), color = accentColor.copy(alpha = 0.18f)) {
+        Surface(shape = RoundedCornerShape(8.dp), color = accentColor.copy(alpha = if (palette.isDark) 0.18f else 0.12f)) {
           Text(
             text = "v${BuildConfig.VERSION_NAME}",
             color = accentColor,
@@ -917,10 +975,10 @@ internal fun EchoAboutPage(
             modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
           )
         }
-        Surface(shape = RoundedCornerShape(8.dp), color = Color.White.copy(alpha = 0.1f)) {
+        Surface(shape = RoundedCornerShape(8.dp), color = palette.wellSurface) {
           Text(
             text = "4096-PT FFT + PUSHER WS",
-            color = Color.White.copy(alpha = 0.78f),
+            color = palette.textSecondary,
             fontSize = 11.sp,
             fontWeight = FontWeight.Medium,
             modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
@@ -980,6 +1038,163 @@ internal fun EchoAboutPage(
         ),
       ),
     )
+
+    Spacer(Modifier.height(140.dp))
+  }
+}
+
+private data class UptimeServiceRow(
+  val name: String,
+  val endpoint: String,
+  val ok: Boolean?,
+  val latencyMs: Long,
+)
+
+/**
+ * Echo-Music-inspired live telemetry & service health monitor.
+ */
+@Composable
+internal fun EchoUptimePage(
+  accentColor: Color,
+  onAccentColor: Color,
+  onBack: () -> Unit,
+) {
+  val palette = RhythmTheme
+  val baseUrl = remember { BuildConfig.API_BASE_URL.trimEnd('/') }
+  var checkRun by remember { mutableIntStateOf(0) }
+  var isChecking by remember { mutableStateOf(true) }
+  var rows by remember {
+    mutableStateOf(
+      listOf(
+        UptimeServiceRow("RhythmX Discovery & Stream Engine", "$baseUrl/api/discover?category=trending&limit=1", null, 0L),
+        UptimeServiceRow("Synced Lyrics Stack (LRCLIB / TTML)", "https://lrclib.net/api/get?track_name=Blinding+Lights&artist_name=The+Weeknd", null, 0L),
+        UptimeServiceRow("Official Web Player & Deep-Link Host", "$baseUrl/player", null, 0L),
+      ),
+    )
+  }
+
+  LaunchedEffect(checkRun) {
+    isChecking = true
+    val targets = listOf(
+      "RhythmX Discovery & Stream Engine" to "$baseUrl/api/discover?category=trending&limit=1",
+      "Synced Lyrics Stack (LRCLIB / TTML)" to "https://lrclib.net/api/get?track_name=Blinding+Lights&artist_name=The+Weeknd",
+      "Official Web Player & Deep-Link Host" to "$baseUrl/player",
+    )
+    rows = kotlinx.coroutines.coroutineScope {
+      targets.map { (title, url) ->
+        async(Dispatchers.IO) {
+          val (ok, ms) = RhythmXApi.pingServiceUptime(url)
+          UptimeServiceRow(title, url, ok, ms)
+        }
+      }.awaitAll()
+    }
+    isChecking = false
+  }
+
+  val okColor = if (palette.isDark) Color(0xFF34D399) else Color(0xFF059669)
+  Column(
+    modifier = Modifier
+      .fillMaxSize()
+      .statusBarsPadding()
+      .verticalScroll(rememberScrollState())
+      .padding(horizontal = 16.dp),
+    verticalArrangement = Arrangement.spacedBy(16.dp),
+  ) {
+    EchoScreenTopBar(title = "Service uptime", onBack = onBack)
+
+    Card(
+      shape = RoundedCornerShape(24.dp),
+      colors = CardDefaults.cardColors(containerColor = palette.cardContainer),
+      border = BorderStroke(0.75.dp, palette.rowBorder),
+    ) {
+      Column(modifier = Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.SpaceBetween,
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Rounded.Speed, contentDescription = null, tint = accentColor)
+            Text("Live Node Telemetry", color = palette.textPrimary, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+          }
+          if (isChecking) {
+            CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = accentColor)
+          }
+        }
+
+        rows.forEach { row ->
+          Row(
+            modifier = Modifier
+              .fillMaxWidth()
+              .clip(RoundedCornerShape(14.dp))
+              .background(palette.wellSurface)
+              .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+          ) {
+            Icon(
+              imageVector = when (row.ok) {
+                true -> Icons.Rounded.CheckCircle
+                false -> Icons.Rounded.ErrorOutline
+                null -> Icons.Rounded.Wifi
+              },
+              contentDescription = null,
+              tint = when (row.ok) {
+                true -> okColor
+                false -> palette.heart
+                null -> palette.textMuted
+              },
+              modifier = Modifier.size(20.dp),
+            )
+            Column(modifier = Modifier.weight(1f)) {
+              Text(row.name, color = palette.textPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+              Text(
+                row.endpoint.removePrefix("https://"),
+                color = palette.textMuted,
+                fontSize = 11.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+              )
+            }
+            Surface(
+              shape = RoundedCornerShape(8.dp),
+              color = when (row.ok) {
+                true -> okColor.copy(alpha = 0.14f)
+                false -> palette.heart.copy(alpha = 0.14f)
+                null -> palette.chipContainer
+              },
+            ) {
+              Text(
+                text = when (row.ok) {
+                  true -> "${row.latencyMs} ms"
+                  false -> "Offline"
+                  null -> "Checking"
+                },
+                color = when (row.ok) {
+                  true -> okColor
+                  false -> palette.heart
+                  null -> palette.textMuted
+                },
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+              )
+            }
+          }
+        }
+      }
+    }
+
+    Button(
+      onClick = { if (!isChecking) checkRun += 1 },
+      shape = CircleShape,
+      colors = ButtonDefaults.buttonColors(containerColor = accentColor, contentColor = onAccentColor),
+      modifier = Modifier.fillMaxWidth().height(48.dp),
+    ) {
+      Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
+      Spacer(Modifier.width(8.dp))
+      Text("Run Live Health Check", fontWeight = FontWeight.Bold)
+    }
 
     Spacer(Modifier.height(140.dp))
   }

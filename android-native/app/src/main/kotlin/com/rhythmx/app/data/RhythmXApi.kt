@@ -55,6 +55,7 @@ import java.security.MessageDigest
 import java.util.Collections
 import java.util.LinkedHashMap
 import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Semaphore
 import java.util.concurrent.TimeUnit
 
@@ -218,16 +219,7 @@ class RhythmXApi(
     explicitNulls = false
   }
 
-  val httpClient: OkHttpClient = OkHttpClient.Builder()
-    .connectionPool(sharedConnectionPool)
-    .apply {
-      context?.cacheDir?.let { cache(Cache(File(it, "rhythmx_http_cache"), 16L * 1024L * 1024L)) }
-    }
-    .connectTimeout(12, TimeUnit.SECONDS)
-    .readTimeout(45, TimeUnit.SECONDS)
-    .writeTimeout(60, TimeUnit.SECONDS)
-    .callTimeout(60, TimeUnit.SECONDS)
-    .build()
+  val httpClient: OkHttpClient = getOrCreateSharedHttpClient(context?.applicationContext)
 
   private val catalogClient: OkHttpClient = httpClient.newBuilder()
     .readTimeout(20, TimeUnit.SECONDS)
@@ -295,6 +287,7 @@ class RhythmXApi(
     category: String = "trending",
     limit: Int = 24,
     seed: Long? = null,
+    nocache: Boolean = false,
   ): List<SongDto> = withContext(Dispatchers.IO) {
     val cleanQuery = query.trim()
     val safeLimit = limit.coerceIn(1, 30)
@@ -306,11 +299,18 @@ class RhythmXApi(
         append("&category=${encodeParam(category.ifBlank { "trending" })}")
         if (seed != null && seed > 0L) append("&seed=$seed")
       }
+      if (nocache) {
+        append("&fresh=1")
+        if (seed == null) append("&seed=${(System.currentTimeMillis() / 1000L) % 97L + 1L}")
+      }
     }
     val backendTracks = runCatching {
       val req = Request.Builder()
         .url(url)
         .header("Accept", "application/json")
+        .apply {
+          if (nocache) header("Cache-Control", "no-cache")
+        }
         .get()
         .build()
       executeJson(req) { raw ->
@@ -1887,20 +1887,58 @@ class RhythmXApi(
     private val TTML_P_REGEX = Regex("""<p\b[^>]*\bbegin=["']([^"']+)["'][^>]*>([\s\S]*?)</p>""", RegexOption.IGNORE_CASE)
     private val XML_TAG_REGEX = Regex("<[^>]+>")
     private val sharedConnectionPool = ConnectionPool(12, 5, TimeUnit.MINUTES)
-    private val sharedArtworkCache = boundedLruMap<String, String>(300)
+    private val sharedArtworkCache = boundedLruMap<String, String>(360)
+    private val failedArtworkUntilMs = ConcurrentHashMap<String, Long>()
+    private const val NEGATIVE_ARTWORK_TTL_MS = 15L * 60_000L
     private val artistSearchCache = boundedLruMap<String, List<ArtistSummaryDto>>(120)
     private val artistProfileCache = boundedLruMap<String, ArtistProfileDto>(60)
     private val albumTracksCache = boundedLruMap<String, List<SongDto>>(80)
     private val artworkSemaphore = Semaphore(4)
+
+    @Volatile private var sharedApiRef: RhythmXApi? = null
+    @Volatile private var sharedHttpClientRef: OkHttpClient? = null
+
+    fun sharedInstance(context: Context): RhythmXApi {
+      sharedApiRef?.let { return it }
+      return synchronized(this) {
+        sharedApiRef ?: RhythmXApi(context.applicationContext).also { sharedApiRef = it }
+      }
+    }
+
+    private fun getOrCreateSharedHttpClient(context: Context?): OkHttpClient {
+      sharedHttpClientRef?.let { return it }
+      return synchronized(this) {
+        sharedHttpClientRef ?: OkHttpClient.Builder()
+          .connectionPool(sharedConnectionPool)
+          .apply {
+            context?.cacheDir?.let { cache(Cache(File(it, "rhythmx_http_cache"), 16L * 1024L * 1024L)) }
+          }
+          .connectTimeout(12, TimeUnit.SECONDS)
+          .readTimeout(45, TimeUnit.SECONDS)
+          .writeTimeout(60, TimeUnit.SECONDS)
+          .callTimeout(60, TimeUnit.SECONDS)
+          .build()
+          .also { if (context != null) sharedHttpClientRef = it }
+      }
+    }
+
+    fun sharedArtworkOkHttpClient(context: Context): OkHttpClient =
+      getOrCreateSharedHttpClient(context.applicationContext).newBuilder()
+        .connectTimeout(8, TimeUnit.SECONDS)
+        .readTimeout(12, TimeUnit.SECONDS)
+        .callTimeout(18, TimeUnit.SECONDS)
+        .build()
+
     private val artworkHttpClient: OkHttpClient by lazy {
-      OkHttpClient.Builder()
-        .connectionPool(sharedConnectionPool)
-        .connectTimeout(10, TimeUnit.SECONDS)
+      (sharedHttpClientRef ?: OkHttpClient.Builder().connectionPool(sharedConnectionPool).build())
+        .newBuilder()
+        .connectTimeout(8, TimeUnit.SECONDS)
         .readTimeout(12, TimeUnit.SECONDS)
         .callTimeout(18, TimeUnit.SECONDS)
         .build()
     }
     private val artworkJson = Json { ignoreUnknownKeys = true; isLenient = true }
+    private val lyricsTranslationCache = boundedLruMap<String, List<String>>(60)
 
     private fun normalizedArtworkCacheKey(rawTitle: String, rawArtist: String = ""): String {
       val cleaned = MetadataCleaner.clean(rawTitle, rawArtist)
@@ -1925,6 +1963,10 @@ class RhythmXApi(
       val cleanQuery = normalizedArtworkCacheKey(rawTitle, rawArtist)
       if (cleanQuery.isBlank() && rawKey.isBlank()) return@withContext null
       (sharedArtworkCache[cleanQuery] ?: sharedArtworkCache[rawKey])?.let { return@withContext it.ifBlank { null } }
+      val negKey = cleanQuery.ifBlank { rawKey }
+      val now = System.currentTimeMillis()
+      val failedUntil = failedArtworkUntilMs[negKey]
+      if (failedUntil != null && failedUntil > now) return@withContext null
 
       artworkSemaphore.acquire()
       try {
@@ -1967,13 +2009,125 @@ class RhythmXApi(
         }.getOrNull()
 
         if (!resolved.isNullOrBlank()) {
+          failedArtworkUntilMs.remove(negKey)
           if (cleanQuery.isNotBlank()) sharedArtworkCache[cleanQuery] = resolved
           if (rawKey.isNotBlank()) sharedArtworkCache[rawKey] = resolved
+        } else {
+          failedArtworkUntilMs[negKey] = System.currentTimeMillis() + NEGATIVE_ARTWORK_TTL_MS
         }
         resolved
       } finally {
         artworkSemaphore.release()
       }
+    }
+
+    /**
+     * Free Lyrics Translation powered by Echo-Music's Kilo AI Gateway (`kilo-auto/free`, zero API key)
+     * with instant resilient fallback to Google Translate web endpoint so translations always work.
+     */
+    suspend fun translateLyricsFree(
+      lines: List<String>,
+      targetLanguage: String,
+    ): List<String>? = withContext(Dispatchers.IO) {
+      if (lines.isEmpty()) return@withContext emptyList()
+      val joined = lines.joinToString("\n")
+      val cacheKey = "${joined.hashCode()}:$targetLanguage"
+      lyricsTranslationCache[cacheKey]?.let { return@withContext it }
+
+      val langCode = when (targetLanguage.lowercase()) {
+        "hindi" -> "hi"
+        "punjabi" -> "pa"
+        "odia" -> "or"
+        "spanish" -> "es"
+        "french" -> "fr"
+        "japanese" -> "ja"
+        "korean" -> "ko"
+        else -> "en"
+      }
+
+      // 1. Try Echo-Music's free Kilo Gateway (`https://api.kilo.ai/api/gateway/chat/completions`)
+      val kiloResult = runCatching {
+        val numbered = lines.mapIndexed { idx, line -> "${idx + 1}. $line" }.joinToString("\n")
+        val prompt = "Translate these song lyrics into $targetLanguage naturally line by line. " +
+          "Return ONLY a JSON array of exactly ${lines.size} strings, matching the input order.\n\n$numbered"
+        val payload = """{"model":"kilo-auto/free","messages":[{"role":"user","content":${kotlinx.serialization.json.JsonPrimitive(prompt)}}],"temperature":0.2}"""
+        val req = Request.Builder()
+          .url("https://api.kilo.ai/api/gateway/chat/completions")
+          .post(payload.toRequestBody(JSON_MEDIA))
+          .build()
+        artworkHttpClient.newCall(req).execute().use { resp ->
+          if (!resp.isSuccessful) return@use null
+          val body = resp.body?.string().orEmpty()
+          val root = artworkJson.parseToJsonElement(body).jsonObject
+          val content = root["choices"]?.jsonArray?.firstOrNull()?.jsonObject
+            ?.get("message")?.jsonObject?.get("content")?.jsonPrimitive?.content ?: return@use null
+          val start = content.indexOf('[')
+          val end = content.lastIndexOf(']')
+          if (start >= 0 && end > start) {
+            val arr = artworkJson.parseToJsonElement(content.substring(start, end + 1)).jsonArray
+            val parsed = arr.map { it.jsonPrimitive.content }
+            if (parsed.size >= lines.size) parsed.take(lines.size) else null
+          } else null
+        }
+      }.getOrNull()
+
+      if (kiloResult != null) {
+        lyricsTranslationCache[cacheKey] = kiloResult
+        return@withContext kiloResult
+      }
+
+      // 2. Fallback to reliable free public translate endpoint (batch chunks of 24 lines)
+      val gtxOut = runCatching {
+        val translated = mutableListOf<String>()
+        for (chunk in lines.chunked(24)) {
+          val textBlock = chunk.joinToString("\n")
+          val encoded = URLEncoder.encode(textBlock, "UTF-8")
+          val req = Request.Builder()
+            .url("https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=$langCode&dt=t&q=$encoded")
+            .header("User-Agent", "Mozilla/5.0")
+            .get()
+            .build()
+          val segJoined = artworkHttpClient.newCall(req).execute().use { resp ->
+            if (!resp.isSuccessful) return@use null
+            val raw = resp.body?.string().orEmpty()
+            val arr = artworkJson.parseToJsonElement(raw).jsonArray
+            val outer = arr.firstOrNull()?.jsonArray ?: return@use null
+            buildString {
+              for (seg in outer) {
+                val piece = seg.jsonArray.firstOrNull()?.jsonPrimitive?.content.orEmpty()
+                append(piece)
+              }
+            }
+          } ?: return@runCatching null
+          val splitLines = segJoined.split('\n')
+          chunk.indices.forEach { i ->
+            translated += splitLines.getOrNull(i)?.trim().orEmpty().ifBlank { chunk[i] }
+          }
+        }
+        if (translated.size == lines.size) translated else null
+      }.getOrNull()
+
+      if (gtxOut != null) {
+        lyricsTranslationCache[cacheKey] = gtxOut
+      }
+      gtxOut
+    }
+
+    /**
+     * Checks service reachability & latency in ms for the Echo-Music Uptime & Health Screen.
+     */
+    suspend fun pingServiceUptime(url: String): Pair<Boolean, Long> = withContext(Dispatchers.IO) {
+      val t0 = SystemClock.elapsedRealtime()
+      val ok = runCatching {
+        val req = Request.Builder()
+          .url(url)
+          .header("Cache-Control", "no-cache")
+          .get()
+          .build()
+        artworkHttpClient.newCall(req).execute().use { resp -> resp.code in 200..499 }
+      }.getOrDefault(false)
+      val elapsed = (SystemClock.elapsedRealtime() - t0).coerceAtLeast(1L)
+      ok to elapsed
     }
 
     fun formatLrcTimestamp(seconds: Double): String {

@@ -6,6 +6,12 @@ import androidx.media3.common.audio.AudioProcessor.AudioFormat
 import com.rhythmx.app.audio.ProgenitorReverbPreset
 import com.rhythmx.app.audio.RhythmEqPresets
 import com.rhythmx.app.audio.SpectrumAnd8DAudioProcessor
+import com.rhythmx.app.model.AppAppearanceMode
+import com.rhythmx.app.model.AppThemePalette
+import com.rhythmx.app.model.BestPartDetector
+import com.rhythmx.app.model.BestPartSource
+import com.rhythmx.app.model.LyricLine
+import com.rhythmx.app.model.PlaylistImporter
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlin.math.PI
@@ -33,8 +39,15 @@ import com.rhythmx.app.model.categorizeSongs
 import com.rhythmx.app.model.extractPartyRoomId
 import com.rhythmx.app.model.formatCompactCount
 import com.rhythmx.app.ui.theme.Rgb
+import com.rhythmx.app.ui.theme.RhythmCrimsonBase
+import com.rhythmx.app.ui.theme.RhythmCrimsonDark
+import com.rhythmx.app.ui.theme.RhythmCrimsonRadialMid
+import com.rhythmx.app.ui.theme.RhythmCrimsonRadialTop
+import com.rhythmx.app.ui.theme.RhythmRed
+import com.rhythmx.app.ui.theme.RhythmRose
 import com.rhythmx.app.ui.theme.deriveSeededRgb
 import com.rhythmx.app.ui.theme.generateDynamicThemeColors
+import com.rhythmx.app.ui.theme.resolveRhythmPalette
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -633,5 +646,145 @@ class CoreUtilsTest {
       rawQuery = "dil mera dekho na meri haisiyat pucho",
     )
     assertEquals("s-khairiyat", ranked.first().id)
+  }
+
+  @Test
+  fun `BestPartDetector finds repeated chorus block and computes clean fallback drop`() {
+    val chorusLines = listOf(
+      LyricLine(4.0, "Soft intro whisper"),
+      LyricLine(24.0, "Shining through the night we run"),
+      LyricLine(29.0, "Hearts beating under neon sun"),
+      LyricLine(65.0, "Second verse slows down"),
+      LyricLine(92.0, "Shining through the night we run"),
+      LyricLine(97.0, "Hearts beating under neon sun"),
+    )
+    val chorusHit = BestPartDetector.detect(chorusLines, durationMs = 210_000L)
+    assertEquals(BestPartSource.CHORUS, chorusHit?.source)
+    assertTrue((chorusHit?.startMs ?: 0L) in 20_000L..25_000L)
+
+    val noRepeatLines = listOf(
+      LyricLine(8.0, "Unique opening"),
+      LyricLine(58.0, "Unique middle"),
+    )
+    val fallbackHit = BestPartDetector.detect(noRepeatLines, durationMs = 200_000L)
+    assertEquals(BestPartSource.FALLBACK, fallbackHit?.source)
+    assertTrue((fallbackHit?.startMs ?: 0L) >= 22_000L)
+  }
+
+  @Test
+  fun `PlaylistImporter parses EXTM3U and Spotify CSV cleanly`() {
+    val m3u = """
+      #EXTM3U
+      #EXTINF:240,Arijit Singh - Tum Hi Ho (Official Video)
+      https://cdn.example/tumhiho.mp3
+      #EXTINF:195,The Weeknd - Blinding Lights
+      https://cdn.example/blinding.mp3
+      #EXTINF:195,The Weeknd - Blinding Lights [Lyrics]
+      https://cdn.example/blinding_dup.mp3
+    """.trimIndent()
+    val m3uItems = PlaylistImporter.parse(m3u)
+    assertEquals(2, m3uItems.size)
+    assertTrue(m3uItems[0].query.contains("Tum Hi Ho", ignoreCase = true))
+
+    val csv = """
+      Track Name,Artist Name,Album
+      "Kesariya","Arijit Singh","Brahmastra"
+      "Alfaaz","Hamza Malik","Single"
+    """.trimIndent()
+    val csvItems = PlaylistImporter.parse(csv)
+    assertEquals(2, csvItems.size)
+    assertEquals("Kesariya Arijit Singh", csvItems[0].query)
+    assertEquals("Alfaaz Hamza Malik", csvItems[1].query)
+  }
+
+  @Test
+  fun `RhythmThemePalette keeps Crimson Dark exact and adapts Pure White and Sapphire Blue`() {
+    val crimsonDark = resolveRhythmPalette(
+      isDark = true,
+      appearanceMode = AppAppearanceMode.SYSTEM,
+      themePalette = AppThemePalette.CRIMSON,
+    )
+    assertTrue(crimsonDark.isDefaultCrimsonDark)
+    assertEquals(RhythmCrimsonBase, crimsonDark.backdropBase)
+    assertEquals(RhythmCrimsonRadialTop, crimsonDark.backdropRadialTop)
+    assertEquals(RhythmCrimsonRadialMid, crimsonDark.backdropRadialMid)
+    assertEquals(RhythmCrimsonDark, crimsonDark.backdropRadialBottom)
+    assertEquals(RhythmRed, crimsonDark.accentStrong)
+    assertEquals(RhythmRose, crimsonDark.accent)
+    assertEquals(Color.White, crimsonDark.textPrimary)
+
+    val pureWhite = resolveRhythmPalette(
+      isDark = false,
+      appearanceMode = AppAppearanceMode.LIGHT,
+      themePalette = AppThemePalette.CRIMSON,
+    )
+    assertFalse(pureWhite.isDark)
+    assertFalse(pureWhite.isDefaultCrimsonDark)
+    assertEquals(Color(0xFFFFFFFF), pureWhite.surface)
+    assertTrue(pureWhite.textPrimary.red < 0.15f && pureWhite.textPrimary.green < 0.15f)
+
+    val sapphireDark = resolveRhythmPalette(
+      isDark = true,
+      appearanceMode = AppAppearanceMode.DARK,
+      themePalette = AppThemePalette.SAPPHIRE,
+    )
+    assertFalse(sapphireDark.isDefaultCrimsonDark)
+    assertEquals(Color(0xFF020B29), sapphireDark.backdropBase)
+    assertEquals(Color(0xFF3B82F6), sapphireDark.accent)
+    assertEquals(Color(0xFF2563EB), sapphireDark.accentStrong)
+  }
+
+  @Test
+  fun `MetadataCleaner repeatedly strips official junk tags and resolves primary artist`() {
+    val first = MetadataCleaner.clean("Hamza Malik - Alfaaz (Official Video) [4K] | Lyrics", "")
+    val second = MetadataCleaner.clean("Hamza Malik - Alfaaz (Official Video) [4K] | Lyrics", "")
+    assertEquals(first, second)
+    assertEquals("Alfaaz", first.cleanTitle)
+    assertEquals("Hamza Malik", first.primaryArtist)
+  }
+
+  @Test
+  fun `NotificationContentPlanner produces 12 consecutive non-repeating draws with no back-to-back artists`() {
+    val pool = listOf(
+      SongDto(id = "n1", title = "Tum Hi Ho", artist = "Arijit Singh", language = "Hindi", mood = "Romance"),
+      SongDto(id = "n2", title = "Blinding Lights", artist = "The Weeknd", language = "English", mood = "Workout"),
+      SongDto(id = "n3", title = "Born to Shine", artist = "Diljit Dosanjh", language = "Punjabi", mood = "Energized"),
+      SongDto(id = "n4", title = "Husn", artist = "Anuv Jain", language = "Hindi", mood = "Relax"),
+      SongDto(id = "n5", title = "Chahun Main Ya Naa", artist = "Palak Muchhal", language = "Hindi", mood = "Romance"),
+      SongDto(id = "n6", title = "Rangabati", artist = "Krishna Beuraa", language = "Odia", mood = "Feel Good"),
+      SongDto(id = "n7", title = "Levitating", artist = "Dua Lipa", language = "English", mood = "Party"),
+      SongDto(id = "n8", title = "Softly", artist = "Karan Aujla", language = "Punjabi", mood = "Feel Good"),
+      SongDto(id = "n9", title = "Tera Yaar Hoon Main", artist = "Rochak Kohli", language = "Hindi", mood = "Feel Good"),
+      SongDto(id = "n10", title = "Die With A Smile", artist = "Bruno Mars", language = "English", mood = "Romance"),
+      SongDto(id = "n11", title = "Alfaaz", artist = "Hamza Malik", language = "Hindi", mood = "Relax"),
+      SongDto(id = "n12", title = "Mu Pardesi", artist = "Humane Sagar", language = "Odia", mood = "Romance"),
+      SongDto(id = "n13", title = "Espresso", artist = "Sabrina Carpenter", language = "English", mood = "Feel Good"),
+      SongDto(id = "n14", title = "Kesariya", artist = "Pritam", language = "Hindi", mood = "Romance"),
+    )
+
+    val seenKeys = mutableListOf<String>()
+    val pickedArtists = mutableListOf<String>()
+    var lastArtist = ""
+
+    for (cycle in 0 until 12) {
+      val copy = NotificationContentPlanner.buildFreshPeriodicMessage(
+        cycleIndex = cycle,
+        catalog = pool,
+        followedArtists = setOf("Pritam", "Bruno Mars"),
+        recentSongKeys = seenKeys,
+        lastArtistName = lastArtist,
+      )
+      assertTrue("Duplicate songKey on cycle $cycle: ${copy.songKey}", copy.songKey !in seenKeys)
+      assertFalse(
+        "Repeated artist back-to-back on cycle $cycle: $lastArtist",
+        copy.artistName.equals(lastArtist, ignoreCase = true),
+      )
+      seenKeys += copy.songKey
+      pickedArtists += copy.artistName
+      lastArtist = copy.artistName
+    }
+
+    assertEquals(12, seenKeys.distinct().size)
+    assertTrue(pickedArtists.distinct().size >= 8)
   }
 }

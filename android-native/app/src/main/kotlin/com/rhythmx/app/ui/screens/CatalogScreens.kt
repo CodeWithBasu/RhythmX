@@ -61,6 +61,7 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AddCircle
 import androidx.compose.material.icons.rounded.Album
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Clear
 import androidx.compose.material.icons.rounded.Close
@@ -103,6 +104,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -138,6 +140,7 @@ import com.rhythmx.app.model.LibraryFilter
 import com.rhythmx.app.model.SongDto
 import com.rhythmx.app.model.categorizeSongs
 import com.rhythmx.app.model.formatCompactCount
+import com.rhythmx.app.ui.HomeShelvesSlice
 import com.rhythmx.app.ui.LyricsInsightsSlice
 import com.rhythmx.app.ui.PartySlice
 import com.rhythmx.app.ui.components.HeroMoodCarousel
@@ -145,11 +148,9 @@ import com.rhythmx.app.ui.components.PulsingEqBars
 import com.rhythmx.app.ui.components.RhythmArtwork
 import com.rhythmx.app.ui.theme.DynamicThemeColors
 import com.rhythmx.app.ui.theme.GlowMeshBackground
-import com.rhythmx.app.ui.theme.RhythmCoralTitle
-import com.rhythmx.app.ui.theme.RhythmCrimsonBackdrop
+import com.rhythmx.app.ui.theme.RhythmBackdrop
 import com.rhythmx.app.ui.theme.RhythmHeart
-import com.rhythmx.app.ui.theme.RhythmRed
-import com.rhythmx.app.ui.theme.RhythmRose
+import com.rhythmx.app.ui.theme.RhythmTheme
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 
@@ -195,6 +196,7 @@ fun TrackPillRowCard(
   onEdit: (() -> Unit)? = null,
   onDelete: (() -> Unit)? = null,
 ) {
+  val palette = RhythmTheme
   var menuOpen by remember { mutableStateOf(false) }
 
   Row(
@@ -202,10 +204,10 @@ fun TrackPillRowCard(
       .fillMaxWidth()
       .padding(horizontal = 18.dp, vertical = 5.dp)
       .clip(RoundedCornerShape(24.dp))
-      .background(if (isActive) Color.White.copy(alpha = 0.15f) else Color.White.copy(alpha = 0.08f))
+      .background(if (isActive) palette.rowActiveSurface else palette.rowSurface)
       .border(
         width = 1.dp,
-        color = if (isActive) RhythmRose.copy(alpha = 0.55f) else Color.White.copy(alpha = 0.1f),
+        color = if (isActive) palette.rowActiveBorder else palette.rowBorder,
         shape = RoundedCornerShape(24.dp),
       )
       .clickable(onClick = onPlay)
@@ -219,7 +221,7 @@ fun TrackPillRowCard(
         .clip(CircleShape)
         .border(
           width = 1.dp,
-          color = if (isActive) RhythmRose.copy(alpha = 0.55f) else Color.White.copy(alpha = 0.08f),
+          color = if (isActive) palette.rowActiveBorder else palette.rowBorder,
           shape = CircleShape,
         ),
     ) {
@@ -238,7 +240,7 @@ fun TrackPillRowCard(
       Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         Text(
           text = song.cleanTitle,
-          color = if (isActive) RhythmCoralTitle else Color.White,
+          color = if (isActive) palette.activeTitle else palette.textPrimary,
           fontSize = 14.sp,
           fontWeight = FontWeight.Bold,
           maxLines = 1,
@@ -246,13 +248,13 @@ fun TrackPillRowCard(
           modifier = Modifier.weight(1f, fill = false),
         )
         if (isActive && isPlaying) {
-          PulsingEqBars()
+          PulsingEqBars(color = palette.accent, isPlaying = true)
         }
       }
       Spacer(Modifier.height(2.dp))
       Text(
         text = song.subtitle,
-        color = Color.White.copy(alpha = 0.6f),
+        color = palette.textSecondary,
         fontSize = 11.sp,
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
@@ -262,8 +264,8 @@ fun TrackPillRowCard(
         Row(
           modifier = Modifier
             .clip(CircleShape)
-            .background(Color(0x28F43F5E))
-            .border(1.dp, Color(0x55FB7185), CircleShape)
+            .background(palette.softBadgeBg)
+            .border(1.dp, palette.softBadgeBorder, CircleShape)
             .padding(horizontal = 8.dp, vertical = 2.dp),
           verticalAlignment = Alignment.CenterVertically,
           horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -271,12 +273,12 @@ fun TrackPillRowCard(
           Icon(
             imageVector = Icons.Rounded.AutoAwesome,
             contentDescription = null,
-            tint = Color(0xFFFDA4AF),
+            tint = palette.accentSoft,
             modifier = Modifier.size(11.dp),
           )
           Text(
             text = "Matched lyrics · \"${song.matchedLyric}\"",
-            color = Color(0xFFFFE4E6),
+            color = palette.softBadgeText,
             fontSize = 10.sp,
             fontWeight = FontWeight.Medium,
             maxLines = 1,
@@ -290,10 +292,10 @@ fun TrackPillRowCard(
       Row(
         modifier = Modifier
           .clip(CircleShape)
-          .background(if (isSavedExternal) Color(0x2810B981) else Color.White.copy(alpha = 0.08f))
+          .background(if (isSavedExternal) palette.savedBadgeBg else palette.inactiveButtonFill)
           .border(
             1.dp,
-            if (isSavedExternal) Color(0x6634D399) else Color.White.copy(alpha = 0.16f),
+            if (isSavedExternal) palette.savedBadgeText.copy(alpha = 0.35f) else palette.chipBorder,
             CircleShape,
           )
           .clickable(enabled = !isSavedExternal && !isSavingExternal, onClick = onSaveToLibrary)
@@ -304,7 +306,7 @@ fun TrackPillRowCard(
         Icon(
           imageVector = if (isSavedExternal) Icons.Rounded.CheckCircle else Icons.Rounded.Add,
           contentDescription = if (isSavedExternal) "Saved" else "Save",
-          tint = if (isSavedExternal) Color(0xFF6EE7B7) else Color(0xFFFDA4AF),
+          tint = if (isSavedExternal) palette.savedBadgeText else palette.accentSoft,
           modifier = Modifier.size(13.dp),
         )
         Text(
@@ -313,7 +315,7 @@ fun TrackPillRowCard(
             isSavingExternal -> "..."
             else -> "Save"
           },
-          color = if (isSavedExternal) Color(0xFFA7F3D0) else Color.White,
+          color = if (isSavedExternal) palette.savedBadgeText else palette.textPrimary,
           fontSize = 11.sp,
           fontWeight = FontWeight.Bold,
         )
@@ -325,7 +327,7 @@ fun TrackPillRowCard(
       Row(
         modifier = Modifier
           .clip(CircleShape)
-          .background(Color.White.copy(alpha = 0.08f))
+          .background(palette.inactiveButtonFill)
           .clickable(onClick = onToggleLike)
           .padding(horizontal = 8.dp, vertical = 5.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -334,11 +336,11 @@ fun TrackPillRowCard(
         Icon(
           imageVector = if (isLiked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
           contentDescription = "Like",
-          tint = if (isLiked) RhythmHeart else Color.White.copy(alpha = 0.72f),
+          tint = if (isLiked) palette.heart else palette.textSecondary,
           modifier = Modifier.size(14.dp),
         )
         if (likeCount > 0) {
-          Text(likeCount.toString(), color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+          Text(likeCount.toString(), color = palette.textPrimary, fontSize = 11.sp, fontWeight = FontWeight.Bold)
         }
       }
       Spacer(Modifier.width(6.dp))
@@ -347,7 +349,7 @@ fun TrackPillRowCard(
     if (canManage && (onEdit != null || onDelete != null)) {
       Box {
         IconButton(onClick = { menuOpen = true }, modifier = Modifier.size(30.dp)) {
-          Icon(Icons.Rounded.Edit, contentDescription = "Options", tint = Color.White.copy(alpha = 0.7f), modifier = Modifier.size(16.dp))
+          Icon(Icons.Rounded.Edit, contentDescription = "Options", tint = palette.textSecondary, modifier = Modifier.size(16.dp))
         }
         DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
           DropdownMenuItem(
@@ -380,10 +382,10 @@ fun TrackPillRowCard(
       modifier = Modifier
         .size(34.dp)
         .clip(CircleShape)
-        .background(if (isActive) RhythmRed else Color.White.copy(alpha = 0.1f))
+        .background(if (isActive) palette.accentStrong else palette.inactiveButtonFill)
         .border(
           1.dp,
-          if (isActive) RhythmRose.copy(alpha = 0.6f) else Color.White.copy(alpha = 0.2f),
+          if (isActive) palette.accent.copy(alpha = 0.6f) else palette.chipBorder,
           CircleShape,
         )
         .clickable(onClick = onPlay),
@@ -392,23 +394,27 @@ fun TrackPillRowCard(
       Icon(
         imageVector = if (isActive && isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
         contentDescription = if (isActive && isPlaying) "Pause" else "Play",
-        tint = Color.White,
+        tint = if (isActive) palette.onAccent else palette.textPrimary,
         modifier = Modifier.size(17.dp),
       )
     }
   }
 }
 
-@Composable
-private fun SongSectionBlock(
+private fun androidx.compose.foundation.lazy.LazyListScope.renderVirtualizedSongSection(
+  secKey: String,
   title: String,
   songs: List<SongDto>,
+  expanded: Boolean,
+  onToggleExpanded: () -> Unit,
   activeSongKey: String?,
   isPlaying: Boolean,
   likedIds: Set<String>,
   likeCounts: Map<String, Int>,
   currentUserId: String?,
   accentColor: Color,
+  textPrimary: Color,
+  textSecondary: Color,
   resolveUrl: (String?) -> String,
   onPlaySong: (SongDto, List<SongDto>) -> Unit,
   onToggleLike: (SongDto) -> Unit,
@@ -417,50 +423,53 @@ private fun SongSectionBlock(
   onDeleteSong: (SongDto) -> Unit,
 ) {
   if (songs.isEmpty()) return
-  var expanded by remember(title) { mutableStateOf(false) }
   val visibleSongs = if (expanded) songs else songs.take(5)
 
-  Column(modifier = Modifier.fillMaxWidth().padding(top = 18.dp)) {
+  item(key = "$secKey-hdr", contentType = "section-header") {
     Row(
       modifier = Modifier
         .fillMaxWidth()
-        .padding(horizontal = 18.dp, vertical = 6.dp),
+        .padding(start = 18.dp, end = 18.dp, top = 20.dp, bottom = 6.dp),
       horizontalArrangement = Arrangement.SpaceBetween,
       verticalAlignment = Alignment.CenterVertically,
     ) {
-      Text(title, color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+      Text(title, color = textPrimary, fontSize = 18.sp, fontWeight = FontWeight.Bold)
       if (songs.size > 5) {
         Text(
           text = if (expanded) "Show less" else "View all (${songs.size})",
-          color = Color.White.copy(alpha = 0.62f),
+          color = textSecondary,
           fontSize = 12.sp,
           fontWeight = FontWeight.Medium,
           modifier = Modifier
             .clip(CircleShape)
-            .clickable { expanded = !expanded }
+            .clickable(onClick = onToggleExpanded)
             .padding(horizontal = 8.dp, vertical = 3.dp),
         )
       }
     }
+  }
 
-    visibleSongs.forEach { song ->
-      val key = song.songKey
-      TrackPillRowCard(
-        song = song,
-        isActive = activeSongKey == key,
-        isPlaying = isPlaying,
-        isLiked = key in likedIds,
-        likeCount = likeCounts[key] ?: song.likesCount,
-        canManage = !currentUserId.isNullOrBlank() && song.uploadedBy == currentUserId,
-        accentColor = accentColor,
-        artUrl = resolveUrl(song.imageUrl).takeIf { it.isNotBlank() },
-        onPlay = { onPlaySong(song, songs) },
-        onToggleLike = { onToggleLike(song) },
-        onAddToQueue = { onAddToQueue(song) },
-        onEdit = { onEditSong(song) },
-        onDelete = { onDeleteSong(song) },
-      )
-    }
+  items(
+    items = visibleSongs.distinctBy { it.songKey },
+    key = { "$secKey-${it.songKey}" },
+    contentType = { "song-row" },
+  ) { song ->
+    val key = song.songKey
+    TrackPillRowCard(
+      song = song,
+      isActive = activeSongKey == key,
+      isPlaying = isPlaying,
+      isLiked = key in likedIds,
+      likeCount = likeCounts[key] ?: song.likesCount,
+      canManage = !currentUserId.isNullOrBlank() && song.uploadedBy == currentUserId,
+      accentColor = accentColor,
+      artUrl = resolveUrl(song.imageUrl).takeIf { it.isNotBlank() },
+      onPlay = { onPlaySong(song, songs) },
+      onToggleLike = { onToggleLike(song) },
+      onAddToQueue = { onAddToQueue(song) },
+      onEdit = { onEditSong(song) },
+      onDelete = { onDeleteSong(song) },
+    )
   }
 }
 
@@ -469,6 +478,7 @@ private fun SongSectionBlock(
 @Composable
 fun HomeScreen(
   songs: List<SongDto>,
+  homeShelvesState: HomeShelvesSlice = HomeShelvesSlice(),
   homeWorldMix: List<SongDto> = emptyList(),
   homeWorldCategory: String = "odia",
   isHomeWorldLoading: Boolean = false,
@@ -514,121 +524,54 @@ fun HomeScreen(
   onOpenVoiceAssistant: () -> Unit = {},
   modifier: Modifier = Modifier,
 ) {
-  val mergedHomeCatalog = remember(songs, savedArtistTracks, followedArtists) {
-    if (followedArtists.isEmpty()) songs else (savedArtistTracks + songs).distinctBy { it.songKey }
+  val palette = RhythmTheme
+  val expandedSections = remember { mutableStateMapOf<String, Boolean>() }
+
+  // Use off-main-thread precomputed HomeShelvesSlice whenever populated; compute category filter cleanly
+  val basePool = remember(homeShelvesState.activePool, songs) {
+    homeShelvesState.activePool.ifEmpty { songs }
   }
-  val activePool = remember(mergedHomeCatalog, activeCategory, homeMixSeed, followedArtists) {
-    val categorized = categorizeSongs(mergedHomeCatalog, activeCategory)
-    HomeMixRotation.buildSavedArtistFirstMix(categorized, emptyList(), followedArtists, homeMixSeed, "pool:${activeCategory.id}")
-  }
-  val heroCarouselSongs = remember(activePool, homeMixSeed, followedArtists, savedArtistTracks) {
-    HomeMixRotation.buildTrendingCarousel(
-      songs = activePool,
-      seed = homeMixSeed,
-      targetCount = 18,
-      followedArtists = followedArtists,
-      savedArtistTracks = savedArtistTracks,
-    )
-  }
-  val savedArtistsMix = remember(mergedHomeCatalog, savedArtistTracks, followedArtists, homeMixSeed) {
-    if (followedArtists.isEmpty()) {
-      emptyList()
+  val activePool = remember(basePool, activeCategory, homeMixSeed, followedArtists) {
+    if (activeCategory == HomeCategory.ALL) {
+      basePool
     } else {
-      val matching = (savedArtistTracks + mergedHomeCatalog)
-        .distinctBy { it.songKey }
-        .filter { HomeMixRotation.matchesSavedArtists(it, followedArtists) }
-      HomeMixRotation.buildRotatingShelf(matching, homeMixSeed, "saved-artists")
+      val categorized = categorizeSongs(basePool, activeCategory)
+      HomeMixRotation.buildSavedArtistFirstMix(categorized, emptyList(), followedArtists, homeMixSeed, "pool:${activeCategory.id}")
     }
   }
-  val todaysHits = remember(songs, savedArtistTracks, followedArtists, homeMixSeed) {
-    HomeMixRotation.buildSavedArtistFirstMix(songs, savedArtistTracks, followedArtists, homeMixSeed, "todays-hits")
+  val heroCarouselSongs = remember(homeShelvesState.heroCarouselSongs, activePool, activeCategory) {
+    if (activeCategory == HomeCategory.ALL && homeShelvesState.heroCarouselSongs.isNotEmpty()) {
+      homeShelvesState.heroCarouselSongs
+    } else {
+      activePool.take(18)
+    }
   }
-  val workoutEnergized = remember(songs, homeMixSeed) {
-    HomeMixRotation.buildRotatingShelf(
-      (categorizeSongs(songs, HomeCategory.WORKOUT) + categorizeSongs(songs, HomeCategory.ENERGIZED)).distinctBy { it.songKey },
-      homeMixSeed,
-      "workout-energized",
-    )
-  }
-  val feelGoodRelax = remember(songs, homeMixSeed) {
-    HomeMixRotation.buildRotatingShelf(
-      (categorizeSongs(songs, HomeCategory.FEEL_GOOD) + categorizeSongs(songs, HomeCategory.RELAX)).distinctBy { it.songKey },
-      homeMixSeed,
-      "feelgood-relax",
-    )
-  }
-  val romanceRelief = remember(songs, homeMixSeed) {
-    HomeMixRotation.buildRotatingShelf(
-      (categorizeSongs(songs, HomeCategory.ROMANCE) + categorizeSongs(songs, HomeCategory.RELIEF)).distinctBy { it.songKey },
-      homeMixSeed,
-      "romance-relief",
-    )
-  }
-  val partyCommute = remember(songs, homeMixSeed) {
-    HomeMixRotation.buildRotatingShelf(
-      (categorizeSongs(songs, HomeCategory.PARTY) + categorizeSongs(songs, HomeCategory.COMMUTE)).distinctBy { it.songKey },
-      homeMixSeed,
-      "party-commute",
-    )
-  }
-  val focusSleep = remember(songs, homeMixSeed) {
-    HomeMixRotation.buildRotatingShelf(
-      (categorizeSongs(songs, HomeCategory.FOCUS) + categorizeSongs(songs, HomeCategory.SLEEP)).distinctBy { it.songKey },
-      homeMixSeed,
-      "focus-sleep",
-    )
-  }
-  val sadSongs = remember(songs, homeMixSeed) {
-    HomeMixRotation.buildRotatingShelf(categorizeSongs(songs, HomeCategory.SAD), homeMixSeed, "sad")
-  }
-  val hindiSongs = remember(songs, homeMixSeed) {
-    HomeMixRotation.buildRotatingShelf(
-      songs.filter {
-        it.language.contains("hindi", true) || it.language.contains("punjabi", true) ||
-          it.language.contains("urdu", true) || it.language.contains("odia", true)
-      }.ifEmpty { songs },
-      homeMixSeed,
-      "india-best",
-    )
-  }
-  val englishSongs = remember(songs, homeMixSeed) {
-    HomeMixRotation.buildRotatingShelf(
-      songs.filter { it.language.contains("english", true) }.ifEmpty { songs },
-      homeMixSeed,
-      "intl-hits",
-    )
-  }
-  val homeShelves = remember(
-    savedArtistsMix,
-    todaysHits,
-    recentSongs,
-    feelGoodRelax,
-    romanceRelief,
-    workoutEnergized,
-    partyCommute,
-    focusSleep,
-    sadSongs,
-    hindiSongs,
-    englishSongs,
-  ) {
-    buildList {
-      if (savedArtistsMix.isNotEmpty()) {
-        add(Triple("sec-saved-artists", "Your Saved Artists Mix", savedArtistsMix))
+  val homeShelves = remember(homeShelvesState, recentSongs, songs) {
+    if (homeShelvesState.todaysHits.isNotEmpty() || homeShelvesState.activePool.isNotEmpty()) {
+      buildList {
+        if (homeShelvesState.savedArtistsMix.isNotEmpty()) {
+          add(Triple("sec-saved-artists", "Your Saved Artists Mix", homeShelvesState.savedArtistsMix))
+        }
+        add(Triple("sec-biggest-hits", "Today's biggest hits", homeShelvesState.todaysHits))
+        add(Triple("sec-recent", "Recently Played", recentSongs))
+        add(Triple("sec-feelgood-relax", "Feel Good & Relax", homeShelvesState.feelGoodRelax))
+        add(Triple("sec-romance-relief", "Romance & Relief", homeShelvesState.romanceRelief))
+        add(Triple("sec-workout-energized", "Workout & Energized", homeShelvesState.workoutEnergized))
+        add(Triple("sec-party-commute", "Party & Commute", homeShelvesState.partyCommute))
+        add(Triple("sec-focus-sleep", "Focus & Sleep", homeShelvesState.focusSleep))
+        add(Triple("sec-sad", "Sad Songs", homeShelvesState.sadSongs))
+        add(Triple("sec-hindi", "India's Best", homeShelvesState.hindiSongs))
+        add(Triple("sec-english", "International Hits", homeShelvesState.englishSongs))
       }
-      add(Triple("sec-biggest-hits", "Today's biggest hits", todaysHits))
-      add(Triple("sec-recent", "Recently Played", recentSongs))
-      add(Triple("sec-feelgood-relax", "Feel Good & Relax", feelGoodRelax))
-      add(Triple("sec-romance-relief", "Romance & Relief", romanceRelief))
-      add(Triple("sec-workout-energized", "Workout & Energized", workoutEnergized))
-      add(Triple("sec-party-commute", "Party & Commute", partyCommute))
-      add(Triple("sec-focus-sleep", "Focus & Sleep", focusSleep))
-      add(Triple("sec-sad", "Sad Songs", sadSongs))
-      add(Triple("sec-hindi", "India's Best", hindiSongs))
-      add(Triple("sec-english", "International Hits", englishSongs))
+    } else {
+      listOf(
+        Triple("sec-biggest-hits", "Today's biggest hits", songs.take(20)),
+        Triple("sec-recent", "Recently Played", recentSongs),
+      )
     }
   }
 
-  RhythmCrimsonBackdrop {
+  RhythmBackdrop {
     LazyColumn(
       modifier = Modifier.fillMaxSize().statusBarsPadding(),
       contentPadding = PaddingValues(top = 10.dp, bottom = 176.dp),
@@ -645,14 +588,14 @@ fun HomeScreen(
           Column {
             Text(
               text = "RhythmX",
-              color = Color.White,
+              color = palette.textPrimary,
               fontSize = 23.sp,
               fontWeight = FontWeight.ExtraBold,
             )
             if (authUser != null) {
               Text(
                 text = authUser.displayName,
-                color = Color.White.copy(alpha = 0.56f),
+                color = palette.textSecondary,
                 fontSize = 11.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -687,20 +630,20 @@ fun HomeScreen(
               modifier = Modifier
                 .size(38.dp)
                 .clip(CircleShape)
-                .background(if (authUser != null) RhythmRed.copy(alpha = 0.85f) else Color.White.copy(alpha = 0.1f))
-                .border(1.dp, Color.White.copy(alpha = 0.18f), CircleShape)
+                .background(if (authUser != null) palette.accentStrong.copy(alpha = 0.85f) else palette.inactiveButtonFill)
+                .border(1.dp, palette.chipBorder, CircleShape)
                 .clickable(onClick = onOpenAuth),
               contentAlignment = Alignment.Center,
             ) {
               if (authUser != null) {
                 Text(
                   text = authUser.displayName.firstOrNull()?.uppercase() ?: "R",
-                  color = Color.White,
+                  color = palette.onAccent,
                   fontSize = 14.sp,
                   fontWeight = FontWeight.Black,
                 )
               } else {
-                Icon(Icons.Rounded.Person, contentDescription = "Account", tint = Color.White, modifier = Modifier.size(18.dp))
+                Icon(Icons.Rounded.Person, contentDescription = "Account", tint = palette.textPrimary, modifier = Modifier.size(18.dp))
               }
             }
             HomeTopCircleButton(
@@ -721,23 +664,24 @@ fun HomeScreen(
             .padding(horizontal = 18.dp, vertical = 8.dp),
           horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
+          val flowAccent = if (palette.isDefaultCrimsonDark) themeColors.accent else palette.accent
           Box(
             modifier = Modifier
               .clip(RoundedCornerShape(14.dp))
               .background(
                 Brush.horizontalGradient(
-                  listOf(themeColors.accent.copy(alpha = 0.28f), RhythmRose.copy(alpha = 0.28f)),
+                  listOf(flowAccent.copy(alpha = if (palette.isDark) 0.28f else 0.16f), palette.accent.copy(alpha = if (palette.isDark) 0.28f else 0.14f)),
                 ),
               )
-              .border(1.dp, themeColors.accent.copy(alpha = 0.55f), RoundedCornerShape(14.dp))
+              .border(1.dp, flowAccent.copy(alpha = 0.55f), RoundedCornerShape(14.dp))
               .clickable(onClick = onOpenFlow)
               .padding(horizontal = 14.dp, vertical = 8.dp),
           ) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-              Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = themeColors.accent, modifier = Modifier.size(14.dp))
+              Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = flowAccent, modifier = Modifier.size(14.dp))
               Text(
                 text = "Flow",
-                color = Color.White,
+                color = palette.textPrimary,
                 fontSize = 13.sp,
                 fontWeight = FontWeight.Bold,
               )
@@ -749,7 +693,7 @@ fun HomeScreen(
               .clip(RoundedCornerShape(14.dp))
               .background(
                 Brush.horizontalGradient(
-                  listOf(Color(0xFF9333EA).copy(alpha = 0.28f), RhythmRose.copy(alpha = 0.28f)),
+                  listOf(Color(0xFF9333EA).copy(alpha = if (palette.isDark) 0.28f else 0.14f), palette.accent.copy(alpha = if (palette.isDark) 0.24f else 0.12f)),
                 ),
               )
               .border(1.dp, Color(0xFFA855F7).copy(alpha = 0.55f), RoundedCornerShape(14.dp))
@@ -757,10 +701,10 @@ fun HomeScreen(
               .padding(horizontal = 13.dp, vertical = 8.dp),
           ) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-              Icon(Icons.Rounded.Mic, contentDescription = "Voice DJ", tint = Color(0xFFFDA4AF), modifier = Modifier.size(14.dp))
+              Icon(Icons.Rounded.Mic, contentDescription = "Voice DJ", tint = if (palette.isDark) palette.accentSoft else Color(0xFF7E22CE), modifier = Modifier.size(14.dp))
               Text(
                 text = "Voice DJ",
-                color = Color.White,
+                color = palette.textPrimary,
                 fontSize = 13.sp,
                 fontWeight = FontWeight.Bold,
               )
@@ -770,16 +714,16 @@ fun HomeScreen(
           Box(
             modifier = Modifier
               .clip(RoundedCornerShape(14.dp))
-              .background(Color.White.copy(alpha = 0.08f))
-              .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(14.dp))
+              .background(palette.inactiveButtonFill)
+              .border(1.dp, palette.chipBorder, RoundedCornerShape(14.dp))
               .clickable(onClick = onShuffleHomeMix)
               .padding(horizontal = 13.dp, vertical = 8.dp),
           ) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-              Icon(Icons.Rounded.Shuffle, contentDescription = null, tint = RhythmRose, modifier = Modifier.size(14.dp))
+              Icon(Icons.Rounded.Shuffle, contentDescription = null, tint = palette.accent, modifier = Modifier.size(14.dp))
               Text(
                 text = "Fresh Mix",
-                color = Color.White,
+                color = palette.textPrimary,
                 fontSize = 13.sp,
                 fontWeight = FontWeight.SemiBold,
               )
@@ -789,9 +733,9 @@ fun HomeScreen(
           HomeCategory.entries.forEach { cat ->
             val selected = cat == activeCategory
             val bg = if (selected) {
-              Brush.horizontalGradient(listOf(RhythmRed, RhythmRose))
+              Brush.horizontalGradient(listOf(palette.accentStrong, palette.accent))
             } else {
-              Brush.horizontalGradient(listOf(Color.White.copy(alpha = 0.08f), Color.White.copy(alpha = 0.08f)))
+              Brush.horizontalGradient(listOf(palette.inactiveButtonFill, palette.inactiveButtonFill))
             }
             Box(
               modifier = Modifier
@@ -799,7 +743,7 @@ fun HomeScreen(
                 .background(bg)
                 .border(
                   width = 1.dp,
-                  color = if (selected) Color(0x80FB7185) else Color.White.copy(alpha = 0.12f),
+                  color = if (selected) palette.accent.copy(alpha = 0.6f) else palette.chipBorder,
                   shape = RoundedCornerShape(14.dp),
                 )
                 .clickable { onSelectCategory(cat) }
@@ -807,7 +751,7 @@ fun HomeScreen(
             ) {
               Text(
                 text = cat.label,
-                color = if (selected) Color.White else Color.White.copy(alpha = 0.85f),
+                color = if (selected) palette.onAccent else palette.textPrimary.copy(alpha = 0.85f),
                 fontSize = 13.sp,
                 fontWeight = FontWeight.SemiBold,
               )
@@ -822,7 +766,7 @@ fun HomeScreen(
           songs = heroCarouselSongs,
           currentSongKey = currentSongKey,
           isMuted = isMuted,
-          accentColor = themeColors.accent,
+          accentColor = palette.accent,
           resolveUrl = resolveUrl,
           onPlaySong = onPlaySong,
           onToggleMute = onToggleMute,
@@ -837,42 +781,42 @@ fun HomeScreen(
               .fillMaxWidth()
               .padding(horizontal = 18.dp, vertical = 18.dp)
               .clip(RoundedCornerShape(24.dp))
-              .background(Color.White.copy(alpha = 0.06f))
-              .border(1.dp, RhythmRose.copy(alpha = 0.4f), RoundedCornerShape(24.dp))
+              .background(palette.cardContainer)
+              .border(1.dp, palette.accent.copy(alpha = 0.4f), RoundedCornerShape(24.dp))
               .padding(22.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(10.dp),
           ) {
             Text(
               text = if (catalogError != null) "Unable to load songs" else "No songs loaded yet",
-              color = Color.White,
+              color = palette.textPrimary,
               fontSize = 16.sp,
               fontWeight = FontWeight.Bold,
             )
             Text(
               text = catalogError ?: "Pull or tap Retry to fetch tracks, or open your Offline Library.",
-              color = Color.White.copy(alpha = 0.65f),
+              color = palette.textSecondary,
               fontSize = 12.sp,
             )
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
               Box(
                 modifier = Modifier
                   .clip(CircleShape)
-                  .background(Brush.horizontalGradient(listOf(RhythmRed, RhythmRose)))
+                  .background(Brush.horizontalGradient(listOf(palette.accentStrong, palette.accent)))
                   .clickable(onClick = onRetryCatalog)
                   .padding(horizontal = 18.dp, vertical = 9.dp),
               ) {
-                Text("Retry", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                Text("Retry", color = palette.onAccent, fontSize = 12.sp, fontWeight = FontWeight.Bold)
               }
               Box(
                 modifier = Modifier
                   .clip(CircleShape)
-                  .background(Color.White.copy(alpha = 0.1f))
-                  .border(1.dp, Color.White.copy(alpha = 0.16f), CircleShape)
+                  .background(palette.inactiveButtonFill)
+                  .border(1.dp, palette.chipBorder, CircleShape)
                   .clickable(onClick = onOpenLibraryTab)
                   .padding(horizontal = 16.dp, vertical = 9.dp),
               ) {
-                Text("Offline Studio", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                Text("Offline Studio", color = palette.textPrimary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
               }
             }
           }
@@ -881,32 +825,35 @@ fun HomeScreen(
 
       if (activeCategory == HomeCategory.ALL) {
         homeShelves.forEach { (secKey, secTitle, secList) ->
-          item(key = secKey, contentType = "home-shelf") {
-            SongSectionBlock(
-              title = secTitle,
-              songs = secList,
-              activeSongKey = currentSongKey,
-              isPlaying = isPlaying,
-              likedIds = likedIds,
-              likeCounts = likeCounts,
-              currentUserId = currentUserId,
-              accentColor = themeColors.accent,
-              resolveUrl = resolveUrl,
-              onPlaySong = onPlaySong,
-              onToggleLike = onToggleLike,
-              onAddToQueue = onAddToQueue,
-              onEditSong = onEditSong,
-              onDeleteSong = onDeleteSong,
-            )
-          }
+          renderVirtualizedSongSection(
+            secKey = secKey,
+            title = secTitle,
+            songs = secList,
+            expanded = expandedSections[secKey] == true,
+            onToggleExpanded = { expandedSections[secKey] = !(expandedSections[secKey] ?: false) },
+            activeSongKey = currentSongKey,
+            isPlaying = isPlaying,
+            likedIds = likedIds,
+            likeCounts = likeCounts,
+            currentUserId = currentUserId,
+            accentColor = palette.accent,
+            textPrimary = palette.textPrimary,
+            textSecondary = palette.textSecondary,
+            resolveUrl = resolveUrl,
+            onPlaySong = onPlaySong,
+            onToggleLike = onToggleLike,
+            onAddToQueue = onAddToQueue,
+            onEditSong = onEditSong,
+            onDeleteSong = onDeleteSong,
+          )
         }
 
         // Worldwide Unlimited Mixes on Home (`0 KB` storage, 1-tap + Save to Library)
         item(key = "sec-home-world-header") {
           Column(modifier = Modifier.fillMaxWidth().padding(top = 20.dp, start = 18.dp, end = 18.dp, bottom = 6.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-              Icon(Icons.Rounded.Radio, contentDescription = null, tint = Color(0xFFFDA4AF), modifier = Modifier.size(16.dp))
-              Text("Worldwide Unlimited Mixes", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+              Icon(Icons.Rounded.Radio, contentDescription = null, tint = palette.accentSoft, modifier = Modifier.size(16.dp))
+              Text("Worldwide Unlimited Mixes", color = palette.textPrimary, fontSize = 18.sp, fontWeight = FontWeight.Bold)
             }
             Spacer(Modifier.height(8.dp))
             Row(
@@ -918,12 +865,12 @@ fun HomeScreen(
                 Box(
                   modifier = Modifier
                     .clip(CircleShape)
-                    .background(if (selected) RhythmRed else Color.White.copy(alpha = 0.08f))
-                    .border(1.dp, if (selected) RhythmRose else Color.White.copy(alpha = 0.14f), CircleShape)
+                    .background(if (selected) palette.accentStrong else palette.inactiveButtonFill)
+                    .border(1.dp, if (selected) palette.accent else palette.chipBorder, CircleShape)
                     .clickable { onSelectWorldCategory(catId) }
                     .padding(horizontal = 13.dp, vertical = 7.dp),
                 ) {
-                  Text(label, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                  Text(label, color = if (selected) palette.onAccent else palette.textPrimary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                 }
               }
             }
@@ -934,7 +881,7 @@ fun HomeScreen(
           item(key = "sec-home-world-loading") {
             Text(
               "Loading worldwide mix...",
-              color = Color.White.copy(alpha = 0.6f),
+              color = palette.textSecondary,
               fontSize = 12.sp,
               modifier = Modifier.padding(horizontal = 18.dp, vertical = 8.dp),
             )
@@ -952,7 +899,7 @@ fun HomeScreen(
             showLikePill = false,
             isSavedExternal = isDiscoverSongSaved(song, savedUrlSet, savedTitleSet),
             isSavingExternal = song.songKey in savingExternalKeys,
-            accentColor = themeColors.accent,
+            accentColor = palette.accent,
             artUrl = resolveUrl(song.imageUrl).takeIf { it.isNotBlank() },
             onPlay = { onPlaySong(song, homeWorldMix) },
             onToggleLike = {},
@@ -971,13 +918,13 @@ fun HomeScreen(
             Column(modifier = Modifier.weight(1f)) {
               Text(
                 text = "${activeCategory.label} Mix (${activePool.size})",
-                color = Color.White,
+                color = palette.textPrimary,
                 fontSize = 19.sp,
                 fontWeight = FontWeight.Bold,
               )
               Text(
                 text = "Curated mood wave",
-                color = Color.White.copy(alpha = 0.58f),
+                color = palette.textSecondary,
                 fontSize = 11.sp,
               )
             }
@@ -986,27 +933,27 @@ fun HomeScreen(
                 Row(
                   modifier = Modifier
                     .clip(CircleShape)
-                    .background(Brush.horizontalGradient(listOf(RhythmRed, RhythmRose)))
+                    .background(Brush.horizontalGradient(listOf(palette.accentStrong, palette.accent)))
                     .clickable { onPlaySong(activePool.first(), activePool) }
                     .padding(horizontal = 13.dp, vertical = 7.dp),
                   verticalAlignment = Alignment.CenterVertically,
                   horizontalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
-                  Icon(Icons.Rounded.PlayArrow, contentDescription = null, tint = Color.White, modifier = Modifier.size(15.dp))
-                  Text("Play All", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                  Icon(Icons.Rounded.PlayArrow, contentDescription = null, tint = palette.onAccent, modifier = Modifier.size(15.dp))
+                  Text("Play All", color = palette.onAccent, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                 }
                 Row(
                   modifier = Modifier
                     .clip(CircleShape)
-                    .background(Color.White.copy(alpha = 0.1f))
-                    .border(1.dp, Color.White.copy(alpha = 0.16f), CircleShape)
+                    .background(palette.inactiveButtonFill)
+                    .border(1.dp, palette.chipBorder, CircleShape)
                     .clickable { onPlaySong(activePool.random(), activePool) }
                     .padding(horizontal = 11.dp, vertical = 7.dp),
                   verticalAlignment = Alignment.CenterVertically,
                   horizontalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
-                  Icon(Icons.Rounded.Shuffle, contentDescription = null, tint = Color.White, modifier = Modifier.size(14.dp))
-                  Text("Shuffle", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                  Icon(Icons.Rounded.Shuffle, contentDescription = null, tint = palette.textPrimary, modifier = Modifier.size(14.dp))
+                  Text("Shuffle", color = palette.textPrimary, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
                 }
               }
             }
@@ -1021,7 +968,7 @@ fun HomeScreen(
             isLiked = key in likedIds,
             likeCount = likeCounts[key] ?: song.likesCount,
             canManage = !currentUserId.isNullOrBlank() && song.uploadedBy == currentUserId,
-            accentColor = themeColors.accent,
+            accentColor = palette.accent,
             artUrl = resolveUrl(song.imageUrl).takeIf { it.isNotBlank() },
             onPlay = { onPlaySong(song, activePool) },
             onToggleLike = { onToggleLike(song) },
@@ -1041,18 +988,19 @@ private fun HomeTopCircleButton(
   contentDescription: String,
   badgeCount: Int = 0,
   isActiveHighlight: Boolean = false,
-  highlightColor: Color = RhythmRose,
+  highlightColor: Color = RhythmTheme.accent,
   showDot: Boolean = false,
   onClick: () -> Unit,
 ) {
+  val palette = RhythmTheme
   Box(
     modifier = Modifier
       .size(38.dp)
       .clip(CircleShape)
-      .background(if (isActiveHighlight) highlightColor.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.1f))
+      .background(if (isActiveHighlight) highlightColor.copy(alpha = 0.22f) else palette.inactiveButtonFill)
       .border(
         width = 1.dp,
-        color = if (isActiveHighlight) highlightColor.copy(alpha = 0.72f) else Color.White.copy(alpha = 0.16f),
+        color = if (isActiveHighlight) highlightColor.copy(alpha = 0.72f) else palette.chipBorder,
         shape = CircleShape,
       )
       .clickable(onClick = onClick),
@@ -1061,7 +1009,7 @@ private fun HomeTopCircleButton(
     Icon(
       imageVector = icon,
       contentDescription = contentDescription,
-      tint = if (isActiveHighlight) highlightColor else Color.White,
+      tint = if (isActiveHighlight) highlightColor else palette.textPrimary,
       modifier = Modifier.size(18.dp),
     )
     if (badgeCount > 0) {
@@ -1070,12 +1018,12 @@ private fun HomeTopCircleButton(
           .align(Alignment.TopEnd)
           .padding(1.5.dp)
           .clip(CircleShape)
-          .background(RhythmRed)
+          .background(palette.accentStrong)
           .padding(horizontal = 4.dp, vertical = 0.5.dp),
       ) {
         Text(
           text = if (badgeCount > 99) "99" else badgeCount.toString(),
-          color = Color.White,
+          color = palette.onAccent,
           fontSize = 8.sp,
           fontWeight = FontWeight.Bold,
         )
@@ -1094,6 +1042,24 @@ private fun HomeTopCircleButton(
 }
 
 // ---- Search Screen (1:1 with music-visualizer.tsx L3866-4080) ----
+
+private data class DiscoverBentoCategory(
+  val title: String,
+  val subtitle: String,
+  val worldCategoryId: String?,
+  val searchQuery: String,
+  val startHex: Long,
+  val endHex: Long,
+)
+
+private val DISCOVER_CATEGORY_CARDS = listOf(
+  DiscoverBentoCategory("Trending Charts", "Global & viral right now", "trending", "", 0xFFE11D48, 0xFF9F1239),
+  DiscoverBentoCategory("India & 90s Hindi", "Evergreen & Bollywood", "hindi90s", "", 0xFFF59E0B, 0xFFB45309),
+  DiscoverBentoCategory("Punjabi Bangers", "High-energy bass drops", "punjabi", "", 0xFF3B82F6, 0xFF1D4ED8),
+  DiscoverBentoCategory("Odia Classics", "Regional favorites", "odia", "", 0xFF10B981, 0xFF047857),
+  DiscoverBentoCategory("International Hits", "Billboard & Pop radar", "english", "", 0xFF8B5CF6, 0xFF6D28D9),
+  DiscoverBentoCategory("Lo-Fi & Chill", "Focus & late-night vibe", "instrumental", "", 0xFF06B6D4, 0xFF0E7490),
+)
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -1123,7 +1089,9 @@ fun SearchScreen(
   onRemoveSearch: (String) -> Unit,
   onClearSearches: () -> Unit,
   onOpenVoiceAssistant: () -> Unit = {},
+  onStartMix: () -> Unit = {},
 ) {
+  val palette = RhythmTheme
   var query by rememberSaveable { mutableStateOf("") }
 
   LaunchedEffect(query, discoverCategory) {
@@ -1173,7 +1141,7 @@ fun SearchScreen(
     discoverResults.filter { "${it.cleanTitle.lowercase()}::${it.resolvedArtist.lowercase()}" !in localDedupeKeys }
   }
 
-  RhythmCrimsonBackdrop {
+  RhythmBackdrop {
     LazyColumn(
       modifier = Modifier.fillMaxSize().statusBarsPadding(),
       contentPadding = PaddingValues(top = 66.dp, bottom = 176.dp),
@@ -1185,22 +1153,36 @@ fun SearchScreen(
           verticalAlignment = Alignment.CenterVertically,
         ) {
           Column(modifier = Modifier.weight(1f)) {
-            Text("Discover & Search", color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.Bold)
-            Text("Find tracks by title, artist, language, or mood", color = Color.White.copy(alpha = 0.58f), fontSize = 12.sp)
+            Text("Discover & Search", color = palette.textPrimary, fontSize = 26.sp, fontWeight = FontWeight.Bold)
+            Text("Find tracks by title, artist, language, or mood", color = palette.textSecondary, fontSize = 12.sp)
           }
           if (allSongs.isNotEmpty()) {
-            Row(
-              modifier = Modifier
-                .clip(CircleShape)
-                .background(Color.White.copy(alpha = 0.09f))
-                .border(1.dp, Color.White.copy(alpha = 0.16f), CircleShape)
-                .clickable { onPlaySong(allSongs.random(), allSongs) }
-                .padding(horizontal = 12.dp, vertical = 8.dp),
-              verticalAlignment = Alignment.CenterVertically,
-              horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-              Icon(Icons.Rounded.Shuffle, contentDescription = null, tint = Color(0xFFFDA4AF), modifier = Modifier.size(15.dp))
-              Text("Surprise Mix", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+              Row(
+                modifier = Modifier
+                  .clip(CircleShape)
+                  .background(Brush.horizontalGradient(listOf(palette.accentStrong, palette.accent)))
+                  .clickable(onClick = onStartMix)
+                  .padding(horizontal = 11.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+              ) {
+                Icon(Icons.Rounded.Bolt, contentDescription = "Instant Mix", tint = palette.onAccent, modifier = Modifier.size(14.dp))
+                Text("Mix", color = palette.onAccent, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+              }
+              Row(
+                modifier = Modifier
+                  .clip(CircleShape)
+                  .background(palette.inactiveButtonFill)
+                  .border(1.dp, palette.chipBorder, CircleShape)
+                  .clickable { onPlaySong(allSongs.random(), allSongs) }
+                  .padding(horizontal = 11.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+              ) {
+                Icon(Icons.Rounded.Shuffle, contentDescription = null, tint = palette.accent, modifier = Modifier.size(14.dp))
+                Text("Surprise", color = palette.textPrimary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+              }
             }
           }
         }
@@ -1210,32 +1192,83 @@ fun SearchScreen(
         OutlinedTextField(
           value = query,
           onValueChange = { query = it },
-          placeholder = { Text("Search songs, artists, or any lyric line...", color = Color.White.copy(alpha = 0.55f)) },
-          leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, tint = Color.White.copy(alpha = 0.7f)) },
+          placeholder = { Text("Search songs, artists, or any lyric line...", color = palette.textSecondary) },
+          leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, tint = palette.textSecondary) },
           trailingIcon = {
             Row(verticalAlignment = Alignment.CenterVertically) {
               if (query.isNotEmpty()) {
                 IconButton(onClick = { query = "" }) {
-                  Icon(Icons.Rounded.Clear, contentDescription = "Clear", tint = Color.White)
+                  Icon(Icons.Rounded.Clear, contentDescription = "Clear", tint = palette.textPrimary)
                 }
               }
               IconButton(onClick = onOpenVoiceAssistant) {
-                Icon(Icons.Rounded.Mic, contentDescription = "Voice Search", tint = RhythmRose)
+                Icon(Icons.Rounded.Mic, contentDescription = "Voice Search", tint = palette.accent)
               }
             }
           },
           singleLine = true,
           shape = CircleShape,
           colors = OutlinedTextFieldDefaults.colors(
-            focusedBorderColor = RhythmRose,
-            unfocusedBorderColor = Color.White.copy(alpha = 0.16f),
-            focusedContainerColor = Color(0xB3160208),
-            unfocusedContainerColor = Color(0xB3160208),
-            focusedTextColor = Color.White,
-            unfocusedTextColor = Color.White,
+            focusedBorderColor = palette.accent,
+            unfocusedBorderColor = palette.chipBorder,
+            focusedContainerColor = palette.searchFieldBg,
+            unfocusedContainerColor = palette.searchFieldBg,
+            focusedTextColor = palette.textPrimary,
+            unfocusedTextColor = palette.textPrimary,
           ),
           modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 6.dp),
         )
+      }
+
+      if (query.isBlank()) {
+        item(key = "discover-bento-grid") {
+          Column(
+            modifier = Modifier
+              .fillMaxWidth()
+              .padding(horizontal = 18.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+          ) {
+            Text("BROWSE MOODS & CHARTS", color = palette.textSecondary, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.7.sp)
+            DISCOVER_CATEGORY_CARDS.chunked(2).forEach { pair ->
+              Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                pair.forEach { card ->
+                  val selected = card.worldCategoryId != null && discoverCategory == card.worldCategoryId
+                  Box(
+                    modifier = Modifier
+                      .weight(1f)
+                      .clip(RoundedCornerShape(18.dp))
+                      .background(
+                        Brush.linearGradient(
+                          listOf(
+                            Color(card.startHex).copy(alpha = if (palette.isDark) 0.34f else 0.16f),
+                            Color(card.endHex).copy(alpha = if (palette.isDark) 0.56f else 0.08f),
+                          ),
+                        ),
+                      )
+                      .border(
+                        width = if (selected) 1.4.dp else 1.dp,
+                        color = if (selected) palette.accent else palette.rowBorder,
+                        shape = RoundedCornerShape(18.dp),
+                      )
+                      .clickable {
+                        if (card.worldCategoryId != null) {
+                          onQueryUnlimited("", card.worldCategoryId)
+                        } else {
+                          query = card.searchQuery
+                        }
+                      }
+                      .padding(horizontal = 13.dp, vertical = 11.dp),
+                  ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                      Text(card.title, color = palette.textPrimary, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                      Text(card.subtitle, color = palette.textSecondary, fontSize = 10.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
       }
 
       if (suggestionChips.isNotEmpty()) {
@@ -1248,15 +1281,15 @@ fun SearchScreen(
             suggestionChips.forEach { (label, count) ->
               val active = query.trim().equals(label, true)
               val bg = if (active) {
-                Brush.horizontalGradient(listOf(RhythmRed, RhythmRose))
+                Brush.horizontalGradient(listOf(palette.accentStrong, palette.accent))
               } else {
-                Brush.horizontalGradient(listOf(Color.White.copy(alpha = 0.08f), Color.White.copy(alpha = 0.08f)))
+                Brush.horizontalGradient(listOf(palette.inactiveButtonFill, palette.inactiveButtonFill))
               }
               Row(
                 modifier = Modifier
                   .clip(CircleShape)
                   .background(bg)
-                  .border(1.dp, Color.White.copy(alpha = 0.14f), CircleShape)
+                  .border(1.dp, if (active) palette.accent else palette.chipBorder, CircleShape)
                   .clickable {
                     if (active) query = "" else { query = label; onRecordSearch(label) }
                   }
@@ -1264,8 +1297,8 @@ fun SearchScreen(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
               ) {
-                Text(label, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                Text(count.toString(), color = Color.White.copy(alpha = 0.68f), fontSize = 10.sp)
+                Text(label, color = if (active) palette.onAccent else palette.textPrimary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                Text(count.toString(), color = if (active) palette.onAccent.copy(alpha = 0.78f) else palette.textSecondary, fontSize = 10.sp)
               }
             }
           }
@@ -1276,10 +1309,10 @@ fun SearchScreen(
         item(key = "recent-searches") {
           Column(modifier = Modifier.padding(horizontal = 18.dp, vertical = 8.dp)) {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-              Text("RECENT SEARCHES", color = Color.White.copy(alpha = 0.72f), fontSize = 12.sp, fontWeight = FontWeight.Bold)
+              Text("RECENT SEARCHES", color = palette.textSecondary, fontSize = 12.sp, fontWeight = FontWeight.Bold)
               Text(
                 text = "Clear all",
-                color = Color.White.copy(alpha = 0.52f),
+                color = palette.textMuted,
                 fontSize = 12.sp,
                 modifier = Modifier.clickable(onClick = onClearSearches),
               )
@@ -1290,18 +1323,18 @@ fun SearchScreen(
                 Row(
                   modifier = Modifier
                     .clip(CircleShape)
-                    .background(Color.White.copy(alpha = 0.08f))
-                    .border(1.dp, Color.White.copy(alpha = 0.12f), CircleShape)
+                    .background(palette.inactiveButtonFill)
+                    .border(1.dp, palette.chipBorder, CircleShape)
                     .clickable { query = term }
                     .padding(start = 12.dp, end = 6.dp, top = 5.dp, bottom = 5.dp),
                   verticalAlignment = Alignment.CenterVertically,
                   horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                  Text(term, color = Color.White, fontSize = 12.sp)
+                  Text(term, color = palette.textPrimary, fontSize = 12.sp)
                   Icon(
                     Icons.Rounded.Clear,
                     contentDescription = "Remove",
-                    tint = Color.White.copy(alpha = 0.55f),
+                    tint = palette.textSecondary,
                     modifier = Modifier.size(15.dp).clickable { onRemoveSearch(term) },
                   )
                 }
@@ -1314,15 +1347,15 @@ fun SearchScreen(
       if (query.isBlank() && topArtists.isNotEmpty()) {
         item(key = "top-artists") {
           Column(modifier = Modifier.padding(horizontal = 18.dp, vertical = 8.dp)) {
-            Text("SUGGESTED ARTISTS", color = Color.White.copy(alpha = 0.72f), fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            Text("SUGGESTED ARTISTS", color = palette.textSecondary, fontSize = 12.sp, fontWeight = FontWeight.Bold)
             Spacer(Modifier.height(8.dp))
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
               topArtists.forEach { (artist, count) ->
                 Row(
                   modifier = Modifier
                     .clip(RoundedCornerShape(16.dp))
-                    .background(Color.White.copy(alpha = 0.06f))
-                    .border(1.dp, Color.White.copy(alpha = 0.1f), RoundedCornerShape(16.dp))
+                    .background(palette.rowSurface)
+                    .border(1.dp, palette.rowBorder, RoundedCornerShape(16.dp))
                     .clickable {
                       onRecordSearch(artist)
                       onOpenArtist(artist, null, null)
@@ -1330,8 +1363,8 @@ fun SearchScreen(
                     .padding(horizontal = 12.dp, vertical = 7.dp),
                   horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                  Text(artist, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                  Text("$count", color = Color.White.copy(alpha = 0.5f), fontSize = 11.sp)
+                  Text(artist, color = palette.textPrimary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                  Text("$count", color = palette.textSecondary, fontSize = 11.sp)
                 }
               }
             }
@@ -1348,13 +1381,13 @@ fun SearchScreen(
           ) {
             Text(
               text = "ARTISTS",
-              color = Color.White.copy(alpha = 0.72f),
+              color = palette.textSecondary,
               fontSize = 12.sp,
               fontWeight = FontWeight.Bold,
               letterSpacing = 0.8.sp,
             )
             if (isSearchingArtists) {
-              Text("Matching...", color = Color.White.copy(alpha = 0.52f), fontSize = 11.sp)
+              Text("Matching...", color = palette.textMuted, fontSize = 11.sp)
             }
           }
         }
@@ -1365,8 +1398,8 @@ fun SearchScreen(
               .fillMaxWidth()
               .padding(horizontal = 18.dp, vertical = 5.dp)
               .clip(RoundedCornerShape(18.dp))
-              .background(themeColors.accent.copy(alpha = 0.1f))
-              .border(0.75.dp, themeColors.accent.copy(alpha = 0.28f), RoundedCornerShape(18.dp))
+              .background(palette.accent.copy(alpha = if (palette.isDark) 0.10f else 0.08f))
+              .border(0.75.dp, palette.accent.copy(alpha = 0.28f), RoundedCornerShape(18.dp))
               .clickable {
                 onRecordSearch(artist.name)
                 onOpenArtist(artist.name, artist.id, artist.imageUrl)
@@ -1378,18 +1411,18 @@ fun SearchScreen(
             RhythmArtwork(
               imageUrl = artist.imageUrl?.takeIf { it.isNotBlank() },
               title = artist.name,
-              accentColor = themeColors.accent,
+              accentColor = palette.accent,
               decodeSizePx = 220,
               modifier = Modifier
                 .size(52.dp)
                 .clip(CircleShape)
-                .border(1.dp, themeColors.accent.copy(alpha = 0.45f), CircleShape),
+                .border(1.dp, palette.accent.copy(alpha = 0.45f), CircleShape),
             )
             Column(modifier = Modifier.weight(1f)) {
               Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                Text(artist.name, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                Text(artist.name, color = palette.textPrimary, fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
                 if (artist.isVerified) {
-                  Icon(Icons.Rounded.Verified, contentDescription = "Verified", tint = themeColors.accent, modifier = Modifier.size(15.dp))
+                  Icon(Icons.Rounded.Verified, contentDescription = "Verified", tint = palette.accent, modifier = Modifier.size(15.dp))
                 }
               }
               val meta = buildList {
@@ -1399,9 +1432,9 @@ fun SearchScreen(
                 if (lst.isNotBlank()) add("$lst listeners")
                 if (isEmpty()) add(artist.subtitle.ifBlank { "Artist" })
               }.joinToString(" · ")
-              Text(meta, color = Color.White.copy(alpha = 0.62f), fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+              Text(meta, color = palette.textSecondary, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = "Open artist", tint = themeColors.accent)
+            Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = "Open artist", tint = palette.accent)
           }
         }
       }
@@ -1410,8 +1443,8 @@ fun SearchScreen(
         item(key = "world-mix-header") {
           Column(modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-              Icon(Icons.Rounded.Radio, contentDescription = null, tint = Color(0xFFFDA4AF), modifier = Modifier.size(16.dp))
-              Text("Unlimited Worldwide Catalog", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+              Icon(Icons.Rounded.Radio, contentDescription = null, tint = palette.accentSoft, modifier = Modifier.size(16.dp))
+              Text("Unlimited Worldwide Catalog", color = palette.textPrimary, fontSize = 17.sp, fontWeight = FontWeight.Bold)
             }
             Spacer(Modifier.height(8.dp))
             Row(
@@ -1423,12 +1456,12 @@ fun SearchScreen(
                 Box(
                   modifier = Modifier
                     .clip(CircleShape)
-                    .background(if (selected) RhythmRed else Color.White.copy(alpha = 0.08f))
-                    .border(1.dp, if (selected) RhythmRose else Color.White.copy(alpha = 0.14f), CircleShape)
+                    .background(if (selected) palette.accentStrong else palette.inactiveButtonFill)
+                    .border(1.dp, if (selected) palette.accent else palette.chipBorder, CircleShape)
                     .clickable { onQueryUnlimited("", catId) }
                     .padding(horizontal = 14.dp, vertical = 7.dp),
                 ) {
-                  Text(label, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                  Text(label, color = if (selected) palette.onAccent else palette.textPrimary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                 }
               }
             }
@@ -1439,7 +1472,7 @@ fun SearchScreen(
           item(key = "world-loading") {
             Text(
               "Loading worldwide tracks...",
-              color = Color.White.copy(alpha = 0.6f),
+              color = palette.textSecondary,
               fontSize = 12.sp,
               modifier = Modifier.padding(horizontal = 18.dp, vertical = 8.dp),
             )
@@ -1457,7 +1490,7 @@ fun SearchScreen(
             showLikePill = false,
             isSavedExternal = isDiscoverSongSaved(song, savedUrlSet, savedTitleSet),
             isSavingExternal = song.songKey in savingExternalKeys,
-            accentColor = themeColors.accent,
+            accentColor = palette.accent,
             artUrl = resolveUrl(song.imageUrl).takeIf { it.isNotBlank() },
             onPlay = { onPlaySong(song, discoverResults) },
             onToggleLike = {},
@@ -1480,7 +1513,7 @@ fun SearchScreen(
           savedUrlSet = savedUrlSet,
           savedTitleSet = savedTitleSet,
           savingExternalKeys = savingExternalKeys,
-          accentColor = themeColors.accent,
+          accentColor = palette.accent,
           resolveUrl = resolveUrl,
           onPlaySong = { song ->
             onRecordSearch(query)
@@ -1495,7 +1528,7 @@ fun SearchScreen(
           val totalMatches = if (query.isBlank()) filtered.size else filtered.size + externalMatches.size
           Text(
             text = if (query.isBlank()) "Suggested from Library" else "Library Matches (${filtered.size}) • Worldwide ($totalMatches)",
-            color = Color.White,
+            color = palette.textPrimary,
             fontSize = 16.sp,
             fontWeight = FontWeight.Bold,
             modifier = Modifier.padding(start = 18.dp, end = 18.dp, top = 14.dp, bottom = 6.dp),
@@ -1512,7 +1545,7 @@ fun SearchScreen(
             likeCount = likeCounts[key] ?: song.likesCount,
             canManage = false,
             showLikePill = !song.isExternal,
-            accentColor = themeColors.accent,
+            accentColor = palette.accent,
             artUrl = resolveUrl(song.imageUrl).takeIf { it.isNotBlank() },
             onPlay = {
               if (query.isNotBlank()) onRecordSearch(query)
@@ -1535,7 +1568,7 @@ fun SearchScreen(
           savedUrlSet = savedUrlSet,
           savedTitleSet = savedTitleSet,
           savingExternalKeys = savingExternalKeys,
-          accentColor = themeColors.accent,
+          accentColor = palette.accent,
           resolveUrl = resolveUrl,
           onPlaySong = { song ->
             onRecordSearch(query)
@@ -1565,6 +1598,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.renderWorldwideSearch
   onSaveExternalTrack: (SongDto) -> Unit,
 ) {
   item(key = "world-search-header") {
+    val palette = RhythmTheme
     Row(
       modifier = Modifier.fillMaxWidth().padding(start = 18.dp, end = 18.dp, top = topPaddingDp.dp, bottom = 6.dp),
       horizontalArrangement = Arrangement.SpaceBetween,
@@ -1572,12 +1606,12 @@ private fun androidx.compose.foundation.lazy.LazyListScope.renderWorldwideSearch
     ) {
       Text(
         headerText,
-        color = Color(0xFFFDA4AF),
+        color = palette.accentSoft,
         fontSize = 14.sp,
         fontWeight = FontWeight.Bold,
       )
       if (isDiscoverLoading) {
-        Text(searchingLabel, color = Color.White.copy(alpha = 0.58f), fontSize = 11.sp)
+        Text(searchingLabel, color = palette.textSecondary, fontSize = 11.sp)
       }
     }
   }
@@ -1654,7 +1688,8 @@ fun LibraryScreen(
     }
   }
 
-  RhythmCrimsonBackdrop {
+  val palette = RhythmTheme
+  RhythmBackdrop {
     LazyColumn(
       modifier = Modifier.fillMaxSize().statusBarsPadding(),
       contentPadding = PaddingValues(top = 66.dp, bottom = 176.dp),
@@ -1666,16 +1701,16 @@ fun LibraryScreen(
               modifier = Modifier
                 .size(38.dp)
                 .clip(CircleShape)
-                .background(Color.White.copy(alpha = 0.08f))
-                .border(1.dp, Color.White.copy(alpha = 0.16f), CircleShape)
+                .background(palette.inactiveButtonFill)
+                .border(1.dp, palette.chipBorder, CircleShape)
                 .clickable(onClick = onBackHome),
               contentAlignment = Alignment.Center,
             ) {
-              Icon(Icons.AutoMirrored.Rounded.KeyboardArrowLeft, contentDescription = "Back", tint = Color.White)
+              Icon(Icons.AutoMirrored.Rounded.KeyboardArrowLeft, contentDescription = "Back", tint = palette.textPrimary)
             }
             Column(modifier = Modifier.weight(1f)) {
-              Text("Your Library", color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.Bold)
-              Text("Favorites, offline studio, uploads & followed artists", color = Color.White.copy(alpha = 0.58f), fontSize = 12.sp)
+              Text("Your Library", color = palette.textPrimary, fontSize = 26.sp, fontWeight = FontWeight.Bold)
+              Text("Favorites, offline studio, uploads & followed artists", color = palette.textSecondary, fontSize = 12.sp)
             }
           }
 
@@ -1686,8 +1721,8 @@ fun LibraryScreen(
             Row(
               modifier = Modifier
                 .clip(CircleShape)
-                .background(Color.White.copy(alpha = 0.09f))
-                .border(1.dp, Color.White.copy(alpha = 0.16f), CircleShape)
+                .background(palette.inactiveButtonFill)
+                .border(1.dp, palette.chipBorder, CircleShape)
                 .clickable {
                   val pool = allPersonal.ifEmpty { songs }
                   if (pool.isNotEmpty()) onPlaySong(pool.random(), pool)
@@ -1696,24 +1731,24 @@ fun LibraryScreen(
               verticalAlignment = Alignment.CenterVertically,
               horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-              Icon(Icons.Rounded.Shuffle, contentDescription = null, tint = Color(0xFFFDA4AF), modifier = Modifier.size(16.dp))
-              Text("Shuffle Studio", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+              Icon(Icons.Rounded.Shuffle, contentDescription = null, tint = palette.accentSoft, modifier = Modifier.size(16.dp))
+              Text("Shuffle Studio", color = palette.textPrimary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
             }
 
             Row(
               modifier = Modifier
                 .clip(CircleShape)
-                .background(Color.White.copy(alpha = 0.09f))
-                .border(1.dp, Color.White.copy(alpha = 0.16f), CircleShape)
+                .background(palette.inactiveButtonFill)
+                .border(1.dp, palette.chipBorder, CircleShape)
                 .clickable(onClick = onOpenDownloads)
                 .padding(horizontal = 14.dp, vertical = 9.dp),
               verticalAlignment = Alignment.CenterVertically,
               horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-              Icon(Icons.Rounded.Download, contentDescription = null, tint = Color(0xFFFDA4AF), modifier = Modifier.size(16.dp))
+              Icon(Icons.Rounded.Download, contentDescription = null, tint = palette.accentSoft, modifier = Modifier.size(16.dp))
               Text(
                 text = if (downloadedCount > 0) "Downloads ($downloadedCount)" else "Downloads",
-                color = Color.White,
+                color = palette.textPrimary,
                 fontSize = 12.sp,
                 fontWeight = FontWeight.SemiBold,
               )
@@ -1722,21 +1757,25 @@ fun LibraryScreen(
             Row(
               modifier = Modifier
                 .clip(CircleShape)
-                .background(Brush.horizontalGradient(listOf(RhythmRed, RhythmRose)))
+                .background(Brush.horizontalGradient(listOf(palette.accentStrong, palette.accent)))
                 .clickable(onClick = onOpenCreate)
                 .padding(horizontal = 16.dp, vertical = 9.dp),
               verticalAlignment = Alignment.CenterVertically,
               horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-              Icon(Icons.Rounded.AddCircle, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
-              Text("Add Song", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+              Icon(Icons.Rounded.AddCircle, contentDescription = null, tint = palette.onAccent, modifier = Modifier.size(16.dp))
+              Text("Add Song", color = palette.onAccent, fontSize = 12.sp, fontWeight = FontWeight.Bold)
             }
           }
         }
       }
 
-      // 2x2 Bento Collection Grid matching `music-visualizer.tsx` L4192
+      // 2x2 Bento Collection Grid powered by RhythmTheme.bentoPalettes
       item(key = "lib-bento") {
+        val b0 = palette.bentoPalettes[0]
+        val b1 = palette.bentoPalettes[1]
+        val b2 = palette.bentoPalettes[2]
+        val b3 = palette.bentoPalettes[3]
         Column(
           modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 8.dp),
           verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -1747,9 +1786,10 @@ fun LibraryScreen(
               subtitle = "${likedList.size} saved",
               badge = null,
               icon = Icons.Rounded.Favorite,
-              iconTint = RhythmHeart,
+              iconTint = b0.iconTint,
               selected = activeFilter == LibraryFilter.LIKED,
-              gradient = listOf(Color(0x55E11D48), Color(0x664C0519)),
+              gradient = listOf(b0.startBg, b0.endBg),
+              defaultBorder = b0.border,
               onClick = { onSelectFilter(LibraryFilter.LIKED) },
               modifier = Modifier.weight(1f),
             )
@@ -1758,9 +1798,10 @@ fun LibraryScreen(
               subtitle = "${uploads.size} uploaded",
               badge = if (currentUserId != null) "Cloud" else "Sign In",
               icon = Icons.Rounded.Storage,
-              iconTint = Color(0xFFFCA5A5),
+              iconTint = b1.iconTint,
               selected = activeFilter == LibraryFilter.UPLOADS,
-              gradient = listOf(Color(0x45DC2626), Color(0x40180207)),
+              gradient = listOf(b1.startBg, b1.endBg),
+              defaultBorder = b1.border,
               onClick = { onSelectFilter(LibraryFilter.UPLOADS) },
               modifier = Modifier.weight(1f),
             )
@@ -1771,9 +1812,10 @@ fun LibraryScreen(
               subtitle = "${localSongs.size} offline",
               badge = "Offline",
               icon = Icons.Rounded.Album,
-              iconTint = Color(0xFFFCD34D),
+              iconTint = b2.iconTint,
               selected = activeFilter == LibraryFilter.LOCAL,
-              gradient = listOf(Color(0x3DF59E0B), Color(0x45180207)),
+              gradient = listOf(b2.startBg, b2.endBg),
+              defaultBorder = b2.border,
               onClick = {
                 if (localSongs.isEmpty()) picker.launch(arrayOf("audio/*")) else onSelectFilter(LibraryFilter.LOCAL)
               },
@@ -1784,9 +1826,10 @@ fun LibraryScreen(
               subtitle = "${recentSongs.size} played",
               badge = "History",
               icon = Icons.Rounded.History,
-              iconTint = Color(0xFFFECDD3),
+              iconTint = b3.iconTint,
               selected = activeFilter == LibraryFilter.RECENT,
-              gradient = listOf(Color(0x38F43F5E), Color(0x45180207)),
+              gradient = listOf(b3.startBg, b3.endBg),
+              defaultBorder = b3.border,
               onClick = { onSelectFilter(LibraryFilter.RECENT) },
               modifier = Modifier.weight(1f),
             )
@@ -1801,11 +1844,11 @@ fun LibraryScreen(
             .fillMaxWidth()
             .padding(horizontal = 18.dp, vertical = 10.dp)
             .clip(RoundedCornerShape(24.dp))
-            .background(Color.White.copy(alpha = 0.05f)),
+            .background(palette.rowSurface),
         ) {
           Canvas(modifier = Modifier.matchParentSize()) {
             drawRoundRect(
-              color = Color.White.copy(alpha = 0.25f),
+              color = palette.textPrimary.copy(alpha = 0.25f),
               style = Stroke(
                 width = 1.4.dp.toPx(),
                 pathEffect = PathEffect.dashPathEffect(floatArrayOf(14f, 10f), 0f),
@@ -1819,36 +1862,36 @@ fun LibraryScreen(
                 modifier = Modifier
                   .size(42.dp)
                   .clip(RoundedCornerShape(14.dp))
-                  .background(RhythmRed.copy(alpha = 0.22f))
-                  .border(1.dp, RhythmRose.copy(alpha = 0.35f), RoundedCornerShape(14.dp)),
+                  .background(palette.softBadgeBg)
+                  .border(1.dp, palette.softBadgeBorder, RoundedCornerShape(14.dp)),
                 contentAlignment = Alignment.Center,
               ) {
-                Icon(Icons.Rounded.FolderOpen, contentDescription = null, tint = Color(0xFFFDA4AF))
+                Icon(Icons.Rounded.FolderOpen, contentDescription = null, tint = palette.accentSoft)
               }
               Column {
-                Text("Instant Offline Audio Studio", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-                Text("Import MP3, WAV, or FLAC files right into 8D & EQ engine", color = Color.White.copy(alpha = 0.62f), fontSize = 11.sp)
+                Text("Instant Offline Audio Studio", color = palette.textPrimary, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                Text("Import MP3, WAV, or FLAC files right into 8D & EQ engine", color = palette.textSecondary, fontSize = 11.sp)
               }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
               Box(
                 modifier = Modifier
                   .clip(CircleShape)
-                  .background(Color.White.copy(alpha = 0.1f))
-                  .border(1.dp, Color.White.copy(alpha = 0.16f), CircleShape)
+                  .background(palette.inactiveButtonFill)
+                  .border(1.dp, palette.chipBorder, CircleShape)
                   .clickable { picker.launch(arrayOf("audio/*")) }
                   .padding(horizontal = 14.dp, vertical = 8.dp),
               ) {
-                Text("Browse Device", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                Text("Browse Device", color = palette.textPrimary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
               }
               Box(
                 modifier = Modifier
                   .clip(CircleShape)
-                  .background(Brush.horizontalGradient(listOf(RhythmRed, RhythmRose)))
+                  .background(Brush.horizontalGradient(listOf(palette.accentStrong, palette.accent)))
                   .clickable(onClick = onOpenCreate)
                   .padding(horizontal = 14.dp, vertical = 8.dp),
               ) {
-                Text("Save to Cloud", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                Text("Save to Cloud", color = palette.onAccent, fontSize = 12.sp, fontWeight = FontWeight.Bold)
               }
             }
           }
@@ -1859,8 +1902,8 @@ fun LibraryScreen(
         item(key = "lib-followed") {
           Column(modifier = Modifier.padding(horizontal = 18.dp, vertical = 6.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-              Icon(Icons.Rounded.Headphones, contentDescription = null, tint = Color(0xFFFDA4AF), modifier = Modifier.size(16.dp))
-              Text("FOLLOWING (${followedArtists.size})", color = Color.White.copy(alpha = 0.72f), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+              Icon(Icons.Rounded.Headphones, contentDescription = null, tint = palette.accentSoft, modifier = Modifier.size(16.dp))
+              Text("FOLLOWING (${followedArtists.size})", color = palette.textSecondary, fontSize = 11.sp, fontWeight = FontWeight.Bold)
             }
             Spacer(Modifier.height(8.dp))
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1868,12 +1911,12 @@ fun LibraryScreen(
                 Box(
                   modifier = Modifier
                     .clip(CircleShape)
-                    .background(Color.White.copy(alpha = 0.09f))
-                    .border(1.dp, Color.White.copy(alpha = 0.15f), CircleShape)
+                    .background(palette.inactiveButtonFill)
+                    .border(1.dp, palette.chipBorder, CircleShape)
                     .clickable { onOpenArtist(artist) }
                     .padding(horizontal = 12.dp, vertical = 6.dp),
                 ) {
-                  Text(artist, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                  Text(artist, color = palette.textPrimary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                 }
               }
             }
@@ -1892,19 +1935,19 @@ fun LibraryScreen(
           LibraryFilter.entries.forEach { filter ->
             val active = filter == activeFilter
             val bg = if (active) {
-              Brush.horizontalGradient(listOf(RhythmRed, RhythmRose))
+              Brush.horizontalGradient(listOf(palette.accentStrong, palette.accent))
             } else {
-              Brush.horizontalGradient(listOf(Color.White.copy(alpha = 0.08f), Color.White.copy(alpha = 0.08f)))
+              Brush.horizontalGradient(listOf(palette.inactiveButtonFill, palette.inactiveButtonFill))
             }
             Box(
               modifier = Modifier
                 .clip(CircleShape)
                 .background(bg)
-                .border(1.dp, Color.White.copy(alpha = 0.14f), CircleShape)
+                .border(1.dp, if (active) palette.accent else palette.chipBorder, CircleShape)
                 .clickable { onSelectFilter(filter) }
                 .padding(horizontal = 14.dp, vertical = 7.dp),
             ) {
-              Text(filter.label, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+              Text(filter.label, color = if (active) palette.onAccent else palette.textPrimary, fontSize = 12.sp, fontWeight = FontWeight.Bold)
             }
           }
         }
@@ -1920,7 +1963,7 @@ fun LibraryScreen(
           likeCount = likeCounts[key] ?: song.likesCount,
           canManage = song.isLocal || (!currentUserId.isNullOrBlank() && song.uploadedBy == currentUserId),
           showLikePill = true,
-          accentColor = themeColors.accent,
+          accentColor = palette.accent,
           artUrl = resolveUrl(song.imageUrl).takeIf { it.isNotBlank() },
           onPlay = { onPlaySong(song, displayed) },
           onToggleLike = { onToggleLike(song) },
@@ -1942,16 +1985,18 @@ private fun LibraryBentoCard(
   iconTint: Color,
   selected: Boolean,
   gradient: List<Color>,
+  defaultBorder: Color,
   onClick: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
+  val palette = RhythmTheme
   Column(
     modifier = modifier
       .clip(RoundedCornerShape(24.dp))
       .background(Brush.linearGradient(gradient))
       .border(
-        width = 1.dp,
-        color = if (selected) RhythmRose.copy(alpha = 0.65f) else Color.White.copy(alpha = 0.14f),
+        width = if (selected) 1.3.dp else 1.dp,
+        color = if (selected) palette.accent.copy(alpha = 0.72f) else defaultBorder,
         shape = RoundedCornerShape(24.dp),
       )
       .clickable(onClick = onClick)
@@ -1962,8 +2007,8 @@ private fun LibraryBentoCard(
         modifier = Modifier
           .size(38.dp)
           .clip(RoundedCornerShape(14.dp))
-          .background(Color.White.copy(alpha = 0.12f))
-          .border(1.dp, Color.White.copy(alpha = 0.2f), RoundedCornerShape(14.dp)),
+          .background(palette.inactiveButtonFill)
+          .border(1.dp, palette.chipBorder, RoundedCornerShape(14.dp)),
         contentAlignment = Alignment.Center,
       ) {
         Icon(icon, contentDescription = null, tint = iconTint, modifier = Modifier.size(19.dp))
@@ -1972,16 +2017,16 @@ private fun LibraryBentoCard(
         Box(
           modifier = Modifier
             .clip(CircleShape)
-            .background(Color.White.copy(alpha = 0.12f))
+            .background(palette.inactiveButtonFill)
             .padding(horizontal = 8.dp, vertical = 2.dp),
         ) {
-          Text(badge, color = Color.White.copy(alpha = 0.8f), fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
+          Text(badge, color = palette.textSecondary, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
         }
       }
     }
     Spacer(Modifier.height(12.dp))
-    Text(title, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-    Text(subtitle, color = Color.White.copy(alpha = 0.62f), fontSize = 11.sp)
+    Text(title, color = palette.textPrimary, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+    Text(subtitle, color = palette.textSecondary, fontSize = 11.sp)
   }
 }
 
@@ -2000,9 +2045,10 @@ fun LikedScreen(
   onToggleLike: (SongDto) -> Unit,
   onDiscoverHome: () -> Unit,
 ) {
+  val palette = RhythmTheme
   val likedSongs = remember(songs, likedIds) { songs.filter { it.songKey in likedIds } }
 
-  RhythmCrimsonBackdrop {
+  RhythmBackdrop {
     LazyColumn(
       modifier = Modifier.fillMaxSize().statusBarsPadding(),
       contentPadding = PaddingValues(top = 66.dp, bottom = 176.dp),
@@ -2014,21 +2060,21 @@ fun LikedScreen(
           verticalAlignment = Alignment.CenterVertically,
         ) {
           Column {
-            Text("Liked Songs", color = Color.White, fontSize = 28.sp, fontWeight = FontWeight.Black)
-            Text("${likedSongs.size} favorite tracks", color = Color.White.copy(alpha = 0.66f), fontSize = 12.sp)
+            Text("Liked Songs", color = palette.textPrimary, fontSize = 28.sp, fontWeight = FontWeight.Black)
+            Text("${likedSongs.size} favorite tracks", color = palette.textSecondary, fontSize = 12.sp)
           }
           if (likedSongs.isNotEmpty()) {
             Row(
               modifier = Modifier
                 .clip(CircleShape)
-                .background(Brush.horizontalGradient(listOf(RhythmRed, RhythmRose)))
+                .background(Brush.horizontalGradient(listOf(palette.accentStrong, palette.accent)))
                 .clickable { onPlaySong(likedSongs.random(), likedSongs) }
                 .padding(horizontal = 16.dp, vertical = 9.dp),
               verticalAlignment = Alignment.CenterVertically,
               horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-              Icon(Icons.Rounded.Shuffle, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
-              Text("Shuffle Play", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+              Icon(Icons.Rounded.Shuffle, contentDescription = null, tint = palette.onAccent, modifier = Modifier.size(16.dp))
+              Text("Shuffle Play", color = palette.onAccent, fontSize = 12.sp, fontWeight = FontWeight.Bold)
             }
           }
         }
@@ -2041,23 +2087,23 @@ fun LikedScreen(
               .fillMaxWidth()
               .padding(horizontal = 18.dp, vertical = 20.dp)
               .clip(RoundedCornerShape(24.dp))
-              .background(Color.White.copy(alpha = 0.06f))
-              .border(1.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(24.dp))
+              .background(palette.cardContainer)
+              .border(1.dp, palette.rowBorder, RoundedCornerShape(24.dp))
               .padding(28.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
           ) {
-            Icon(Icons.Rounded.Favorite, contentDescription = null, tint = RhythmHeart, modifier = Modifier.size(42.dp))
+            Icon(Icons.Rounded.Favorite, contentDescription = null, tint = palette.heart, modifier = Modifier.size(42.dp))
             Spacer(Modifier.height(10.dp))
-            Text("You haven't liked any songs yet.", color = Color.White.copy(alpha = 0.72f), fontSize = 14.sp)
+            Text("You haven't liked any songs yet.", color = palette.textSecondary, fontSize = 14.sp)
             Spacer(Modifier.height(14.dp))
             Box(
               modifier = Modifier
                 .clip(CircleShape)
-                .background(Brush.horizontalGradient(listOf(RhythmRed, RhythmRose)))
+                .background(Brush.horizontalGradient(listOf(palette.accentStrong, palette.accent)))
                 .clickable(onClick = onDiscoverHome)
                 .padding(horizontal = 18.dp, vertical = 9.dp),
             ) {
-              Text("Discover Music", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+              Text("Discover Music", color = palette.onAccent, fontSize = 12.sp, fontWeight = FontWeight.Bold)
             }
           }
         }
@@ -2073,7 +2119,7 @@ fun LikedScreen(
           likeCount = likeCounts[key] ?: song.likesCount,
           canManage = false,
           showLikePill = true,
-          accentColor = themeColors.accent,
+          accentColor = palette.accent,
           artUrl = resolveUrl(song.imageUrl).takeIf { it.isNotBlank() },
           onPlay = { onPlaySong(song, likedSongs) },
           onToggleLike = { onToggleLike(song) },
@@ -2104,14 +2150,18 @@ fun DownloadsScreen(
   onAddToQueue: (SongDto) -> Unit,
   onDeleteDownload: (SongDto) -> Unit,
 ) {
+  val palette = RhythmTheme
+  val dlBgColors = if (palette.isDefaultCrimsonDark) {
+    listOf(Color(0xFF281B18), Color(0xFF141112), Color(0xFF0E0E10))
+  } else {
+    listOf(palette.backdropRadialTop, palette.backdropRadialMid, palette.backdropBase)
+  }
+  val downloadingList = remember(downloadingSongKeys) { downloadingSongKeys.entries.toList() }
+
   Box(
     modifier = Modifier
       .fillMaxSize()
-      .background(
-        Brush.verticalGradient(
-          colors = listOf(Color(0xFF281B18), Color(0xFF141112), Color(0xFF0E0E10)),
-        ),
-      )
+      .background(Brush.verticalGradient(colors = dlBgColors))
       .statusBarsPadding(),
   ) {
     Column(modifier = Modifier.fillMaxSize()) {
@@ -2131,16 +2181,16 @@ fun DownloadsScreen(
             modifier = Modifier
               .size(38.dp)
               .clip(CircleShape)
-              .background(Color.White.copy(alpha = 0.08f))
-              .border(1.dp, Color.White.copy(alpha = 0.15f), CircleShape)
+              .background(palette.inactiveButtonFill)
+              .border(1.dp, palette.chipBorder, CircleShape)
               .clickable(onClick = onBrowseHome),
             contentAlignment = Alignment.Center,
           ) {
-            Icon(Icons.AutoMirrored.Rounded.KeyboardArrowLeft, contentDescription = "Back", tint = Color.White)
+            Icon(Icons.AutoMirrored.Rounded.KeyboardArrowLeft, contentDescription = "Back", tint = palette.textPrimary)
           }
           Text(
             text = "Downloads",
-            color = Color.White,
+            color = palette.textPrimary,
             fontSize = 26.sp,
             fontWeight = FontWeight.Bold,
           )
@@ -2150,13 +2200,13 @@ fun DownloadsScreen(
           Box(
             modifier = Modifier
               .clip(CircleShape)
-              .background(Color.White.copy(alpha = 0.1f))
-              .border(1.dp, Color.White.copy(alpha = 0.14f), CircleShape)
+              .background(palette.inactiveButtonFill)
+              .border(1.dp, palette.chipBorder, CircleShape)
               .padding(horizontal = 12.dp, vertical = 5.dp),
           ) {
             Text(
               text = "${downloadedSongs.size} offline",
-              color = Color.White.copy(alpha = 0.85f),
+              color = palette.textPrimary.copy(alpha = 0.85f),
               fontSize = 11.sp,
               fontWeight = FontWeight.SemiBold,
             )
@@ -2165,7 +2215,7 @@ fun DownloadsScreen(
       }
 
       if (downloadedSongs.isEmpty() && downloadingSongKeys.isEmpty()) {
-        // Exact Empty State matching reference screenshot
+        // Empty State matching reference screenshot
         Box(
           modifier = Modifier
             .fillMaxSize()
@@ -2181,14 +2231,14 @@ fun DownloadsScreen(
               modifier = Modifier
                 .size(64.dp)
                 .clip(CircleShape)
-                .background(Color.White.copy(alpha = 0.08f))
-                .border(1.dp, Color.White.copy(alpha = 0.14f), CircleShape),
+                .background(palette.inactiveButtonFill)
+                .border(1.dp, palette.chipBorder, CircleShape),
               contentAlignment = Alignment.Center,
             ) {
               Icon(
                 imageVector = Icons.Rounded.Download,
                 contentDescription = "Downloads",
-                tint = Color.White.copy(alpha = 0.9f),
+                tint = palette.textPrimary.copy(alpha = 0.9f),
                 modifier = Modifier.size(26.dp),
               )
             }
@@ -2197,13 +2247,13 @@ fun DownloadsScreen(
 
             Text(
               text = "No downloads yet",
-              color = Color.White,
+              color = palette.textPrimary,
               fontSize = 20.sp,
               fontWeight = FontWeight.Bold,
             )
             Text(
               text = "Download songs, albums and playlists to play them offline.",
-              color = Color.White.copy(alpha = 0.62f),
+              color = palette.textSecondary,
               fontSize = 13.sp,
               textAlign = TextAlign.Center,
             )
@@ -2213,14 +2263,14 @@ fun DownloadsScreen(
             Box(
               modifier = Modifier
                 .clip(CircleShape)
-                .background(Color.White.copy(alpha = 0.14f))
-                .border(1.dp, Color.White.copy(alpha = 0.16f), CircleShape)
+                .background(palette.inactiveButtonFill)
+                .border(1.dp, palette.chipBorder, CircleShape)
                 .clickable(onClick = onBrowseHome)
                 .padding(horizontal = 20.dp, vertical = 10.dp),
             ) {
               Text(
                 text = "Browse Home",
-                color = Color.White,
+                color = palette.textPrimary,
                 fontSize = 13.sp,
                 fontWeight = FontWeight.SemiBold,
               )
@@ -2232,53 +2282,45 @@ fun DownloadsScreen(
           modifier = Modifier.fillMaxSize(),
           contentPadding = PaddingValues(bottom = 176.dp),
         ) {
-          if (downloadingSongKeys.isNotEmpty()) {
-            item(key = "dl-progress-list") {
+          if (downloadingList.isNotEmpty()) {
+            items(downloadingList, key = { "dl-prog-${it.key}" }, contentType = { "dl-progress" }) { (key, pct) ->
+              val matched = allSongs.firstOrNull { it.songKey == key }
               Column(
                 modifier = Modifier
                   .fillMaxWidth()
-                  .padding(horizontal = 18.dp, vertical = 6.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+                  .padding(horizontal = 18.dp, vertical = 4.dp)
+                  .clip(RoundedCornerShape(18.dp))
+                  .background(palette.cardContainer)
+                  .border(1.dp, palette.rowBorder, RoundedCornerShape(18.dp))
+                  .padding(14.dp),
               ) {
-                downloadingSongKeys.entries.forEach { (key, pct) ->
-                  val matched = allSongs.firstOrNull { it.songKey == key }
-                  Column(
-                    modifier = Modifier
-                      .fillMaxWidth()
-                      .clip(RoundedCornerShape(18.dp))
-                      .background(Color.White.copy(alpha = 0.08f))
-                      .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(18.dp))
-                      .padding(14.dp),
-                  ) {
-                    Row(
-                      modifier = Modifier.fillMaxWidth(),
-                      horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                      Text(
-                        text = matched?.cleanTitle ?: "Downloading track",
-                        color = Color.White,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f),
-                      )
-                      Text(
-                        text = "${(pct * 100).toInt()}%",
-                        color = Color.White.copy(alpha = 0.72f),
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.SemiBold,
-                      )
-                    }
-                    Spacer(Modifier.height(8.dp))
-                    LinearProgressIndicator(
-                      progress = { pct.coerceIn(0.03f, 1f) },
-                      color = RhythmRose,
-                      trackColor = Color.White.copy(alpha = 0.14f),
-                      modifier = Modifier.fillMaxWidth().height(5.dp).clip(CircleShape),
-                    )
-                  }
+                Row(
+                  modifier = Modifier.fillMaxWidth(),
+                  horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                  Text(
+                    text = matched?.cleanTitle ?: "Downloading track",
+                    color = palette.textPrimary,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                  )
+                  Text(
+                    text = "${(pct * 100).toInt()}%",
+                    color = palette.textSecondary,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                  )
                 }
+                Spacer(Modifier.height(8.dp))
+                LinearProgressIndicator(
+                  progress = { pct.coerceIn(0.03f, 1f) },
+                  color = palette.accent,
+                  trackColor = palette.wellSurface,
+                  modifier = Modifier.fillMaxWidth().height(5.dp).clip(CircleShape),
+                )
               }
             }
           }
@@ -2294,28 +2336,28 @@ fun DownloadsScreen(
                 Row(
                   modifier = Modifier
                     .clip(CircleShape)
-                    .background(Brush.horizontalGradient(listOf(RhythmRed, RhythmRose)))
+                    .background(Brush.horizontalGradient(listOf(palette.accentStrong, palette.accent)))
                     .clickable { onPlaySong(downloadedSongs.first(), downloadedSongs) }
                     .padding(horizontal = 16.dp, vertical = 9.dp),
                   verticalAlignment = Alignment.CenterVertically,
                   horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                  Icon(Icons.Rounded.PlayArrow, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
-                  Text("Play All", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                  Icon(Icons.Rounded.PlayArrow, contentDescription = null, tint = palette.onAccent, modifier = Modifier.size(16.dp))
+                  Text("Play All", color = palette.onAccent, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                 }
 
                 Row(
                   modifier = Modifier
                     .clip(CircleShape)
-                    .background(Color.White.copy(alpha = 0.1f))
-                    .border(1.dp, Color.White.copy(alpha = 0.16f), CircleShape)
+                    .background(palette.inactiveButtonFill)
+                    .border(1.dp, palette.chipBorder, CircleShape)
                     .clickable { onPlaySong(downloadedSongs.random(), downloadedSongs) }
                     .padding(horizontal = 16.dp, vertical = 9.dp),
                   verticalAlignment = Alignment.CenterVertically,
                   horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                  Icon(Icons.Rounded.Shuffle, contentDescription = null, tint = Color.White, modifier = Modifier.size(15.dp))
-                  Text("Shuffle", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                  Icon(Icons.Rounded.Shuffle, contentDescription = null, tint = palette.textPrimary, modifier = Modifier.size(15.dp))
+                  Text("Shuffle", color = palette.textPrimary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                 }
               }
             }
@@ -2330,7 +2372,7 @@ fun DownloadsScreen(
                 likeCount = likeCounts[rawKey] ?: likeCounts[song.songKey] ?: song.likesCount,
                 canManage = true,
                 showLikePill = true,
-                accentColor = themeColors.accent,
+                accentColor = palette.accent,
                 artUrl = resolveUrl(song.imageUrl).takeIf { it.isNotBlank() },
                 onPlay = { onPlaySong(song, downloadedSongs) },
                 onToggleLike = { onToggleLike(song) },
@@ -2366,12 +2408,13 @@ fun ListenTogetherScreen(
   onShowToast: (String) -> Unit,
 ) {
   val ctx = LocalContext.current
+  val palette = RhythmTheme
   var selectedTab by remember { mutableIntStateOf(0) } // 0 = Create, 1 = Join
   var roomInput by remember { mutableStateOf("") }
   var chatInput by remember { mutableStateOf("") }
   var showSyncSettings by remember { mutableStateOf(false) }
 
-  RhythmCrimsonBackdrop {
+  RhythmBackdrop {
     LazyColumn(
       modifier = Modifier
         .fillMaxSize()
@@ -2462,7 +2505,7 @@ fun ListenTogetherScreen(
                 .width(maxWidth / 2f)
                 .height(42.dp)
                 .clip(RoundedCornerShape(14.dp))
-                .background(Brush.horizontalGradient(listOf(RhythmRed, RhythmRose))),
+                .background(Brush.horizontalGradient(listOf(palette.accentStrong, palette.accent))),
             )
             Row(modifier = Modifier.fillMaxWidth()) {
               listOf(
@@ -2923,13 +2966,14 @@ fun MusicFlowScreen(
   onToggleLike: (SongDto) -> Unit,
   onOpenExpanded: () -> Unit,
 ) {
+  val palette = RhythmTheme
   val scope = rememberCoroutineScope()
 
   if (songs.isEmpty()) {
     Box(
       modifier = Modifier
         .fillMaxSize()
-        .background(Color(0xFF0A0508))
+        .background(palette.backdropBase)
         .statusBarsPadding(),
       contentAlignment = Alignment.Center,
     ) {
@@ -2938,17 +2982,17 @@ fun MusicFlowScreen(
         verticalArrangement = Arrangement.spacedBy(12.dp),
         modifier = Modifier.padding(28.dp),
       ) {
-        Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = themeColors.accent, modifier = Modifier.size(36.dp))
-        Text("Music Flow is warming up", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-        Text("Load tracks on Home to swipe vertically through songs.", color = Color.White.copy(alpha = 0.65f), fontSize = 13.sp, textAlign = TextAlign.Center)
+        Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = palette.accent, modifier = Modifier.size(36.dp))
+        Text("Music Flow is warming up", color = palette.textPrimary, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+        Text("Load tracks on Home to swipe vertically through songs.", color = palette.textSecondary, fontSize = 13.sp, textAlign = TextAlign.Center)
         Box(
           modifier = Modifier
             .clip(CircleShape)
-            .background(Color.White.copy(alpha = 0.14f))
+            .background(palette.inactiveButtonFill)
             .clickable(onClick = onBackHome)
             .padding(horizontal = 20.dp, vertical = 10.dp),
         ) {
-          Text("Browse Home", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+          Text("Browse Home", color = palette.textPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
         }
       }
     }
@@ -2972,7 +3016,10 @@ fun MusicFlowScreen(
   }
 
   Box(modifier = Modifier.fillMaxSize().background(Color(0xFF070408))) {
-    GlowMeshBackground(orbColors = themeColors.orbColors)
+    GlowMeshBackground(
+      orbColors = themeColors.orbColors,
+      isDark = true,
+    )
 
     VerticalPager(
       state = pagerState,

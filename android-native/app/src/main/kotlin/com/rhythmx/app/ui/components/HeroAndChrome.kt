@@ -73,6 +73,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
@@ -94,10 +97,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import com.rhythmx.app.model.AppTab
 import com.rhythmx.app.model.SongDto
-import com.rhythmx.app.ui.theme.RhythmDarkInk
-import com.rhythmx.app.ui.theme.RhythmHeart
-import com.rhythmx.app.ui.theme.RhythmRed
-import com.rhythmx.app.ui.theme.RhythmRose
+import com.rhythmx.app.ui.theme.RhythmTheme
 import com.rhythmx.app.ui.theme.rhythmGlassSurface
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -136,6 +136,7 @@ fun FloatingMenuIsland(
     onExpandedChange?.invoke(next)
   }
 
+  val palette = RhythmTheme
   Column(
     modifier = modifier
       .fillMaxWidth()
@@ -145,7 +146,7 @@ fun FloatingMenuIsland(
   ) {
     Column(
       modifier = Modifier
-        .rhythmGlassSurface(shape = RoundedCornerShape(26.dp), tintColor = Color(0x36160208), borderAlpha = 0.36f)
+        .rhythmGlassSurface(shape = RoundedCornerShape(26.dp), tintColor = palette.islandTint, borderAlpha = if (palette.isDark) 0.36f else 0.25f)
         .padding(horizontal = 16.dp, vertical = 9.dp),
       horizontalAlignment = Alignment.CenterHorizontally,
     ) {
@@ -168,7 +169,7 @@ fun FloatingMenuIsland(
             RhythmArtwork(
               imageUrl = artUrl,
               title = currentSong.cleanTitle,
-              accentColor = RhythmRose,
+              accentColor = palette.accent,
               decodeSizePx = 140,
               modifier = Modifier
                 .size(26.dp)
@@ -176,19 +177,19 @@ fun FloatingMenuIsland(
             )
             Text(
               text = currentSong.cleanTitle,
-              color = Color.White,
+              color = palette.textPrimary,
               fontSize = 13.sp,
               fontWeight = FontWeight.Bold,
               maxLines = 1,
               overflow = TextOverflow.Ellipsis,
               modifier = Modifier.weight(1f, fill = false),
             )
-            if (isPlaying) PulsingEqBars()
+            if (isPlaying) PulsingEqBars(color = palette.accent)
           }
         } else {
           Text(
             text = title,
-            color = Color.White,
+            color = palette.textPrimary,
             fontSize = 14.sp,
             fontWeight = FontWeight.Bold,
             modifier = Modifier
@@ -204,7 +205,7 @@ fun FloatingMenuIsland(
           Icon(
             imageVector = Icons.Rounded.DragHandle,
             contentDescription = "Toggle menu",
-            tint = Color.White.copy(alpha = 0.9f),
+            tint = palette.textPrimary.copy(alpha = 0.9f),
             modifier = Modifier.size(20.dp),
           )
         }
@@ -224,15 +225,15 @@ fun FloatingMenuIsland(
         ) {
           items.forEach { item ->
             val bg = if (item.active) {
-              Brush.horizontalGradient(listOf(RhythmRed, RhythmRose))
+              Brush.horizontalGradient(listOf(palette.accentStrong, palette.accent))
             } else {
-              Brush.horizontalGradient(listOf(Color.White.copy(alpha = 0.1f), Color.White.copy(alpha = 0.1f)))
+              Brush.horizontalGradient(listOf(palette.inactiveButtonFill, palette.inactiveButtonFill))
             }
             Box(
               modifier = Modifier
                 .clip(CircleShape)
                 .background(bg)
-                .border(1.dp, Color.White.copy(alpha = if (item.active) 0.35f else 0.14f), CircleShape)
+                .border(1.dp, if (item.active) palette.accent.copy(alpha = 0.45f) else palette.chipBorder, CircleShape)
                 .clickable {
                   setExpanded(false)
                   item.onClick()
@@ -241,7 +242,7 @@ fun FloatingMenuIsland(
             ) {
               Text(
                 text = item.label.uppercase(),
-                color = Color.White,
+                color = if (item.active) palette.onAccent else palette.textPrimary,
                 fontSize = 11.sp,
                 fontWeight = FontWeight.Bold,
                 letterSpacing = 0.6.sp,
@@ -419,7 +420,7 @@ fun HeroMoodCarousel(
               }
               .border(
                 width = if (isActiveTrack) 1.5.dp else 1.dp,
-                color = if (isActiveTrack) RhythmRose else Color.White.copy(alpha = 0.14f),
+                color = if (isActiveTrack) accentColor else Color.White.copy(alpha = 0.14f),
                 shape = RoundedCornerShape(24.dp),
               )
               .clickable {
@@ -525,29 +526,32 @@ fun HeroMoodCarousel(
     }
 
     if (count > 1) {
+      val paletteDots = RhythmTheme
       val activeDot = ((playhead.value.roundToInt() % count) + count) % count
-      Row(
+      val dotActiveColor = paletteDots.accent
+      val dotInactiveColor = paletteDots.textPrimary.copy(alpha = 0.24f)
+      Canvas(
         modifier = Modifier
           .fillMaxWidth()
-          .padding(top = 12.dp, start = 12.dp, end = 12.dp),
-        horizontalArrangement = Arrangement.Center,
-        verticalAlignment = Alignment.CenterVertically,
+          .padding(top = 12.dp, start = 12.dp, end = 12.dp)
+          .height(8.dp),
       ) {
-        repeat(count) { index ->
-          val active = activeDot == index
-          val dotScaleX by animateFloatAsState(
-            targetValue = if (active) 3.2f else 1f,
-            animationSpec = spring(dampingRatio = 0.82f, stiffness = 320f),
-            label = "dotScale$index",
+        val baseDot = 5.dp.toPx()
+        val activeDotW = 16.dp.toPx()
+        val gap = 4.dp.toPx()
+        val totalW = (count - 1) * baseDot + activeDotW + (count - 1) * gap
+        var curX = (size.width - totalW) / 2f
+        val cy = (size.height - baseDot) / 2f
+        val r = CornerRadius(baseDot / 2f, baseDot / 2f)
+        for (index in 0 until count) {
+          val w = if (index == activeDot) activeDotW else baseDot
+          drawRoundRect(
+            color = if (index == activeDot) dotActiveColor else dotInactiveColor,
+            topLeft = Offset(curX, cy),
+            size = Size(w, baseDot),
+            cornerRadius = r,
           )
-          Box(
-            modifier = Modifier
-              .padding(horizontal = if (active) 6.dp else 2.dp)
-              .size(5.dp)
-              .graphicsLayer { scaleX = dotScaleX }
-              .clip(CircleShape)
-              .background(if (active) RhythmRose else Color.White.copy(alpha = 0.28f)),
-          )
+          curX += w + gap
         }
       }
     }
@@ -606,12 +610,13 @@ fun BottomChromesDock(
     horizontalAlignment = Alignment.CenterHorizontally,
   ) {
     AnimatedVisibility(visible = isOffline, enter = fadeIn(), exit = fadeOut()) {
+      val palette = RhythmTheme
       Row(
         modifier = Modifier
           .padding(bottom = 8.dp)
           .clip(CircleShape)
-          .background(Color(0xFF7F1D1D))
-          .border(1.dp, Color.White.copy(alpha = 0.18f), CircleShape)
+          .background(palette.offlineBannerBg)
+          .border(1.dp, Color.White.copy(alpha = 0.22f), CircleShape)
           .padding(horizontal = 12.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -725,20 +730,21 @@ private fun SlideTabsCapsule(
     label = "slideTabW",
   )
 
+  val palette = RhythmTheme
   Box(
     modifier = Modifier
-      .rhythmGlassSurface(CircleShape, tintColor = Color(0x38160208), borderAlpha = 0.36f)
+      .rhythmGlassSurface(CircleShape, tintColor = palette.slideTabsTint, borderAlpha = if (palette.isDark) 0.36f else 0.24f)
       .padding(6.dp),
   ) {
-    // GPU-composited sliding glowing crimson pill behind active tab!
+    // GPU-composited sliding glowing themed pill behind active tab!
     Box(
       modifier = Modifier
         .height(42.dp)
         .width(with(density) { pillW.coerceAtLeast(0f).toDp() })
         .graphicsLayer { translationX = pillX }
         .clip(CircleShape)
-        .background(Brush.horizontalGradient(listOf(RhythmRed, RhythmRose)))
-        .border(1.dp, Color.White.copy(alpha = 0.28f), CircleShape),
+        .background(Brush.horizontalGradient(listOf(palette.accentStrong, palette.accent)))
+        .border(1.dp, if (palette.isDark) Color.White.copy(alpha = 0.28f) else palette.accentSoft.copy(alpha = 0.35f), CircleShape),
     )
 
     Row(
@@ -774,7 +780,7 @@ private fun SlideTabsCapsule(
             Icon(
               imageVector = icon,
               contentDescription = tab.label,
-              tint = if (selected) Color.White else Color.White.copy(alpha = 0.72f),
+              tint = if (selected) palette.onAccent else palette.textPrimary.copy(alpha = 0.76f),
               modifier = Modifier.size(19.dp),
             )
             AnimatedVisibility(
@@ -784,7 +790,7 @@ private fun SlideTabsCapsule(
             ) {
               Text(
                 text = tab.label,
-                color = Color.White,
+                color = palette.onAccent,
                 fontSize = 13.sp,
                 fontWeight = FontWeight.Bold,
                 maxLines = 1,
@@ -824,6 +830,7 @@ private fun MiniPlayerPill(
   )
   val haptics = LocalHapticFeedback.current
 
+  val palette = RhythmTheme
   Box(
     modifier = modifier
       .graphicsLayer {
@@ -846,7 +853,7 @@ private fun MiniPlayerPill(
           dragOffsetY = (dragOffsetY + dragAmount * 0.85f).coerceIn(-12f, 160f)
         }
       }
-      .rhythmGlassSurface(CircleShape, tintColor = Color(0x3D160208), borderAlpha = 0.36f)
+      .rhythmGlassSurface(CircleShape, tintColor = palette.dockPillTint, borderAlpha = if (palette.isDark) 0.36f else 0.24f)
       .clickable(
         interactionSource = remember { MutableInteractionSource() },
         indication = null,
@@ -861,7 +868,7 @@ private fun MiniPlayerPill(
         .width(24.dp)
         .height(2.dp)
         .clip(CircleShape)
-        .background(Color.White.copy(alpha = 0.28f)),
+        .background(palette.textPrimary.copy(alpha = 0.28f)),
     )
 
     Row(
@@ -882,7 +889,7 @@ private fun MiniPlayerPill(
       Column(modifier = Modifier.weight(1f)) {
         Text(
           text = song.cleanTitle,
-          color = Color.White,
+          color = palette.textPrimary,
           fontSize = 13.sp,
           fontWeight = FontWeight.Bold,
           maxLines = 1,
@@ -890,7 +897,7 @@ private fun MiniPlayerPill(
         )
         Text(
           text = song.subtitle,
-          color = Color.White.copy(alpha = 0.68f),
+          color = palette.textSecondary,
           fontSize = 11.sp,
           maxLines = 1,
           overflow = TextOverflow.Ellipsis,
@@ -901,7 +908,7 @@ private fun MiniPlayerPill(
         Row(
           modifier = Modifier
             .clip(CircleShape)
-            .background(Color.White.copy(alpha = 0.12f))
+            .background(palette.wellSurface)
             .clickable(onClick = onToggleLike)
             .padding(horizontal = 8.dp, vertical = 5.dp),
           verticalAlignment = Alignment.CenterVertically,
@@ -910,12 +917,12 @@ private fun MiniPlayerPill(
           Icon(
             imageVector = if (isLiked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
             contentDescription = "Like",
-            tint = if (isLiked) RhythmHeart else Color.White.copy(alpha = 0.8f),
+            tint = if (isLiked) palette.heart else palette.textSecondary,
             modifier = Modifier.size(14.dp),
           )
           Text(
             text = likeCount.toString(),
-            color = Color.White,
+            color = palette.textPrimary,
             fontSize = 11.sp,
             fontWeight = FontWeight.Bold,
           )
@@ -923,25 +930,25 @@ private fun MiniPlayerPill(
       }
 
       IconButton(onClick = onPrev, modifier = Modifier.size(28.dp)) {
-        Icon(Icons.Rounded.SkipPrevious, contentDescription = "Previous", tint = Color.White.copy(alpha = 0.88f), modifier = Modifier.size(18.dp))
+        Icon(Icons.Rounded.SkipPrevious, contentDescription = "Previous", tint = palette.textPrimary.copy(alpha = 0.86f), modifier = Modifier.size(18.dp))
       }
 
       ScallopedRosettePlayButton(
         isPlaying = isPlaying,
         isBuffering = isBuffering,
-        containerColor = Color.White,
-        iconColor = RhythmDarkInk,
+        containerColor = palette.playPillBg,
+        iconColor = palette.playPillIcon,
         onClick = onTogglePlay,
         size = if (compact) 34.dp else 40.dp,
       )
 
       IconButton(onClick = onNext, modifier = Modifier.size(28.dp)) {
-        Icon(Icons.Rounded.SkipNext, contentDescription = "Next", tint = Color.White.copy(alpha = 0.88f), modifier = Modifier.size(18.dp))
+        Icon(Icons.Rounded.SkipNext, contentDescription = "Next", tint = palette.textPrimary.copy(alpha = 0.86f), modifier = Modifier.size(18.dp))
       }
 
       if (!compact) {
         IconButton(onClick = onExpand, modifier = Modifier.size(26.dp)) {
-          Icon(Icons.Rounded.KeyboardArrowUp, contentDescription = "Expand", tint = Color.White.copy(alpha = 0.78f), modifier = Modifier.size(18.dp))
+          Icon(Icons.Rounded.KeyboardArrowUp, contentDescription = "Expand", tint = palette.textPrimary.copy(alpha = 0.78f), modifier = Modifier.size(18.dp))
         }
       }
     }
@@ -963,6 +970,7 @@ private fun MiniPlayerProgressArtwork(
     label = "miniRingAlpha",
   )
 
+  val palette = RhythmTheme
   Box(
     modifier = Modifier.size(if (compact) 38.dp else 44.dp),
     contentAlignment = Alignment.Center,
@@ -970,7 +978,7 @@ private fun MiniPlayerProgressArtwork(
     RhythmArtwork(
       imageUrl = imageUrl,
       title = title,
-      accentColor = RhythmHeart,
+      accentColor = palette.heart,
       decodeSizePx = 180,
       modifier = Modifier
         .size(if (compact) 30.dp else 36.dp)
@@ -990,21 +998,24 @@ private fun MiniProgressRingCanvas(
   durationMsFlow: StateFlow<Long>,
   activeGlowAlpha: Float,
 ) {
+  val palette = RhythmTheme
   val posMs by positionMsFlow.collectAsState()
   val durMs by durationMsFlow.collectAsState()
   val progress = (posMs.toFloat() / durMs.coerceAtLeast(1L).toFloat()).coerceIn(0f, 1f)
+  val trackColor = palette.textPrimary.copy(alpha = 0.14f)
+  val progressColor = palette.heart.copy(alpha = activeGlowAlpha)
 
   Canvas(modifier = Modifier.fillMaxSize()) {
     val stroke = 2.4.dp.toPx()
     drawArc(
-      color = Color.White.copy(alpha = 0.14f),
+      color = trackColor,
       startAngle = 0f,
       sweepAngle = 360f,
       useCenter = false,
       style = Stroke(width = stroke),
     )
     drawArc(
-      color = RhythmHeart.copy(alpha = activeGlowAlpha),
+      color = progressColor,
       startAngle = -90f,
       sweepAngle = 360f * progress,
       useCenter = false,

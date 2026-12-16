@@ -40,6 +40,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.rhythmx.app.ui.theme.RhythmTheme
 
 data class EchoSettingsItem(
   val icon: ImageVector? = null,
@@ -97,18 +98,23 @@ fun EchoSettingsGroup(
           else -> RoundedCornerShape(4.dp)
         }
 
+        val palette = RhythmTheme
         Card(
           modifier = Modifier
             .fillMaxWidth()
             .animateContentSize()
             .border(
               0.75.dp,
-              if (item.isHighlighted) accentColor.copy(alpha = 0.55f) else Color.White.copy(alpha = 0.08f),
+              if (item.isHighlighted) accentColor.copy(alpha = 0.55f) else palette.rowBorder,
               shape,
             ),
           shape = shape,
           colors = CardDefaults.cardColors(
-            containerColor = if (item.isHighlighted) accentColor.copy(alpha = 0.16f) else Color(0xD91A0B12),
+            containerColor = if (item.isHighlighted) {
+              accentColor.copy(alpha = if (palette.isDark) 0.16f else 0.12f)
+            } else {
+              palette.cardContainer
+            },
           ),
           elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
         ) {
@@ -149,17 +155,18 @@ private fun EchoSettingsItemRow(
       }
       Spacer(modifier = Modifier.width(if (compact) 12.dp else 16.dp))
     } else if (item.icon != null) {
+      val palette = RhythmTheme
       val tint = when {
-        !item.enabled -> Color.White.copy(alpha = 0.36f)
+        !item.enabled -> palette.textMuted
         item.iconTint != null -> item.iconTint
         item.isHighlighted -> accentColor
-        else -> Color.White.copy(alpha = 0.85f)
+        else -> palette.textPrimary.copy(alpha = 0.85f)
       }
       Box(
         modifier = Modifier
           .size(if (compact) 34.dp else 40.dp)
           .clip(RoundedCornerShape(12.dp))
-          .background(Color.White.copy(alpha = 0.06f)),
+          .background(palette.wellSurface),
         contentAlignment = Alignment.Center,
       ) {
         if (item.showBadge) {
@@ -183,12 +190,13 @@ private fun EchoSettingsItemRow(
       Spacer(modifier = Modifier.width(if (compact) 12.dp else 15.dp))
     }
 
+    val palette = RhythmTheme
     Column(modifier = Modifier.weight(1f)) {
       ProvideTextStyle(
         MaterialTheme.typography.titleMedium.copy(
           fontSize = 15.sp,
           fontWeight = FontWeight.SemiBold,
-          color = if (!item.enabled) Color.White.copy(alpha = 0.38f) else Color.White,
+          color = if (!item.enabled) palette.textMuted else palette.textPrimary,
         ),
       ) {
         Text(text = item.title)
@@ -199,7 +207,7 @@ private fun EchoSettingsItemRow(
           text = item.description,
           fontSize = 12.sp,
           lineHeight = 16.sp,
-          color = item.descriptionColor ?: if (!item.enabled) Color.White.copy(alpha = 0.36f) else Color.White.copy(alpha = 0.62f),
+          color = item.descriptionColor ?: if (!item.enabled) palette.textMuted else palette.textSecondary,
         )
       }
     }
@@ -218,17 +226,18 @@ fun EchoSwitch(
   enabled: Boolean = true,
   onCheckedChange: (Boolean) -> Unit,
 ) {
+  val palette = RhythmTheme
   Switch(
     checked = checked,
     onCheckedChange = onCheckedChange,
     enabled = enabled,
     colors = SwitchDefaults.colors(
-      checkedThumbColor = Color(0xFF0A0508),
+      checkedThumbColor = if (palette.isDark) Color(0xFF0A0508) else palette.onAccent,
       checkedTrackColor = accentColor,
-      checkedIconColor = Color(0xFF0A0508),
-      uncheckedThumbColor = Color.White.copy(alpha = 0.75f),
-      uncheckedTrackColor = Color.White.copy(alpha = 0.14f),
-      uncheckedBorderColor = Color.White.copy(alpha = 0.25f),
+      checkedIconColor = if (palette.isDark) Color(0xFF0A0508) else accentColor,
+      uncheckedThumbColor = if (palette.isDark) Color.White.copy(alpha = 0.75f) else palette.textSecondary,
+      uncheckedTrackColor = palette.inactiveButtonFill,
+      uncheckedBorderColor = palette.chipBorder,
     ),
     thumbContent = {
       Icon(
@@ -253,24 +262,25 @@ fun EchoScreenTopBar(
     verticalAlignment = Alignment.CenterVertically,
     horizontalArrangement = Arrangement.SpaceBetween,
   ) {
+    val palette = RhythmTheme
     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
       IconButton(
         onClick = onBack,
         modifier = Modifier
           .size(40.dp)
           .clip(CircleShape)
-          .background(Color.White.copy(alpha = 0.08f)),
+          .background(palette.wellSurface),
       ) {
         Icon(
           imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
           contentDescription = "Back",
-          tint = Color.White,
+          tint = palette.textPrimary,
         )
       }
       Spacer(Modifier.width(12.dp))
       Text(
         text = title,
-        color = Color.White,
+        color = palette.textPrimary,
         fontSize = 20.sp,
         fontWeight = FontWeight.Bold,
       )

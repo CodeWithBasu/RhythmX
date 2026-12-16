@@ -25,6 +25,7 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -34,6 +35,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -54,6 +56,10 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.rhythmx.app.model.AppAppearanceMode
 import com.rhythmx.app.model.AppTab
 import com.rhythmx.app.model.HomeCategory
 import com.rhythmx.app.model.LibraryFilter
@@ -75,7 +81,7 @@ import com.rhythmx.app.ui.screens.RhythmXModalsHost
 import com.rhythmx.app.ui.screens.SearchScreen
 import com.rhythmx.app.ui.theme.DynamicThemeColors
 import com.rhythmx.app.ui.theme.LocalHazeState
-import com.rhythmx.app.ui.theme.RhythmRose
+import com.rhythmx.app.ui.theme.RhythmTheme
 import com.rhythmx.app.ui.theme.RhythmXTheme
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
@@ -85,8 +91,8 @@ class MainActivity : ComponentActivity() {
 
   override fun onCreate(savedInstanceState: Bundle?) {
     enableEdgeToEdge(
-      statusBarStyle = SystemBarStyle.dark(AndroidColor.TRANSPARENT),
-      navigationBarStyle = SystemBarStyle.dark(AndroidColor.TRANSPARENT),
+      statusBarStyle = SystemBarStyle.auto(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT),
+      navigationBarStyle = SystemBarStyle.auto(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT),
     )
     super.onCreate(savedInstanceState)
     preferHighestDisplayRefreshRate(true)
@@ -227,11 +233,51 @@ private fun RhythmXRootApp(
     }
   }
 
+  val systemIsDark = isSystemInDarkTheme()
+  val effectiveIsDark = when (catalog.appearanceMode) {
+    AppAppearanceMode.SYSTEM -> systemIsDark
+    AppAppearanceMode.DARK, AppAppearanceMode.AMOLED -> true
+    AppAppearanceMode.LIGHT -> false
+  }
+
+  LaunchedEffect(effectiveIsDark) {
+    val act = hostActivity as? ComponentActivity ?: return@LaunchedEffect
+    val barStyle = if (effectiveIsDark) {
+      SystemBarStyle.dark(AndroidColor.TRANSPARENT)
+    } else {
+      SystemBarStyle.light(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT)
+    }
+    act.enableEdgeToEdge(statusBarStyle = barStyle, navigationBarStyle = barStyle)
+  }
+
+  val lifecycleOwner = LocalLifecycleOwner.current
+  DisposableEffect(lifecycleOwner) {
+    val observer = LifecycleEventObserver { _, event ->
+      if (event == Lifecycle.Event.ON_RESUME) {
+        val granted = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+          ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+        } else {
+          true
+        }
+        vm.onSystemNotificationPermissionResult(granted)
+      }
+    }
+    lifecycleOwner.lifecycle.addObserver(observer)
+    onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+  }
+
   val hazeState = rememberHazeState()
 
-  RhythmXTheme(dynamicColors = themeColors) {
+  RhythmXTheme(
+    dynamicColors = themeColors,
+    isDark = effectiveIsDark,
+    appearanceMode = catalog.appearanceMode,
+    themePalette = catalog.themePalette,
+    glassEnabled = catalog.glassEffectEnabled,
+    glassBlurDp = catalog.glassBlurDp,
+  ) {
     if (catalog.isLoading && catalog.songs.isEmpty()) {
-      LoadingPulseScreen(accentColor = RhythmRose)
+      LoadingPulseScreen(accentColor = RhythmTheme.accent)
       return@RhythmXTheme
     }
 
@@ -244,7 +290,7 @@ private fun RhythmXRootApp(
         Box(
           modifier = Modifier
             .fillMaxSize()
-            .hazeSource(hazeState),
+            .then(if (catalog.glassEffectEnabled) Modifier.hazeSource(hazeState) else Modifier),
         ) {
           RhythmPullToRefreshBox(
             isRefreshing = catalog.isPullRefreshing,
@@ -259,10 +305,12 @@ private fun RhythmXRootApp(
             Crossfade(targetState = catalog.activeTab, animationSpec = tween(160), label = "tabCrossfade") { tab ->
         when (tab) {
           AppTab.HOME -> {
+            val homeShelves by vm.homeShelves.collectAsState()
             val savedUrlSet = remember(catalog.songs) { catalog.songs.map { it.url.trim().lowercase() }.toSet() }
             val savedTitleSet = remember(catalog.songs) { catalog.songs.map { it.cleanTitle.trim().lowercase() }.toSet() }
             HomeScreen(
               songs = catalog.songs,
+              homeShelvesState = homeShelves,
               homeWorldMix = catalog.homeWorldMix,
               homeWorldCategory = catalog.homeWorldCategory,
               isHomeWorldLoading = catalog.isHomeWorldLoading,
@@ -363,6 +411,10 @@ private fun RhythmXRootApp(
               onRemoveSearch = vm::removeRecentSearch,
               onClearSearches = vm::clearRecentSearches,
               onOpenVoiceAssistant = vm::openVoiceAssistantSheet,
+              onStartMix = {
+                val pool = vm.allKnownSongs()
+                if (pool.isNotEmpty()) vm.startMixSession(pool, "Discover Smart Mix")
+              },
             )
           }
 
@@ -527,6 +579,7 @@ private fun RhythmXRootApp(
 
           AppTab.SETTINGS -> {
             val modals by vm.modals.collectAsState()
+            val listeningStats by vm.listeningStats.collectAsState()
             EchoSettingsHostScreen(
               vm = vm,
               catalog = catalog,
@@ -536,6 +589,7 @@ private fun RhythmXRootApp(
               authUser = authUser,
               themeColors = themeColors,
               latestRelease = latestRelease,
+              listeningStats = listeningStats,
               onBackFromRoot = vm::backFromSettings,
               onOpenAuth = { vm.updateModals { it.copy(showAuthSheet = true) } },
               onOpenSupport = { vm.updateModals { it.copy(showSupportSheet = true) } },
@@ -669,6 +723,10 @@ private fun ExpandedPlayerOverlaySlot(
     onOpenArtist = onOpenArtist,
     onAdjustLyricOffset = vm::adjustLyricOffset,
     onResyncLyrics = vm::resyncLyrics,
+    onJumpToBestPart = vm::jumpToBestPart,
+    onTranslateLyrics = { vm.translateActiveLyrics() },
+    onClearTranslatedLyrics = vm::clearTranslatedLyrics,
+    onToast = vm::showToast,
   )
 }
 
@@ -691,6 +749,12 @@ private fun RhythmModalsSlot(
     party = party,
     authUser = authUser,
     accentColor = accentColor,
+    onStartMix = {
+      val pool = vm.allKnownSongs()
+      if (pool.isNotEmpty()) {
+        vm.startMixSession(pool, "Queue Smart Mix")
+      }
+    },
     onRequestNotificationPermission = onRequestNotificationPermission,
   )
 }
@@ -701,6 +765,7 @@ private fun RhythmToastOverlay(
   modifier: Modifier = Modifier,
 ) {
   val toastMessage by toastFlow.collectAsState()
+  val palette = RhythmTheme
   AnimatedVisibility(
     visible = !toastMessage.isNullOrBlank(),
     enter = slideInVertically { -it } + fadeIn(),
@@ -710,13 +775,13 @@ private fun RhythmToastOverlay(
     Box(
       modifier = Modifier
         .clip(RoundedCornerShape(22.dp))
-        .background(Color(0xF2180207))
-        .border(1.dp, RhythmRose.copy(alpha = 0.55f), RoundedCornerShape(22.dp))
+        .background(palette.toastBg)
+        .border(1.dp, palette.toastBorder, RoundedCornerShape(22.dp))
         .padding(horizontal = 18.dp, vertical = 11.dp),
     ) {
       Text(
         text = toastMessage.orEmpty(),
-        color = Color.White,
+        color = palette.textPrimary,
         fontSize = 13.sp,
         fontWeight = FontWeight.Bold,
         textAlign = TextAlign.Center,

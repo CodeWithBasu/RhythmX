@@ -49,6 +49,7 @@ import androidx.compose.material.icons.automirrored.rounded.VolumeOff
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Bedtime
+import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Favorite
@@ -67,6 +68,7 @@ import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material.icons.rounded.Speed
+import androidx.compose.material.icons.rounded.Translate
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -87,6 +89,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
@@ -107,16 +110,19 @@ import com.rhythmx.app.model.VisualizerTheme
 import com.rhythmx.app.ui.CatalogSlice
 import com.rhythmx.app.ui.LyricsInsightsSlice
 import com.rhythmx.app.ui.PlaybackSlice
+import com.rhythmx.app.ui.components.LyricsShareSheet
 import com.rhythmx.app.ui.components.RhythmArtwork
 import com.rhythmx.app.ui.components.ScallopedRosettePlayButton
 import com.rhythmx.app.ui.components.SpectrumVisualizerCanvas
 import com.rhythmx.app.ui.components.TiltedArtwork3D
 import com.rhythmx.app.ui.components.WavyScrubber
+import com.rhythmx.app.ui.components.formatTimeSec
 import com.rhythmx.app.ui.theme.DynamicThemeColors
 import com.rhythmx.app.ui.theme.GlowMeshBackground
 import com.rhythmx.app.ui.theme.RhythmDarkInk
 import com.rhythmx.app.ui.theme.RhythmRed
 import com.rhythmx.app.ui.theme.RhythmRose
+import com.rhythmx.app.ui.theme.RhythmTheme
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -161,6 +167,10 @@ fun ExpandedPlayerOverlay(
   onOpenArtist: (String) -> Unit = {},
   onAdjustLyricOffset: (Long) -> Unit = {},
   onResyncLyrics: (Boolean) -> Unit = {},
+  onJumpToBestPart: () -> Unit = {},
+  onTranslateLyrics: () -> Unit = {},
+  onClearTranslatedLyrics: () -> Unit = {},
+  onToast: (String) -> Unit = {},
 ) {
   AnimatedVisibility(
     visible = visible && playback.currentSong != null,
@@ -168,6 +178,19 @@ fun ExpandedPlayerOverlay(
     exit = slideOutVertically { it / 6 } + fadeOut(),
   ) {
     val song = playback.currentSong ?: return@AnimatedVisibility
+    val palette = RhythmTheme
+    val isLightStage = !palette.isDark
+    val stageText = if (isLightStage) palette.textPrimary else Color.White
+    val stageSubText = if (isLightStage) palette.textSecondary else Color.White.copy(alpha = 0.74f)
+    val stageChipBg = if (isLightStage) palette.wellSurface else Color.White.copy(alpha = 0.12f)
+    val stageChipBorder = if (isLightStage) palette.rowBorder else Color.White.copy(alpha = 0.16f)
+    val stageControlBg = if (isLightStage) Color.White.copy(alpha = 0.88f) else Color.Black.copy(alpha = 0.34f)
+    val stageSolidBtnBg = if (isLightStage) palette.accent else Color.White
+    val stageSolidBtnInk = if (isLightStage) palette.onAccent else RhythmDarkInk
+    val stageActiveStrong = if (palette.isDefaultCrimsonDark) RhythmRed else palette.accentStrong
+    val stageActiveEnd = if (palette.isDefaultCrimsonDark) RhythmRose else palette.accent
+    val stageAccent = if (palette.isDefaultCrimsonDark) themeColors.accent else palette.accent
+
     val artUrl = resolveUrl(song.imageUrl).takeIf { it.isNotBlank() }
     val isLiked = song.songKey in catalog.likedIds
     val isFollowed = song.resolvedArtist in catalog.followedArtists
@@ -180,6 +203,7 @@ fun ExpandedPlayerOverlay(
     val dismissThresholdPx = with(density) { 92.dp.toPx() }
     var rawDragY by remember { mutableFloatStateOf(0f) }
     var settleJob by remember { mutableStateOf<Job?>(null) }
+    var showLyricsShareSheet by remember(song.songKey) { mutableStateOf(false) }
 
     LaunchedEffect(visible) {
       if (visible) {
@@ -265,16 +289,29 @@ fun ExpandedPlayerOverlay(
           shape = RoundedCornerShape((pullFrac * 30f).dp)
           clip = drag > 0f
         }
-        .background(Color(0xFF090306)),
+        .background(if (isLightStage) palette.backdropBase else Color(0xFF090306)),
     ) {
       // Exact album-derived background (`GlowMeshBackground` or 3-stop gradient stage glow)
       if (catalog.paletteMode == DynamicPaletteMode.GLOW) {
-        GlowMeshBackground(orbColors = themeColors.orbColors)
+        GlowMeshBackground(
+          orbColors = themeColors.orbColors,
+          isDark = palette.isDark,
+          baseColor = palette.glowMeshBase,
+          veilMidColor = palette.glowMeshVeilMid,
+          veilBottomColor = palette.glowMeshVeilBottom,
+        )
       } else {
-        val topState = animateColorAsState(themeColors.heroTop, tween(450), label = "epHeroTop")
-        val midState = animateColorAsState(themeColors.heroMid, tween(450), label = "epHeroMid")
-        val botState = animateColorAsState(themeColors.heroBottom, tween(450), label = "epHeroBot")
-        val glowState = animateColorAsState(themeColors.shadowColor, tween(450), label = "epHeroGlow")
+        val targetTop = if (isLightStage) lerp(palette.backdropBase, themeColors.heroTop, 0.22f) else themeColors.heroTop
+        val targetMid = if (isLightStage) lerp(palette.backdropBase, themeColors.heroMid, 0.12f) else themeColors.heroMid
+        val targetBot = if (isLightStage) palette.backdropBase else themeColors.heroBottom
+        val topState = animateColorAsState(targetTop, tween(450), label = "epHeroTop")
+        val midState = animateColorAsState(targetMid, tween(450), label = "epHeroMid")
+        val botState = animateColorAsState(targetBot, tween(450), label = "epHeroBot")
+        val glowState = animateColorAsState(
+          if (palette.isDefaultCrimsonDark) themeColors.shadowColor else palette.accent,
+          tween(450),
+          label = "epHeroGlow",
+        )
         Canvas(modifier = Modifier.fillMaxSize()) {
           drawRect(
             brush = Brush.verticalGradient(
@@ -283,7 +320,7 @@ fun ExpandedPlayerOverlay(
           )
           drawRect(
             brush = Brush.radialGradient(
-              colors = listOf(glowState.value.copy(alpha = 0.36f), Color.Transparent),
+              colors = listOf(glowState.value.copy(alpha = if (isLightStage) 0.16f else 0.36f), Color.Transparent),
               center = Offset(size.width * 0.42f, size.height * 0.34f),
               radius = size.width * 0.85f,
             ),
@@ -309,7 +346,7 @@ fun ExpandedPlayerOverlay(
               .width(42.dp)
               .height(4.dp)
               .clip(CircleShape)
-              .background(Color.White.copy(alpha = 0.25f)),
+              .background(stageText.copy(alpha = 0.25f)),
           )
 
           Row(
@@ -323,20 +360,20 @@ fun ExpandedPlayerOverlay(
               modifier = Modifier
                 .size(40.dp)
                 .clip(CircleShape)
-                .background(Color.Black.copy(alpha = 0.34f))
-                .border(1.dp, Color.White.copy(alpha = 0.16f), CircleShape)
+                .background(stageControlBg)
+                .border(1.dp, stageChipBorder, CircleShape)
                 .clickable(onClick = onMinimize),
               contentAlignment = Alignment.Center,
             ) {
-              Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = "Minimize", tint = Color.White)
+              Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = "Minimize", tint = stageText)
             }
 
             // Frosted Mode Switcher: Song | Visualizer | Lyrics (1:1 L5405)
             Row(
               modifier = Modifier
                 .clip(CircleShape)
-                .background(Color.Black.copy(alpha = 0.36f))
-                .border(1.dp, Color.White.copy(alpha = 0.16f), CircleShape)
+                .background(stageControlBg)
+                .border(1.dp, stageChipBorder, CircleShape)
                 .padding(4.dp),
               horizontalArrangement = Arrangement.spacedBy(2.dp),
             ) {
@@ -347,19 +384,21 @@ fun ExpandedPlayerOverlay(
               )
               modes.forEach { (mode, label, icon) ->
                 val active = playback.playerViewMode == mode
+                val activeBg = if (isLightStage) palette.accent else Color.White.copy(alpha = 0.22f)
+                val activeFg = if (isLightStage) palette.onAccent else Color.White
                 Row(
                   modifier = Modifier
                     .clip(CircleShape)
-                    .background(if (active) Color.White.copy(alpha = 0.22f) else Color.Transparent)
+                    .background(if (active) activeBg else Color.Transparent)
                     .clickable { onSetViewMode(mode) }
                     .padding(horizontal = 11.dp, vertical = 6.dp),
                   verticalAlignment = Alignment.CenterVertically,
                   horizontalArrangement = Arrangement.spacedBy(5.dp),
                 ) {
-                  Icon(icon, contentDescription = null, tint = if (active) Color.White else Color.White.copy(alpha = 0.65f), modifier = Modifier.size(14.dp))
+                  Icon(icon, contentDescription = null, tint = if (active) activeFg else stageSubText, modifier = Modifier.size(14.dp))
                   Text(
                     text = label,
-                    color = if (active) Color.White else Color.White.copy(alpha = 0.65f),
+                    color = if (active) activeFg else stageSubText,
                     fontSize = 11.sp,
                     fontWeight = FontWeight.SemiBold,
                   )
@@ -371,12 +410,45 @@ fun ExpandedPlayerOverlay(
               modifier = Modifier
                 .size(40.dp)
                 .clip(CircleShape)
-                .background(if (isPartyActive) RhythmRed else Color.Black.copy(alpha = 0.34f))
-                .border(1.dp, Color.White.copy(alpha = 0.16f), CircleShape)
+                .background(if (isPartyActive) stageActiveStrong else stageControlBg)
+                .border(1.dp, stageChipBorder, CircleShape)
                 .clickable(onClick = onOpenParty),
               contentAlignment = Alignment.Center,
             ) {
-              Icon(Icons.Rounded.People, contentDescription = "Party Sync", tint = Color.White, modifier = Modifier.size(19.dp))
+              Icon(
+                Icons.Rounded.People,
+                contentDescription = "Party Sync",
+                tint = if (isPartyActive) palette.onAccent else stageText,
+                modifier = Modifier.size(19.dp),
+              )
+            }
+          }
+
+          val bestPartMs = lyricsInsights.bestPartMs
+          if (catalog.showBestPartEnabled && bestPartMs != null && bestPartMs > 0L) {
+            Row(
+              modifier = Modifier
+                .padding(bottom = 4.dp)
+                .clip(CircleShape)
+                .background(stageAccent.copy(alpha = if (isLightStage) 0.14f else 0.22f))
+                .border(1.dp, stageAccent.copy(alpha = 0.50f), CircleShape)
+                .clickable(onClick = onJumpToBestPart)
+                .padding(horizontal = 12.dp, vertical = 4.dp),
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(5.dp),
+            ) {
+              Icon(
+                imageVector = Icons.Rounded.Bolt,
+                contentDescription = null,
+                tint = stageAccent,
+                modifier = Modifier.size(13.dp),
+              )
+              Text(
+                text = "Best Part • ${formatTimeSec(bestPartMs / 1000L)}",
+                color = stageText,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Bold,
+              )
             }
           }
         }
@@ -424,6 +496,14 @@ fun ExpandedPlayerOverlay(
               onSeekToMs = onSeekToMs,
               onAdjustOffset = onAdjustLyricOffset,
               onResync = onResyncLyrics,
+              onTranslate = onTranslateLyrics,
+              onClearTranslation = onClearTranslatedLyrics,
+              onOpenShareLyrics = { showLyricsShareSheet = true },
+              stageText = stageText,
+              stageSubText = stageSubText,
+              stageGlassBg = stageChipBg,
+              stageGlassBorder = stageChipBorder,
+              accentColor = stageAccent,
               listState = lyricsListState,
             )
           }
@@ -461,12 +541,12 @@ fun ExpandedPlayerOverlay(
                 modifier = Modifier
                   .size(56.dp)
                   .clip(RoundedCornerShape(16.dp))
-                  .border(1.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(16.dp)),
+                  .border(1.dp, stageChipBorder, RoundedCornerShape(16.dp)),
               ) {
                 RhythmArtwork(
                   imageUrl = artUrl,
                   title = song.cleanTitle,
-                  accentColor = themeColors.accent,
+                  accentColor = stageAccent,
                   modifier = Modifier.fillMaxSize(),
                 )
               }
@@ -474,7 +554,7 @@ fun ExpandedPlayerOverlay(
               Column(modifier = Modifier.weight(1f)) {
                 Text(
                   text = song.cleanTitle,
-                  color = Color.White,
+                  color = stageText,
                   fontSize = 18.sp,
                   fontWeight = FontWeight.Bold,
                   maxLines = 1,
@@ -485,7 +565,7 @@ fun ExpandedPlayerOverlay(
                     append(song.resolvedArtist)
                     lyricsInsights.insights?.albumName?.let { append(" • $it") }
                   },
-                  color = Color.White.copy(alpha = 0.74f),
+                  color = stageSubText,
                   fontSize = 12.sp,
                   fontWeight = FontWeight.Medium,
                   maxLines = 1,
@@ -502,7 +582,7 @@ fun ExpandedPlayerOverlay(
               }
             }
 
-            // Exact White Action Pills: White Circle Download + Joined Split [Share | Heart Like] (L5600)
+            // Action Pills: Download + Split [Share | Heart Like]
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
               val dlProgress = catalog.downloadingSongKeys[song.songKey.removePrefix("dl-")]
               val isDownloaded = catalog.downloadedSongs.any {
@@ -512,7 +592,7 @@ fun ExpandedPlayerOverlay(
                 modifier = Modifier
                   .size(40.dp)
                   .clip(CircleShape)
-                  .background(Color.White)
+                  .background(stageSolidBtnBg)
                   .clickable { onDownloadSong(song) },
                 contentAlignment = Alignment.Center,
               ) {
@@ -521,19 +601,19 @@ fun ExpandedPlayerOverlay(
                     progress = { dlProgress.coerceIn(0.05f, 1f) },
                     modifier = Modifier.size(20.dp),
                     strokeWidth = 2.2.dp,
-                    color = RhythmRed,
-                    trackColor = RhythmDarkInk.copy(alpha = 0.16f),
+                    color = if (isLightStage) stageSolidBtnInk else stageActiveStrong,
+                    trackColor = stageSolidBtnInk.copy(alpha = 0.22f),
                   )
                   isDownloaded -> Icon(
                     Icons.Rounded.Check,
                     contentDescription = "Downloaded",
-                    tint = Color(0xFF15803D),
+                    tint = if (isLightStage) stageSolidBtnInk else Color(0xFF15803D),
                     modifier = Modifier.size(19.dp),
                   )
                   else -> Icon(
                     Icons.Rounded.Download,
                     contentDescription = "Download",
-                    tint = RhythmDarkInk,
+                    tint = stageSolidBtnInk,
                     modifier = Modifier.size(18.dp),
                   )
                 }
@@ -544,19 +624,19 @@ fun ExpandedPlayerOverlay(
                   modifier = Modifier
                     .height(40.dp)
                     .clip(RoundedCornerShape(topStart = 20.dp, bottomStart = 20.dp, topEnd = 6.dp, bottomEnd = 6.dp))
-                    .background(Color.White)
+                    .background(stageSolidBtnBg)
                     .clickable { if (activity != null) onShareSong(activity, song) }
                     .padding(horizontal = 13.dp),
                   contentAlignment = Alignment.Center,
                 ) {
-                  Icon(Icons.Rounded.Share, contentDescription = "Share", tint = RhythmDarkInk, modifier = Modifier.size(17.dp))
+                  Icon(Icons.Rounded.Share, contentDescription = "Share", tint = stageSolidBtnInk, modifier = Modifier.size(17.dp))
                 }
 
                 Box(
                   modifier = Modifier
                     .height(40.dp)
                     .clip(RoundedCornerShape(topStart = 6.dp, bottomStart = 6.dp, topEnd = 20.dp, bottomEnd = 20.dp))
-                    .background(Color.White)
+                    .background(stageSolidBtnBg)
                     .clickable { onToggleLike(song) }
                     .padding(horizontal = 13.dp),
                   contentAlignment = Alignment.Center,
@@ -564,7 +644,7 @@ fun ExpandedPlayerOverlay(
                   Icon(
                     imageVector = if (isLiked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
                     contentDescription = "Like",
-                    tint = if (isLiked) Color(0xFFE11D48) else RhythmDarkInk,
+                    tint = if (isLiked) (if (isLightStage) Color(0xFFFFE4E6) else Color(0xFFE11D48)) else stageSolidBtnInk,
                     modifier = Modifier.size(18.dp),
                   )
                 }
@@ -572,16 +652,16 @@ fun ExpandedPlayerOverlay(
             }
           }
 
-          // Row 2: Crisp White Wavy Scrubber + Side-by-Side Timestamps
+          // Row 2: Wavy Scrubber + Side-by-Side Timestamps
           WavyScrubberSlot(
             positionMsFlow = positionMsFlow,
             durationMsFlow = durationMsFlow,
             isPlaying = playback.isPlaying,
-            accentColor = Color.White.copy(alpha = 0.94f),
+            accentColor = if (isLightStage) stageAccent else Color.White.copy(alpha = 0.94f),
             onSeekToMs = onSeekToMs,
           )
 
-          // Row 3: Exact Playback Trio (Glass Squircle Prev | White Scalloped Rosette Play/Pause | Squircle Next)
+          // Row 3: Playback Trio (Squircle Prev | Scalloped Rosette Play/Pause | Squircle Next)
           Row(
             modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
             horizontalArrangement = Arrangement.spacedBy(18.dp, Alignment.CenterHorizontally),
@@ -592,19 +672,19 @@ fun ExpandedPlayerOverlay(
                 .width(78.dp)
                 .height(56.dp)
                 .clip(RoundedCornerShape(20.dp))
-                .background(Color.White.copy(alpha = 0.12f))
-                .border(1.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(20.dp))
+                .background(stageChipBg)
+                .border(1.dp, stageChipBorder, RoundedCornerShape(20.dp))
                 .clickable(onClick = onSkipPrevious),
               contentAlignment = Alignment.Center,
             ) {
-              Icon(Icons.Rounded.SkipPrevious, contentDescription = "Previous", tint = Color.White, modifier = Modifier.size(28.dp))
+              Icon(Icons.Rounded.SkipPrevious, contentDescription = "Previous", tint = stageText, modifier = Modifier.size(28.dp))
             }
 
             ScallopedRosettePlayButton(
               isPlaying = playback.isPlaying,
               isBuffering = playback.isBuffering,
-              containerColor = Color.White,
-              iconColor = RhythmDarkInk,
+              containerColor = stageSolidBtnBg,
+              iconColor = stageSolidBtnInk,
               onClick = onTogglePlayPause,
               size = 76.dp,
             )
@@ -614,16 +694,16 @@ fun ExpandedPlayerOverlay(
                 .width(78.dp)
                 .height(56.dp)
                 .clip(RoundedCornerShape(20.dp))
-                .background(Color.White.copy(alpha = 0.12f))
-                .border(1.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(20.dp))
+                .background(stageChipBg)
+                .border(1.dp, stageChipBorder, RoundedCornerShape(20.dp))
                 .clickable(onClick = onSkipNext),
               contentAlignment = Alignment.Center,
             ) {
-              Icon(Icons.Rounded.SkipNext, contentDescription = "Next", tint = Color.White, modifier = Modifier.size(28.dp))
+              Icon(Icons.Rounded.SkipNext, contentDescription = "Next", tint = stageText, modifier = Modifier.size(28.dp))
             }
           }
 
-          // Quick Studio Pills (SOUND | 8D AUDIO | 1x) + Visualizer Palette Capsule matching `final_step_169.png`
+          // Quick Studio Pills (SOUND | 8D AUDIO | 1x)
           Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
@@ -632,18 +712,33 @@ fun ExpandedPlayerOverlay(
               icon = if (playback.isMuted) Icons.AutoMirrored.Rounded.VolumeOff else Icons.AutoMirrored.Rounded.VolumeUp,
               label = if (playback.isMuted) "MUTED" else "SOUND",
               active = playback.isMuted,
+              activeStart = stageActiveStrong,
+              activeEnd = stageActiveEnd,
+              inactiveBg = stageChipBg,
+              inactiveBorder = stageChipBorder,
+              inactiveText = stageText,
               onClick = onToggleMute,
             )
             QuickGlassPill(
               icon = Icons.Rounded.Headphones,
               label = if (playback.is8DEnabled) "8D AUDIO ON" else "8D AUDIO OFF",
               active = playback.is8DEnabled,
+              activeStart = stageActiveStrong,
+              activeEnd = stageActiveEnd,
+              inactiveBg = stageChipBg,
+              inactiveBorder = stageChipBorder,
+              inactiveText = stageText,
               onClick = onToggle8D,
             )
             QuickGlassPill(
               icon = Icons.Rounded.Speed,
               label = "${playback.playbackSpeed}x",
               active = playback.playbackSpeed != 1f,
+              activeStart = stageActiveStrong,
+              activeEnd = stageActiveEnd,
+              inactiveBg = stageChipBg,
+              inactiveBorder = stageChipBorder,
+              inactiveText = stageText,
               onClick = onCycleSpeed,
             )
           }
@@ -653,8 +748,8 @@ fun ExpandedPlayerOverlay(
               modifier = Modifier
                 .fillMaxWidth()
                 .clip(CircleShape)
-                .background(Color.Black.copy(alpha = 0.35f))
-                .border(1.dp, Color.White.copy(alpha = 0.12f), CircleShape)
+                .background(stageControlBg)
+                .border(1.dp, stageChipBorder, CircleShape)
                 .padding(4.dp),
               horizontalArrangement = Arrangement.SpaceBetween,
             ) {
@@ -664,14 +759,14 @@ fun ExpandedPlayerOverlay(
                   modifier = Modifier
                     .weight(1f)
                     .clip(CircleShape)
-                    .background(if (selected) Color.White else Color.Transparent)
+                    .background(if (selected) stageSolidBtnBg else Color.Transparent)
                     .clickable { onSetVisualizerTheme(t) }
                     .padding(vertical = 7.dp),
                   contentAlignment = Alignment.Center,
                 ) {
                   Text(
                     text = t.label.uppercase(),
-                    color = if (selected) RhythmDarkInk else Color.White.copy(alpha = 0.7f),
+                    color = if (selected) stageSolidBtnInk else stageSubText,
                     fontSize = 10.sp,
                     fontWeight = FontWeight.ExtraBold,
                     maxLines = 1,
@@ -681,7 +776,7 @@ fun ExpandedPlayerOverlay(
             }
           }
 
-          // Row 4: Rounded-14dp Utility Toolbar + Detached Solid White More Circle (L5740)
+          // Row 4: Rounded-14dp Utility Toolbar + Detached Solid More Circle
           Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -690,25 +785,37 @@ fun ExpandedPlayerOverlay(
             Row(
               modifier = Modifier
                 .clip(RoundedCornerShape(14.dp))
-                .background(Color.Black.copy(alpha = 0.28f))
-                .border(1.dp, Color.White.copy(alpha = 0.24f), RoundedCornerShape(14.dp))
+                .background(stageControlBg)
+                .border(1.dp, stageChipBorder, RoundedCornerShape(14.dp))
                 .padding(4.dp),
               horizontalArrangement = Arrangement.spacedBy(3.dp),
             ) {
               UtilitySquareButton(
                 icon = Icons.AutoMirrored.Rounded.QueueMusic,
                 active = false,
+                activeBg = stageSolidBtnBg,
+                activeInk = stageSolidBtnInk,
+                inactiveInk = stageText.copy(alpha = 0.88f),
+                accent = stageActiveEnd,
                 onClick = onOpenQueue,
               )
               UtilitySquareButton(
                 icon = Icons.Rounded.Bedtime,
                 active = playback.sleepRemainingSec > 0,
                 badge = if (playback.sleepRemainingSec > 0) "${(playback.sleepRemainingSec / 60).coerceAtLeast(1)}m" else null,
+                activeBg = stageSolidBtnBg,
+                activeInk = stageSolidBtnInk,
+                inactiveInk = stageText.copy(alpha = 0.88f),
+                accent = stageActiveEnd,
                 onClick = onOpenSleep,
               )
               UtilitySquareButton(
                 icon = Icons.Rounded.Lyrics,
                 active = playback.playerViewMode == PlayerViewMode.LYRICS,
+                activeBg = stageSolidBtnBg,
+                activeInk = stageSolidBtnInk,
+                inactiveInk = stageText.copy(alpha = 0.88f),
+                accent = stageActiveEnd,
                 onClick = {
                   onSetViewMode(
                     if (playback.playerViewMode == PlayerViewMode.LYRICS) PlayerViewMode.VISUALIZER else PlayerViewMode.LYRICS,
@@ -718,11 +825,19 @@ fun ExpandedPlayerOverlay(
               UtilitySquareButton(
                 icon = Icons.Rounded.Shuffle,
                 active = playback.shuffleEnabled,
+                activeBg = stageSolidBtnBg,
+                activeInk = stageSolidBtnInk,
+                inactiveInk = stageText.copy(alpha = 0.88f),
+                accent = stageActiveEnd,
                 onClick = onToggleShuffle,
               )
               UtilitySquareButton(
                 icon = if (playback.repeatMode == Player.REPEAT_MODE_ONE) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat,
                 active = playback.repeatMode != Player.REPEAT_MODE_OFF,
+                activeBg = stageSolidBtnBg,
+                activeInk = stageSolidBtnInk,
+                inactiveInk = stageText.copy(alpha = 0.88f),
+                accent = stageActiveEnd,
                 onClick = onCycleRepeat,
               )
             }
@@ -731,11 +846,11 @@ fun ExpandedPlayerOverlay(
               modifier = Modifier
                 .size(44.dp)
                 .clip(CircleShape)
-                .background(Color.White)
+                .background(stageSolidBtnBg)
                 .clickable(onClick = onOpenControls),
               contentAlignment = Alignment.Center,
             ) {
-              Icon(Icons.Rounded.MoreVert, contentDescription = "More Studio Options", tint = RhythmDarkInk, modifier = Modifier.size(21.dp))
+              Icon(Icons.Rounded.MoreVert, contentDescription = "More Studio Options", tint = stageSolidBtnInk, modifier = Modifier.size(21.dp))
             }
           }
 
@@ -748,24 +863,24 @@ fun ExpandedPlayerOverlay(
             Box(
               modifier = Modifier
                 .clip(CircleShape)
-                .background(Color.White.copy(alpha = 0.1f))
-                .border(1.dp, Color.White.copy(alpha = 0.15f), CircleShape)
+                .background(stageChipBg)
+                .border(1.dp, stageChipBorder, CircleShape)
                 .clickable { scope.launch { scrollState.animateScrollTo(scrollState.maxValue) } }
                 .padding(horizontal = 14.dp, vertical = 7.dp),
             ) {
-              Text("Song & Artist ↓", color = Color.White.copy(alpha = 0.88f), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+              Text("Song & Artist ↓", color = stageText.copy(alpha = 0.88f), fontSize = 11.sp, fontWeight = FontWeight.Bold)
             }
             Box(
               modifier = Modifier
                 .clip(CircleShape)
-                .background(themeColors.accent.copy(alpha = 0.22f))
-                .border(1.dp, themeColors.accent.copy(alpha = 0.45f), CircleShape)
+                .background(stageAccent.copy(alpha = if (isLightStage) 0.14f else 0.22f))
+                .border(1.dp, stageAccent.copy(alpha = 0.45f), CircleShape)
                 .clickable(onClick = onOpenSongDna)
                 .padding(horizontal = 14.dp, vertical = 7.dp),
             ) {
               Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = themeColors.accent, modifier = Modifier.size(13.dp))
-                Text("Song DNA", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = stageAccent, modifier = Modifier.size(13.dp))
+                Text("Song DNA", color = stageText, fontSize = 11.sp, fontWeight = FontWeight.Bold)
               }
             }
           }
@@ -777,7 +892,14 @@ fun ExpandedPlayerOverlay(
             song = song,
             isFollowed = isFollowed,
             lyricsInsights = lyricsInsights,
-            accentColor = themeColors.accent,
+            accentColor = stageAccent,
+            accentStrongColor = stageActiveStrong,
+            accentEndColor = stageActiveEnd,
+            textPrimary = stageText,
+            textSecondary = stageSubText,
+            cardBg = if (isLightStage) palette.cardContainer else Color.White.copy(alpha = 0.06f),
+            chipBg = stageChipBg,
+            chipBorder = stageChipBorder,
             onToggleFollow = { onToggleFollowArtist(song.resolvedArtist) },
             onOpenSongDna = onOpenSongDna,
           )
@@ -788,14 +910,14 @@ fun ExpandedPlayerOverlay(
             if (idx >= 0 && idx + 1 < playback.queue.size) playback.queue.drop(idx + 1).take(5) else emptyList()
           }
           if (upNext.isNotEmpty()) {
-            Text("Up Next", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+            Text("Up Next", color = stageText, fontSize = 17.sp, fontWeight = FontWeight.Bold)
             upNext.forEach { nextTrack ->
               Row(
                 modifier = Modifier
                   .fillMaxWidth()
                   .clip(RoundedCornerShape(20.dp))
-                  .background(Color.White.copy(alpha = 0.06f))
-                  .border(1.dp, Color.White.copy(alpha = 0.1f), RoundedCornerShape(20.dp))
+                  .background(if (isLightStage) palette.cardContainer else Color.White.copy(alpha = 0.06f))
+                  .border(1.dp, stageChipBorder, RoundedCornerShape(20.dp))
                   .clickable { onPlaySongFromUpNext(nextTrack, playback.queue) }
                   .padding(10.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -803,13 +925,13 @@ fun ExpandedPlayerOverlay(
                 RhythmArtwork(
                   imageUrl = resolveUrl(nextTrack.imageUrl).takeIf { it.isNotBlank() },
                   title = nextTrack.cleanTitle,
-                  accentColor = themeColors.accent,
+                  accentColor = stageAccent,
                   modifier = Modifier.size(42.dp).clip(CircleShape),
                 )
                 Spacer(Modifier.width(12.dp))
                 Column(modifier = Modifier.weight(1f)) {
-                  Text(nextTrack.cleanTitle, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                  Text(nextTrack.resolvedArtist, color = Color.White.copy(alpha = 0.62f), fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                  Text(nextTrack.cleanTitle, color = stageText, fontWeight = FontWeight.Bold, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                  Text(nextTrack.resolvedArtist, color = stageSubText, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
               }
             }
@@ -817,6 +939,18 @@ fun ExpandedPlayerOverlay(
 
           Spacer(Modifier.height(26.dp))
         }
+      }
+
+      if (showLyricsShareSheet && lyricsInsights.lyrics.isNotEmpty()) {
+        LyricsShareSheet(
+          song = song,
+          lyrics = lyricsInsights.lyrics,
+          translatedLines = lyricsInsights.translatedLines,
+          activeIndex = lyricsInsights.activeLyricIndex,
+          artUrl = artUrl,
+          onDismiss = { showLyricsShareSheet = false },
+          onToast = onToast,
+        )
       }
     }
   }
@@ -827,20 +961,26 @@ private fun QuickGlassPill(
   icon: ImageVector,
   label: String,
   active: Boolean,
+  activeStart: Color = RhythmRed,
+  activeEnd: Color = RhythmRose,
+  inactiveBg: Color = Color.White.copy(alpha = 0.08f),
+  inactiveBorder: Color = Color.White.copy(alpha = 0.14f),
+  inactiveText: Color = Color.White,
   onClick: () -> Unit,
 ) {
+  val textColor = if (active) Color.White else inactiveText
   Row(
     modifier = Modifier
       .clip(CircleShape)
-      .background(if (active) Brush.horizontalGradient(listOf(RhythmRed, RhythmRose)) else Brush.horizontalGradient(listOf(Color.White.copy(alpha = 0.08f), Color.White.copy(alpha = 0.08f))))
-      .border(1.dp, Color.White.copy(alpha = if (active) 0.4f else 0.14f), CircleShape)
+      .background(if (active) Brush.horizontalGradient(listOf(activeStart, activeEnd)) else Brush.horizontalGradient(listOf(inactiveBg, inactiveBg)))
+      .border(1.dp, if (active) activeEnd.copy(alpha = 0.55f) else inactiveBorder, CircleShape)
       .clickable(onClick = onClick)
       .padding(horizontal = 11.dp, vertical = 6.dp),
     verticalAlignment = Alignment.CenterVertically,
     horizontalArrangement = Arrangement.spacedBy(5.dp),
   ) {
-    Icon(icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(13.dp))
-    Text(label, color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.4.sp)
+    Icon(icon, contentDescription = null, tint = textColor, modifier = Modifier.size(13.dp))
+    Text(label, color = textColor, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.4.sp)
   }
 }
 
@@ -849,20 +989,24 @@ private fun UtilitySquareButton(
   icon: ImageVector,
   active: Boolean,
   badge: String? = null,
+  activeBg: Color = Color.White,
+  activeInk: Color = RhythmDarkInk,
+  inactiveInk: Color = Color.White.copy(alpha = 0.88f),
+  accent: Color = RhythmRose,
   onClick: () -> Unit,
 ) {
   Box(
     modifier = Modifier
       .size(40.dp)
       .clip(RoundedCornerShape(10.dp))
-      .background(if (active) Color.White else Color.Transparent)
+      .background(if (active) activeBg else Color.Transparent)
       .clickable(onClick = onClick),
     contentAlignment = Alignment.Center,
   ) {
     Icon(
       imageVector = icon,
       contentDescription = null,
-      tint = if (active) RhythmDarkInk else Color.White.copy(alpha = 0.88f),
+      tint = if (active) activeInk else inactiveInk,
       modifier = Modifier.size(18.dp),
     )
     if (badge != null) {
@@ -871,7 +1015,7 @@ private fun UtilitySquareButton(
           .align(Alignment.TopEnd)
           .padding(2.dp)
           .clip(CircleShape)
-          .background(RhythmRose)
+          .background(accent)
           .padding(horizontal = 3.dp),
       ) {
         Text(badge, color = Color.White, fontSize = 8.sp, fontWeight = FontWeight.Bold)
@@ -886,6 +1030,14 @@ private fun LyricsStageView(
   onSeekToMs: (Long) -> Unit,
   onAdjustOffset: (Long) -> Unit = {},
   onResync: (Boolean) -> Unit = {},
+  onTranslate: () -> Unit = {},
+  onClearTranslation: () -> Unit = {},
+  onOpenShareLyrics: () -> Unit = {},
+  stageText: Color = Color.White,
+  stageSubText: Color = Color.White.copy(alpha = 0.65f),
+  stageGlassBg: Color = Color.White.copy(alpha = 0.12f),
+  stageGlassBorder: Color = Color.White.copy(alpha = 0.16f),
+  accentColor: Color = RhythmRose,
   listState: LazyListState = rememberLazyListState(),
 ) {
   LaunchedEffect(state.activeLyricIndex, state.lyrics.size, state.snapScrollToken) {
@@ -902,7 +1054,7 @@ private fun LyricsStageView(
       .padding(horizontal = 8.dp, vertical = 4.dp),
   ) {
     Row(
-      modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp),
+      modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
       horizontalArrangement = Arrangement.SpaceBetween,
       verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -915,33 +1067,80 @@ private fun LyricsStageView(
           }
           else -> "LIVE LYRICS"
         },
-        color = Color.White.copy(alpha = 0.65f),
+        color = stageSubText,
         fontSize = 10.sp,
         fontWeight = FontWeight.Bold,
         letterSpacing = 0.8.sp,
         maxLines = 1,
         softWrap = false,
         overflow = TextOverflow.Ellipsis,
-        modifier = Modifier.weight(1f).padding(end = 8.dp),
+        modifier = Modifier.weight(1f).padding(end = 6.dp),
       )
 
-      if (state.isSynced && state.lyrics.isNotEmpty()) {
-        Row(
-          modifier = Modifier.wrapContentWidth(unbounded = false),
-          horizontalArrangement = Arrangement.spacedBy(5.dp),
-          verticalAlignment = Alignment.CenterVertically,
-        ) {
+      Row(
+        modifier = Modifier.horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        if (state.lyrics.isNotEmpty()) {
+          val hasTr = state.translatedLines.isNotEmpty()
+          Row(
+            modifier = Modifier
+              .clip(CircleShape)
+              .background(if (hasTr) accentColor.copy(alpha = 0.24f) else stageGlassBg)
+              .border(1.dp, if (hasTr) accentColor.copy(alpha = 0.65f) else stageGlassBorder, CircleShape)
+              .clickable(enabled = !state.isTranslatingLyrics) {
+                if (hasTr) onClearTranslation() else onTranslate()
+              }
+              .padding(horizontal = 8.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+          ) {
+            if (state.isTranslatingLyrics) {
+              CircularProgressIndicator(modifier = Modifier.size(10.dp), strokeWidth = 1.6.dp, color = accentColor)
+            } else {
+              Icon(Icons.Rounded.Translate, contentDescription = null, tint = if (hasTr) accentColor else stageText, modifier = Modifier.size(11.dp))
+            }
+            Text(
+              text = when {
+                state.isTranslatingLyrics -> "..."
+                hasTr -> "${state.translatedLanguage} ×"
+                else -> "Translate"
+              },
+              color = if (hasTr) accentColor else stageText,
+              fontSize = 10.sp,
+              fontWeight = FontWeight.SemiBold,
+              maxLines = 1,
+            )
+          }
+
           Box(
             modifier = Modifier
               .clip(CircleShape)
-              .background(Color.White.copy(alpha = 0.12f))
-              .border(1.dp, Color.White.copy(alpha = 0.16f), CircleShape)
+              .background(stageGlassBg)
+              .border(1.dp, stageGlassBorder, CircleShape)
+              .clickable(onClick = onOpenShareLyrics)
+              .padding(horizontal = 8.dp, vertical = 4.dp),
+          ) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+              Icon(Icons.Rounded.Share, contentDescription = "Share Lyric Card", tint = stageText, modifier = Modifier.size(11.dp))
+              Text("Card", color = stageText, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+            }
+          }
+        }
+
+        if (state.isSynced && state.lyrics.isNotEmpty()) {
+          Box(
+            modifier = Modifier
+              .clip(CircleShape)
+              .background(stageGlassBg)
+              .border(1.dp, stageGlassBorder, CircleShape)
               .clickable { onAdjustOffset(-500L) }
               .padding(horizontal = 8.dp, vertical = 4.dp),
           ) {
             Text(
               text = "-0.5s",
-              color = Color.White,
+              color = stageText,
               fontSize = 10.sp,
               fontWeight = FontWeight.SemiBold,
               maxLines = 1,
@@ -951,14 +1150,14 @@ private fun LyricsStageView(
           Row(
             modifier = Modifier
               .clip(CircleShape)
-              .background(Color.White.copy(alpha = if (state.lyricOffsetMs != 0L) 0.24f else 0.14f))
-              .border(1.dp, Color.White.copy(alpha = 0.18f), CircleShape)
+              .background(stageGlassBg)
+              .border(1.dp, if (state.lyricOffsetMs != 0L) accentColor.copy(alpha = 0.65f) else stageGlassBorder, CircleShape)
               .clickable { onResync(false) }
               .padding(horizontal = 9.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(4.dp),
           ) {
-            Icon(Icons.Rounded.Refresh, contentDescription = null, tint = Color.White, modifier = Modifier.size(12.dp))
+            Icon(Icons.Rounded.Refresh, contentDescription = null, tint = stageText, modifier = Modifier.size(12.dp))
             val label = if (state.lyricOffsetMs != 0L) {
               val sign = if (state.lyricOffsetMs > 0) "+" else ""
               "Re-sync (${sign}${state.lyricOffsetMs / 1000.0}s)"
@@ -967,7 +1166,7 @@ private fun LyricsStageView(
             }
             Text(
               text = label,
-              color = Color.White,
+              color = stageText,
               fontSize = 10.sp,
               fontWeight = FontWeight.SemiBold,
               maxLines = 1,
@@ -977,14 +1176,14 @@ private fun LyricsStageView(
           Box(
             modifier = Modifier
               .clip(CircleShape)
-              .background(Color.White.copy(alpha = 0.12f))
-              .border(1.dp, Color.White.copy(alpha = 0.16f), CircleShape)
+              .background(stageGlassBg)
+              .border(1.dp, stageGlassBorder, CircleShape)
               .clickable { onAdjustOffset(500L) }
               .padding(horizontal = 8.dp, vertical = 4.dp),
           ) {
             Text(
               text = "+0.5s",
-              color = Color.White,
+              color = stageText,
               fontSize = 10.sp,
               fontWeight = FontWeight.SemiBold,
               maxLines = 1,
@@ -997,10 +1196,10 @@ private fun LyricsStageView(
 
     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
       when {
-        state.isLoadingLyrics -> CircularProgressIndicator(color = Color.White)
+        state.isLoadingLyrics -> CircularProgressIndicator(color = stageText)
         state.lyrics.isEmpty() -> Text(
           text = "No timed lyrics found for this song yet.",
-          color = Color.White.copy(alpha = 0.6f),
+          color = stageSubText,
           fontSize = 15.sp,
           textAlign = TextAlign.Start,
           modifier = Modifier.fillMaxWidth(),
@@ -1018,21 +1217,8 @@ private fun LyricsStageView(
           ) { idx, line ->
             val isCurrent = idx == state.activeLyricIndex
             val near = state.activeLyricIndex >= 0 && kotlin.math.abs(idx - state.activeLyricIndex) <= 2
-            Text(
-              text = line.text,
-              color = when {
-                !state.isSynced -> Color.White.copy(alpha = 0.9f)
-                isCurrent -> Color.White
-                near -> Color.White.copy(alpha = 0.45f)
-                else -> Color.White.copy(alpha = 0.22f)
-              },
-              fontSize = when {
-                isCurrent -> 22.sp
-                near -> 17.sp
-                else -> 14.sp
-              },
-              fontWeight = if (isCurrent) FontWeight.ExtraBold else FontWeight.Bold,
-              lineHeight = if (isCurrent) 29.sp else 23.sp,
+            val trLine = state.translatedLines.getOrNull(idx)?.takeIf { it.isNotBlank() }
+            Column(
               modifier = Modifier
                 .fillMaxWidth()
                 .clickable(enabled = state.isSynced && line.timeSec >= 0.0) {
@@ -1040,7 +1226,34 @@ private fun LyricsStageView(
                   onSeekToMs(seekTargetMs)
                 }
                 .padding(vertical = 2.dp),
-            )
+              verticalArrangement = Arrangement.spacedBy(3.dp),
+            ) {
+              Text(
+                text = line.text,
+                color = when {
+                  !state.isSynced -> stageText.copy(alpha = 0.9f)
+                  isCurrent -> stageText
+                  near -> stageText.copy(alpha = 0.50f)
+                  else -> stageText.copy(alpha = 0.25f)
+                },
+                fontSize = when {
+                  isCurrent -> 22.sp
+                  near -> 17.sp
+                  else -> 14.sp
+                },
+                fontWeight = if (isCurrent) FontWeight.ExtraBold else FontWeight.Bold,
+                lineHeight = if (isCurrent) 29.sp else 23.sp,
+              )
+              if (trLine != null) {
+                Text(
+                  text = trLine,
+                  color = if (isCurrent) accentColor else stageSubText.copy(alpha = if (near) 0.78f else 0.50f),
+                  fontSize = if (isCurrent) 14.sp else 12.sp,
+                  fontWeight = FontWeight.Medium,
+                  lineHeight = 18.sp,
+                )
+              }
+            }
           }
         }
       }
@@ -1054,6 +1267,13 @@ private fun TrackInsightsSection(
   isFollowed: Boolean,
   lyricsInsights: LyricsInsightsSlice,
   accentColor: Color,
+  accentStrongColor: Color = RhythmRed,
+  accentEndColor: Color = RhythmRose,
+  textPrimary: Color = Color.White,
+  textSecondary: Color = Color.White.copy(alpha = 0.72f),
+  cardBg: Color = Color.White.copy(alpha = 0.06f),
+  chipBg: Color = Color.White.copy(alpha = 0.10f),
+  chipBorder: Color = Color.White.copy(alpha = 0.1f),
   onToggleFollow: () -> Unit,
   onOpenSongDna: () -> Unit = {},
 ) {
@@ -1064,21 +1284,21 @@ private fun TrackInsightsSection(
     modifier = Modifier
       .fillMaxWidth()
       .clip(RoundedCornerShape(24.dp))
-      .background(Color.White.copy(alpha = 0.06f))
-      .border(1.dp, Color.White.copy(alpha = 0.1f), RoundedCornerShape(24.dp))
+      .background(cardBg)
+      .border(1.dp, chipBorder, RoundedCornerShape(24.dp))
       .padding(16.dp),
     verticalArrangement = Arrangement.spacedBy(10.dp),
   ) {
     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
       Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = accentColor, modifier = Modifier.size(18.dp))
-        Text("About Track & Artist", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+        Text("About Track & Artist", color = textPrimary, fontSize = 15.sp, fontWeight = FontWeight.Bold)
       }
       Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
         Box(
           modifier = Modifier
             .clip(CircleShape)
-            .background(Color.White.copy(alpha = 0.12f))
+            .background(chipBg)
             .border(1.dp, accentColor.copy(alpha = 0.4f), CircleShape)
             .clickable(onClick = onOpenSongDna)
             .padding(horizontal = 10.dp, vertical = 4.dp),
@@ -1088,17 +1308,25 @@ private fun TrackInsightsSection(
         Box(
           modifier = Modifier
             .clip(CircleShape)
-            .background(if (isFollowed) Brush.horizontalGradient(listOf(RhythmRed, RhythmRose)) else Brush.horizontalGradient(listOf(Color.White.copy(alpha = 0.1f), Color.White.copy(alpha = 0.1f))))
+            .background(
+              if (isFollowed) Brush.horizontalGradient(listOf(accentStrongColor, accentEndColor))
+              else Brush.horizontalGradient(listOf(chipBg, chipBg)),
+            )
             .clickable(onClick = onToggleFollow)
             .padding(horizontal = 12.dp, vertical = 4.dp),
         ) {
-          Text(if (isFollowed) "Following" else "+ Follow", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+          Text(
+            if (isFollowed) "Following" else "+ Follow",
+            color = if (isFollowed) Color.White else textPrimary,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Bold,
+          )
         }
       }
     }
 
     if (lyricsInsights.isLoadingInsights) {
-      Text("Fetching iTunes & Wikipedia notes...", color = Color.White.copy(alpha = 0.55f), fontSize = 12.sp)
+      Text("Fetching iTunes & Wikipedia notes...", color = textSecondary, fontSize = 12.sp)
     } else {
       val chips = buildList {
         insights?.albumName?.let { add("Album: $it") }
@@ -1115,10 +1343,10 @@ private fun TrackInsightsSection(
           Box(
             modifier = Modifier
               .clip(CircleShape)
-              .background(Color.White.copy(alpha = 0.08f))
+              .background(chipBg)
               .padding(horizontal = 10.dp, vertical = 4.dp),
           ) {
-            Text(label, color = Color.White.copy(alpha = 0.85f), fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+            Text(label, color = textPrimary.copy(alpha = 0.85f), fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
           }
         }
       }
@@ -1127,7 +1355,7 @@ private fun TrackInsightsSection(
       if (!bio.isNullOrBlank()) {
         Text(
           text = bio,
-          color = Color.White.copy(alpha = 0.72f),
+          color = textSecondary,
           fontSize = 13.sp,
           lineHeight = 19.sp,
           maxLines = 5,

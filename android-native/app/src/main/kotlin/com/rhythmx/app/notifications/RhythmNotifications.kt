@@ -10,6 +10,8 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.os.Build
 import android.os.PowerManager
 import androidx.core.app.NotificationCompat
@@ -40,7 +42,9 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import okhttp3.Request
 
 object RhythmNotifications {
   const val CHANNEL_UPDATES = "rhythmx_app_updates_v2"
@@ -154,6 +158,8 @@ object RhythmNotifications {
   fun showDiscoveryOrMoodNotification(
     ctx: Context,
     copy: BilingualNotificationCopy,
+    artwork: Bitmap? = null,
+    slotOffset: Int = 0,
   ): Boolean {
     if (!hasNotificationPermission(ctx)) return false
     ensureChannels(ctx)
@@ -162,27 +168,44 @@ object RhythmNotifications {
       putExtra(EXTRA_NOTIF_ACTION, copy.action)
       if (copy.songQuery.isNotBlank()) putExtra(EXTRA_NOTIF_SONG_QUERY, copy.songQuery)
     }
+    val uniqueKey = copy.songKey.ifBlank { "${copy.action}:${copy.songQuery}:${copy.title}" }
     val pi = PendingIntent.getActivity(
       ctx,
-      2002 + Math.floorMod(copy.action.hashCode(), 50),
+      4100 + Math.floorMod(uniqueKey.hashCode(), 400),
       intent,
       PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
     )
 
-    val notification = NotificationCompat.Builder(ctx, CHANNEL_DISCOVERY)
+    val builder = NotificationCompat.Builder(ctx, CHANNEL_DISCOVERY)
       .setSmallIcon(R.drawable.ic_notification_rhythmx)
       .setContentTitle(copy.title)
       .setContentText(copy.body)
-      .setStyle(NotificationCompat.BigTextStyle().bigText(copy.body))
       .setPriority(NotificationCompat.PRIORITY_HIGH)
       .setDefaults(NotificationCompat.DEFAULT_ALL)
       .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+      .setGroup("rhythmx_discovery_alerts")
       .setAutoCancel(true)
       .setContentIntent(pi)
-      .build()
+      .addAction(R.drawable.ic_notification_rhythmx, "Play Now", pi)
+
+    if (artwork != null) {
+      builder.setLargeIcon(artwork)
+      builder.setStyle(
+        NotificationCompat.BigPictureStyle()
+          .bigPicture(artwork)
+          .bigLargeIcon(null as Bitmap?)
+          .setBigContentTitle(copy.title)
+          .setSummaryText(copy.body),
+      )
+    } else {
+      builder.setStyle(NotificationCompat.BigTextStyle().bigText(copy.body))
+    }
+
+    val notification = builder.build()
+    val notifId = NOTIFICATION_ID_DISCOVERY + Math.floorMod(slotOffset, 4)
 
     return runCatching {
-      NotificationManagerCompat.from(ctx).notify(NOTIFICATION_ID_DISCOVERY, notification)
+      NotificationManagerCompat.from(ctx).notify(notifId, notification)
       true
     }.getOrDefault(false)
   }
@@ -237,7 +260,7 @@ object RhythmNotifications {
     val appCtx = ctx.applicationContext
     ensureChannels(appCtx)
     val constraints = Constraints.Builder()
-      .setRequiredNetworkType(NetworkType.NOT_REQUIRED)
+      .setRequiredNetworkType(NetworkType.CONNECTED)
       .build()
 
     val request = PeriodicWorkRequestBuilder<RhythmNotificationWorker>(2, TimeUnit.HOURS, 30, TimeUnit.MINUTES)
@@ -263,7 +286,12 @@ object RhythmNotifications {
     val elapsed = System.currentTimeMillis() - prefs.lastTrendingNotifAtMs
     // On fresh install (lastTrendingNotifAtMs == 0L), let the 2-minute background alarm fire naturally off-screen
     if (!force && (prefs.lastTrendingNotifAtMs <= 0L || elapsed < MIN_TRENDING_INTERVAL_MS)) return
-    val work = OneTimeWorkRequestBuilder<RhythmNotificationWorker>().build()
+    val constraints = Constraints.Builder()
+      .setRequiredNetworkType(NetworkType.CONNECTED)
+      .build()
+    val work = OneTimeWorkRequestBuilder<RhythmNotificationWorker>()
+      .setConstraints(constraints)
+      .build()
     WorkManager.getInstance(appCtx).enqueueUniqueWork(
       CATCHUP_WORK_NAME,
       if (force) ExistingWorkPolicy.REPLACE else ExistingWorkPolicy.KEEP,
@@ -352,7 +380,7 @@ object RhythmNotifications {
   internal suspend fun executeCheckAndDispatch(ctx: Context) {
     if (!hasNotificationPermission(ctx)) return
     val prefs = PreferencesStore(ctx)
-    val api = RhythmXApi(ctx)
+    val api = RhythmXApi.sharedInstance(ctx)
 
     // 1. Check for self-hosted APK updates only in `direct` distribution builds
     if (BuildConfig.ALLOW_SELF_UPDATE_APK && prefs.appUpdateNotificationsEnabled) {
@@ -369,25 +397,108 @@ object RhythmNotifications {
       showPlayLaunchCountdownNotification(ctx, launchCopy, force = false)
     }
 
-    // 2. Periodically surface Hindi + English Trending & Mood-Boost notifications
+    // 2. Periodically surface fresh Hindi / English / Punjabi / Odia Trending & Followed Artist notifications
+    dispatchFreshTrendingNotificationNow(ctx, force = false)
+  }
+
+  /**
+   * Fetches fresh live category tracks + followed-artist picks (`nocache = true`), filters against
+   * the seen `recentNotifiedSongKeys` window and `lastNotifiedArtistName`, downloads cover art,
+   * and posts an actionable trending notification that never repeats back-to-back.
+   */
+  suspend fun dispatchFreshTrendingNotificationNow(
+    ctx: Context,
+    force: Boolean = false,
+  ): Boolean {
+    if (!hasNotificationPermission(ctx)) return false
+    val appCtx = ctx.applicationContext
+    val prefs = PreferencesStore(appCtx)
     val now = System.currentTimeMillis()
     val elapsed = if (prefs.lastTrendingNotifAtMs <= 0L) Long.MAX_VALUE else (now - prefs.lastTrendingNotifAtMs)
-    if (prefs.trendingMoodNotificationsEnabled && elapsed >= MIN_TRENDING_INTERVAL_MS) {
-      val cached = prefs.loadCachedCatalog()
-      val trendingLive = withTimeoutOrNull(3_200L) {
+    if (!force && (!prefs.trendingMoodNotificationsEnabled || elapsed < MIN_TRENDING_INTERVAL_MS)) {
+      return false
+    }
+
+    val api = RhythmXApi.sharedInstance(appCtx)
+    val cycle = prefs.notificationCycleIndex
+    val categories = listOf("trending", "english", "punjabi", "odia", "hindi90s", "trending")
+    val category = categories[Math.floorMod(cycle, categories.size)]
+    val followedArtists = prefs.loadFollowedArtists()
+    val savedArtistTracks = prefs.loadSavedArtistTracks()
+    val cached = prefs.loadCachedCatalog()
+    val seed = ((cycle + 1L) * 13L + ((now / 1000L) % 79L)).coerceAtLeast(1L)
+
+    val liveTracks = withTimeoutOrNull(4_500L) {
+      runCatching {
+        api.searchUnlimitedCatalog(
+          query = "",
+          category = category,
+          limit = 18,
+          seed = seed,
+          nocache = true,
+        )
+      }.getOrDefault(emptyList())
+    }.orEmpty()
+
+    val followedLive = if (followedArtists.isNotEmpty() && (cycle % 2 == 0 || liveTracks.isEmpty())) {
+      val artistQuery = followedArtists.elementAt(Math.floorMod(cycle, followedArtists.size))
+      withTimeoutOrNull(2_800L) {
         runCatching {
-          api.searchUnlimitedCatalog(query = "", category = "trending", limit = 14)
+          api.searchUnlimitedCatalog(
+            query = artistQuery,
+            limit = 8,
+            nocache = true,
+          )
         }.getOrDefault(emptyList())
       }.orEmpty()
-      val pool = if (trendingLive.isNotEmpty()) trendingLive + cached else cached
-      val cycle = prefs.notificationCycleIndex
-      val copy = NotificationContentPlanner.buildPeriodicMessage(cycle, pool)
-      if (showDiscoveryOrMoodNotification(ctx, copy)) {
-        prefs.notificationCycleIndex = (cycle + 1) % 4
-        prefs.lastTrendingNotifAtMs = now
+    } else emptyList()
+
+    val pool = (followedLive + liveTracks + savedArtistTracks + cached).distinctBy { it.songKey }
+    val copy = NotificationContentPlanner.buildFreshPeriodicMessage(
+      cycleIndex = cycle,
+      catalog = pool,
+      followedArtists = followedArtists,
+      recentSongKeys = prefs.recentNotifiedSongKeys,
+      lastArtistName = prefs.lastNotifiedArtistName,
+    )
+
+    val resolvedArt = api.resolveUrl(copy.artworkUrl).takeIf { it.isNotBlank() }
+    val artworkBitmap = if (resolvedArt != null) {
+      withTimeoutOrNull(2_500L) { fetchNotificationArtworkBitmap(appCtx, resolvedArt) }
+    } else null
+
+    val posted = showDiscoveryOrMoodNotification(
+      ctx = appCtx,
+      copy = copy,
+      artwork = artworkBitmap,
+      slotOffset = cycle,
+    )
+    if (posted) {
+      prefs.notificationCycleIndex = (cycle + 1) % 12
+      if (!force) prefs.lastTrendingNotifAtMs = now
+      if (copy.songKey.isNotBlank()) {
+        prefs.recentNotifiedSongKeys = prefs.recentNotifiedSongKeys + copy.songKey
+      }
+      if (copy.artistName.isNotBlank()) {
+        prefs.lastNotifiedArtistName = copy.artistName
       }
     }
+    return posted
   }
+
+  private suspend fun fetchNotificationArtworkBitmap(ctx: Context, url: String): Bitmap? =
+    withContext(Dispatchers.IO) {
+      runCatching {
+        val req = Request.Builder().url(url).get().build()
+        RhythmXApi.sharedArtworkOkHttpClient(ctx).newCall(req).execute().use { resp ->
+          if (!resp.isSuccessful) return@use null
+          val bytes = resp.body?.bytes() ?: return@use null
+          if (bytes.isEmpty() || bytes.size > 2_000_000) return@use null
+          val opts = BitmapFactory.Options().apply { inPreferredConfig = Bitmap.Config.ARGB_8888 }
+          BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
+        }
+      }.getOrNull()
+    }
 }
 
 class RhythmNotificationReceiver : BroadcastReceiver() {
@@ -416,13 +527,22 @@ class RhythmAlarmReceiver : BroadcastReceiver() {
 
     prefs.nextNotificationAlarmAtMs = 0L
     RhythmNotifications.armNextAlarmIfNeeded(appCtx, forceReschedule = true)
+    val pm = appCtx.getSystemService(PowerManager::class.java)
+    val wakeLock = runCatching {
+      pm?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "RhythmX:NotifAlarmWakeLock")?.apply {
+        acquire(10_000L)
+      }
+    }.getOrNull()
     val pendingResult = goAsync()
     CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
       try {
-        withTimeoutOrNull(8_500L) {
+        withTimeoutOrNull(9_000L) {
           RhythmNotifications.executeCheckAndDispatch(appCtx)
         }
       } finally {
+        runCatching {
+          if (wakeLock?.isHeld == true) wakeLock.release()
+        }
         pendingResult.finish()
       }
     }
@@ -435,7 +555,11 @@ class RhythmNotificationWorker(
 ) : CoroutineWorker(appContext, params) {
 
   override suspend fun doWork(): Result {
-    RhythmNotifications.executeCheckAndDispatch(applicationContext)
-    return Result.success()
+    return runCatching {
+      RhythmNotifications.executeCheckAndDispatch(applicationContext)
+      Result.success()
+    }.getOrElse {
+      if (runAttemptCount < 2) Result.retry() else Result.failure()
+    }
   }
 }

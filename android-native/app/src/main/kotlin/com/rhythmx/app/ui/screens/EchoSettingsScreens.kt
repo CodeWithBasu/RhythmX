@@ -78,6 +78,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -95,16 +96,24 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.rhythmx.app.audio.ProgenitorReverbPreset
 import com.rhythmx.app.audio.RhythmEqPresets
 import com.rhythmx.app.data.AuthUserSnapshot
 import com.rhythmx.app.data.StreamingQuality
+import com.rhythmx.app.model.AppAppearanceMode
 import com.rhythmx.app.model.AppTab
+import com.rhythmx.app.model.AppThemePalette
 import com.rhythmx.app.model.AppUpdateChecker
 import com.rhythmx.app.model.AppUpdateMetadataDto
+import com.rhythmx.app.model.CrossmixStyle
 import com.rhythmx.app.model.DynamicPaletteMode
+import com.rhythmx.app.model.HapticIntensity
 import com.rhythmx.app.model.HomeCategory
 import com.rhythmx.app.model.VisualizerTheme
 import com.rhythmx.app.model.categorizeSongs
@@ -119,7 +128,8 @@ import com.rhythmx.app.ui.components.EchoSettingsGroup
 import com.rhythmx.app.ui.components.EchoSettingsItem
 import com.rhythmx.app.ui.components.EchoSwitch
 import com.rhythmx.app.ui.theme.DynamicThemeColors
-import com.rhythmx.app.ui.theme.RhythmCrimsonBackdrop
+import com.rhythmx.app.ui.theme.RhythmBackdrop
+import com.rhythmx.app.ui.theme.RhythmTheme
 import kotlin.math.roundToInt
 
 enum class EchoSettingsRoute(val title: String) {
@@ -127,6 +137,7 @@ enum class EchoSettingsRoute(val title: String) {
   PLAYER("Player and audio"),
   EQUALIZER("RhythmX Equalizer"),
   AUDIO_LAB("Audio Lab & Signal Path"),
+  TRANSITIONS("Transitions"),
   EXTENSIONS("Extensions & Audio Sources"),
   MUSIC_FLOW("Music Flow"),
   ACCOUNT("Account"),
@@ -139,6 +150,7 @@ enum class EchoSettingsRoute(val title: String) {
   BACKUP_RESTORE("Backup and restore"),
   PRIVACY("Privacy"),
   UPDATE("System update"),
+  UPTIME("Service uptime"),
   ABOUT("About"),
 }
 
@@ -161,17 +173,23 @@ private data class SearchableSettingsEntry(
 private val SEARCHABLE_SETTINGS_INDEX = listOf(
   SearchableSettingsEntry("Audio quality", "320 kbps Ultra, Balanced, or Data Saver", "Player and audio", EchoSettingsRoute.PLAYER),
   SearchableSettingsEntry("Crossfade duration", "Smoothly blend track transitions (0–12s)", "Player and audio", EchoSettingsRoute.PLAYER),
+  SearchableSettingsEntry("Transitions & Crossmix Curve", "Auto Mix, Smooth Blend, Beat Drop, Warm Fade & Manual Skip", "Transitions", EchoSettingsRoute.TRANSITIONS),
+  SearchableSettingsEntry("Auto-download Liked Songs", "Save liked songs for offline listening automatically", "Player and audio", EchoSettingsRoute.PLAYER),
   SearchableSettingsEntry("Audio normalization", "Balance volume differences between tracks", "Player and audio", EchoSettingsRoute.PLAYER),
   SearchableSettingsEntry("Skip silence", "Jump silently across long quiet intros/outros", "Player and audio", EchoSettingsRoute.PLAYER),
   SearchableSettingsEntry("Keep screen on", "Prevent display sleep while player is open", "Player and audio", EchoSettingsRoute.PLAYER),
   SearchableSettingsEntry("Auto-load more songs", "Continue queue with similar hits automatically", "Player and audio", EchoSettingsRoute.PLAYER),
   SearchableSettingsEntry("Pause on mute", "Pause music when volume drops to zero", "Player and audio", EchoSettingsRoute.PLAYER),
   SearchableSettingsEntry("Simple & Advanced Equalizer", "10-band curves, Bass/Mid/Treble & Dolby/Dirac presets", "RhythmX Equalizer", EchoSettingsRoute.EQUALIZER),
-  SearchableSettingsEntry("Progenitor Studio Reverb", "Intimate, Studio, Concert Hall, Arena & Plate reverb", "Audio Lab", EchoSettingsRoute.AUDIO_LAB),
+  SearchableSettingsEntry("Progenitor Studio Reverb", "Intimate, Studio, Concert Hall, Arena, Room Size & Wet Mix", "Audio Lab", EchoSettingsRoute.AUDIO_LAB),
   SearchableSettingsEntry("Spatial 8D Orbit", "Rotate the stereo soundstage around your headphones", "Audio Lab", EchoSettingsRoute.AUDIO_LAB),
   SearchableSettingsEntry("Stereo Widener", "Expand stereo width before reverb & 8D", "Audio Lab", EchoSettingsRoute.AUDIO_LAB),
   SearchableSettingsEntry("JioSaavn & Live Catalog", "320 kbps AAC streams & infinite catalog search", "Extensions", EchoSettingsRoute.EXTENSIONS),
   SearchableSettingsEntry("Music Flow Autoplay & Lyrics", "Configure vertical swipe discovery feed", "Music Flow", EchoSettingsRoute.MUSIC_FLOW),
+  SearchableSettingsEntry("White Mode & Appearance Mode", "Auto System, Pure White Light, Crimson Dark & AMOLED", "Appearance", EchoSettingsRoute.APPEARANCE),
+  SearchableSettingsEntry("Theme Colors (Red, Blue, Emerald, Gold)", "Switch entire app between Crimson Noir, Sapphire Blue & more", "Appearance", EchoSettingsRoute.APPEARANCE),
+  SearchableSettingsEntry("Liquid Glass & Haptic Feel", "Backdrop glass blur depth & tactile vibration level", "Appearance", EchoSettingsRoute.APPEARANCE),
+  SearchableSettingsEntry("Best Part & Translate Lyrics", "Best Chorus jump badge & multi-language lyric translation", "Appearance", EchoSettingsRoute.APPEARANCE),
   SearchableSettingsEntry("Dynamic Color Palette", "Expressive, Vibrant, Aurora, Glow Mesh, Tonal & Mono", "Appearance", EchoSettingsRoute.APPEARANCE),
   SearchableSettingsEntry("Visualizer Spectrum Theme", "Neon, Synthwave, Matrix & Ocean FFT bars", "Appearance", EchoSettingsRoute.APPEARANCE),
   SearchableSettingsEntry("Auto-open Lyrics", "Automatically display synced LRC/TTML lyrics", "Appearance", EchoSettingsRoute.APPEARANCE),
@@ -182,12 +200,13 @@ private val SEARCHABLE_SETTINGS_INDEX = listOf(
   SearchableSettingsEntry("Lyrics providers", "LRCLIB, BetterLyrics, YouLyPlus & Unison stack", "Content", EchoSettingsRoute.CONTENT),
   SearchableSettingsEntry("Clear cache & downloads", "Free audio, image & offline storage space", "Storage", EchoSettingsRoute.STORAGE),
   SearchableSettingsEntry("Local JSON Backup", "Export likes, history, EQ & preferences to file", "Backup and restore", EchoSettingsRoute.BACKUP_RESTORE),
-  SearchableSettingsEntry("Restore backup", "Import saved RhythmX backup & M3U playlists", "Backup and restore", EchoSettingsRoute.BACKUP_RESTORE),
+  SearchableSettingsEntry("Restore backup & Import M3U/CSV", "Restore saved RhythmX backup & M3U/CSV playlists", "Backup and restore", EchoSettingsRoute.BACKUP_RESTORE),
   SearchableSettingsEntry("Pause listen & search history", "Stop recording recently played or searches", "Privacy", EchoSettingsRoute.PRIVACY),
   SearchableSettingsEntry("Disable screenshots", "Block screen capture inside RhythmX (FLAG_SECURE)", "Privacy", EchoSettingsRoute.PRIVACY),
   SearchableSettingsEntry("Weekly Listening Summary", "Daily listening chart & dominant vibe stats", "Account", EchoSettingsRoute.LISTENING_SUMMARY),
   SearchableSettingsEntry("RhythmX Wrapped 2026", "Top artists, liked & offline milestones", "Account", EchoSettingsRoute.WRAPPED),
   SearchableSettingsEntry("Check for updates & What's New", "Install latest APK build & view changelog", "System", EchoSettingsRoute.UPDATE),
+  SearchableSettingsEntry("Service uptime & live health", "Check discovery API, lyrics & web latency in ms", "System", EchoSettingsRoute.UPTIME),
 )
 
 @Composable
@@ -200,6 +219,7 @@ fun EchoSettingsHostScreen(
   authUser: AuthUserSnapshot?,
   themeColors: DynamicThemeColors,
   latestRelease: AppUpdateMetadataDto?,
+  listeningStats: Map<String, Long> = emptyMap(),
   onBackFromRoot: () -> Unit,
   onOpenAuth: () -> Unit,
   onOpenSupport: () -> Unit,
@@ -208,6 +228,9 @@ fun EchoSettingsHostScreen(
   var route by rememberSaveable { mutableStateOf(EchoSettingsRoute.MAIN) }
   var searchQuery by rememberSaveable { mutableStateOf("") }
   var selectedCategory by rememberSaveable { mutableStateOf(SettingsHubCategory.ALL) }
+  val palette = RhythmTheme
+  val effectiveAccent = if (palette.isDefaultCrimsonDark) themeColors.accent else palette.accent
+  val effectiveOnAccent = if (palette.isDefaultCrimsonDark) themeColors.onAccent else palette.onAccent
 
   BackHandler(enabled = true) {
     if (route != EchoSettingsRoute.MAIN) {
@@ -217,7 +240,7 @@ fun EchoSettingsHostScreen(
     }
   }
 
-  RhythmCrimsonBackdrop {
+  RhythmBackdrop {
     AnimatedContent(targetState = route, label = "echoSettingsNav") { activeRoute ->
       when (activeRoute) {
         EchoSettingsRoute.MAIN -> EchoSettingsRootPage(
@@ -229,7 +252,7 @@ fun EchoSettingsHostScreen(
             com.rhythmx.app.BuildConfig.VERSION_CODE,
             latestRelease,
           ),
-          accentColor = themeColors.accent,
+          accentColor = effectiveAccent,
           onNavigate = { target -> route = target },
           onOpenListenTogether = { vm.selectTab(AppTab.LISTEN_TOGETHER) },
           onBack = onBackFromRoot,
@@ -239,17 +262,18 @@ fun EchoSettingsHostScreen(
           catalog = catalog,
           audioSettings = audioSettings,
           vm = vm,
-          accentColor = themeColors.accent,
+          accentColor = effectiveAccent,
           onNavigateEqualizer = { route = EchoSettingsRoute.EQUALIZER },
           onNavigateAudioLab = { route = EchoSettingsRoute.AUDIO_LAB },
+          onNavigateTransitions = { route = EchoSettingsRoute.TRANSITIONS },
           onBack = { route = EchoSettingsRoute.MAIN },
         )
 
         EchoSettingsRoute.EQUALIZER -> EchoEqualizerPage(
           audioSettings = audioSettings,
           vm = vm,
-          accentColor = themeColors.accent,
-          onAccentColor = themeColors.onAccent,
+          accentColor = effectiveAccent,
+          onAccentColor = effectiveOnAccent,
           onBack = { route = EchoSettingsRoute.MAIN },
         )
 
@@ -257,8 +281,17 @@ fun EchoSettingsHostScreen(
           playback = playback,
           audioSettings = audioSettings,
           vm = vm,
-          accentColor = themeColors.accent,
+          accentColor = effectiveAccent,
           onOpenEqualizer = { route = EchoSettingsRoute.EQUALIZER },
+          onBack = { route = EchoSettingsRoute.MAIN },
+        )
+
+        EchoSettingsRoute.TRANSITIONS -> EchoTransitionsPage(
+          catalog = catalog,
+          audioSettings = audioSettings,
+          vm = vm,
+          accentColor = effectiveAccent,
+          onAccentColor = effectiveOnAccent,
           onBack = { route = EchoSettingsRoute.MAIN },
         )
 
@@ -266,7 +299,7 @@ fun EchoSettingsHostScreen(
           catalog = catalog,
           playback = playback,
           vm = vm,
-          accentColor = themeColors.accent,
+          accentColor = effectiveAccent,
           onOpenListenTogether = { vm.selectTab(AppTab.LISTEN_TOGETHER) },
           onBack = { route = EchoSettingsRoute.MAIN },
         )
@@ -274,15 +307,15 @@ fun EchoSettingsHostScreen(
         EchoSettingsRoute.MUSIC_FLOW -> EchoMusicFlowSettingsPage(
           audioSettings = audioSettings,
           vm = vm,
-          accentColor = themeColors.accent,
+          accentColor = effectiveAccent,
           onBack = { route = EchoSettingsRoute.MAIN },
         )
 
         EchoSettingsRoute.APPEARANCE -> EchoAppearancePage(
           catalog = catalog,
           vm = vm,
-          accentColor = themeColors.accent,
-          onAccentColor = themeColors.onAccent,
+          accentColor = effectiveAccent,
+          onAccentColor = effectiveOnAccent,
           onBack = { route = EchoSettingsRoute.MAIN },
         )
 
@@ -290,8 +323,8 @@ fun EchoSettingsHostScreen(
           catalog = catalog,
           playback = playback,
           vm = vm,
-          accentColor = themeColors.accent,
-          onAccentColor = themeColors.onAccent,
+          accentColor = effectiveAccent,
+          onAccentColor = effectiveOnAccent,
           onRequestNotificationPermission = onRequestNotificationPermission,
           onBack = { route = EchoSettingsRoute.MAIN },
         )
@@ -299,7 +332,7 @@ fun EchoSettingsHostScreen(
         EchoSettingsRoute.ACCOUNT -> EchoAccountSettingsPage(
           authUser = authUser,
           vm = vm,
-          accentColor = themeColors.accent,
+          accentColor = effectiveAccent,
           onOpenAuth = onOpenAuth,
           onOpenListenTogether = { vm.selectTab(AppTab.LISTEN_TOGETHER) },
           onBack = { route = EchoSettingsRoute.MAIN },
@@ -308,42 +341,43 @@ fun EchoSettingsHostScreen(
         EchoSettingsRoute.LISTENING_SUMMARY -> EchoListeningSummaryPage(
           catalog = catalog,
           audioSettings = audioSettings,
-          accentColor = themeColors.accent,
+          accentColor = effectiveAccent,
           onBack = { route = EchoSettingsRoute.MAIN },
+          dailyStats = listeningStats.ifEmpty { audioSettings.dailyListeningSeconds },
         )
 
         EchoSettingsRoute.WRAPPED -> EchoWrappedSettingsPage(
           catalog = catalog,
           vm = vm,
-          accentColor = themeColors.accent,
-          onAccentColor = themeColors.onAccent,
+          accentColor = effectiveAccent,
+          onAccentColor = effectiveOnAccent,
           onBack = { route = EchoSettingsRoute.MAIN },
         )
 
         EchoSettingsRoute.CONTENT -> EchoContentSettingsPage(
           audioSettings = audioSettings,
           vm = vm,
-          accentColor = themeColors.accent,
+          accentColor = effectiveAccent,
           onBack = { route = EchoSettingsRoute.MAIN },
         )
 
         EchoSettingsRoute.STORAGE -> EchoStorageSettingsPage(
           catalog = catalog,
           vm = vm,
-          accentColor = themeColors.accent,
+          accentColor = effectiveAccent,
           onBack = { route = EchoSettingsRoute.MAIN },
         )
 
         EchoSettingsRoute.BACKUP_RESTORE -> EchoBackupRestorePage(
           vm = vm,
-          accentColor = themeColors.accent,
+          accentColor = effectiveAccent,
           onBack = { route = EchoSettingsRoute.MAIN },
         )
 
         EchoSettingsRoute.PRIVACY -> EchoPrivacySettingsPage(
           audioSettings = audioSettings,
           vm = vm,
-          accentColor = themeColors.accent,
+          accentColor = effectiveAccent,
           onBack = { route = EchoSettingsRoute.MAIN },
         )
 
@@ -351,13 +385,19 @@ fun EchoSettingsHostScreen(
           latestRelease = latestRelease,
           modals = modals,
           vm = vm,
-          accentColor = themeColors.accent,
-          onAccentColor = themeColors.onAccent,
+          accentColor = effectiveAccent,
+          onAccentColor = effectiveOnAccent,
+          onBack = { route = EchoSettingsRoute.MAIN },
+        )
+
+        EchoSettingsRoute.UPTIME -> EchoUptimePage(
+          accentColor = effectiveAccent,
+          onAccentColor = effectiveOnAccent,
           onBack = { route = EchoSettingsRoute.MAIN },
         )
 
         EchoSettingsRoute.ABOUT -> EchoAboutPage(
-          accentColor = themeColors.accent,
+          accentColor = effectiveAccent,
           onOpenSupport = onOpenSupport,
           onBack = { route = EchoSettingsRoute.MAIN },
         )
@@ -379,6 +419,7 @@ private fun EchoSettingsRootPage(
   onBack: () -> Unit,
 ) {
   val ctx = LocalContext.current
+  val palette = RhythmTheme
   val qLower = searchQuery.trim().lowercase()
   fun matches(vararg terms: String) = qLower.isBlank() || terms.any { it.lowercase().contains(qLower) }
 
@@ -391,6 +432,9 @@ private fun EchoSettingsRootPage(
     }
     if (matches("Audio Lab & Signal Path", "reverb", "8d", "spatial", "dsp")) {
       add(EchoSettingsItem(Icons.Rounded.GraphicEq, null, "Audio Lab & Signal Path", "Progenitor studio reverb, Spatial 8D orbit & live DSP chain", onClick = { onNavigate(EchoSettingsRoute.AUDIO_LAB) }))
+    }
+    if (matches("Transitions", "crossmix", "crossfade", "manual skip", "blend")) {
+      add(EchoSettingsItem(Icons.Rounded.Tune, null, "Transitions & Crossmix", "Blend style, manual skip fade & auto-load flow", onClick = { onNavigate(EchoSettingsRoute.TRANSITIONS) }))
     }
     if (matches("Extensions & Audio Sources", "jiosaavn", "audius", "catalog")) {
       add(EchoSettingsItem(Icons.Rounded.Extension, null, "Extensions & Audio Sources", "Manage audio addons, JioSaavn 320kbps & live catalogs", onClick = { onNavigate(EchoSettingsRoute.EXTENSIONS) }))
@@ -455,11 +499,14 @@ private fun EchoSettingsRootPage(
           icon = Icons.Rounded.SystemUpdate,
           title = "System update",
           description = if (isUpdateAvailable) "New update is available" else "Check for new versions",
-          descriptionColor = if (isUpdateAvailable) Color(0xFFFB7185) else null,
+          descriptionColor = if (isUpdateAvailable) palette.heart else null,
           showBadge = isUpdateAvailable,
           onClick = { onNavigate(EchoSettingsRoute.UPDATE) },
         ),
       )
+    }
+    if (matches("Service uptime", "health", "latency", "ping", "server")) {
+      add(EchoSettingsItem(Icons.Rounded.Speed, null, "Service uptime", "Check live latency for Discovery, Lyrics & Web Player", onClick = { onNavigate(EchoSettingsRoute.UPTIME) }))
     }
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && matches("Supported links", "app linking", "open links")) {
       add(
@@ -505,22 +552,22 @@ private fun EchoSettingsRootPage(
     TextField(
       value = searchQuery,
       onValueChange = onSearchQueryChange,
-      placeholder = { Text("Search settings...", color = Color.White.copy(alpha = 0.52f)) },
-      leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = "Search", tint = Color.White.copy(alpha = 0.72f)) },
+      placeholder = { Text("Search settings...", color = palette.textMuted) },
+      leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = "Search", tint = palette.textSecondary) },
       trailingIcon = {
         if (searchQuery.isNotEmpty()) {
           IconButton(onClick = { onSearchQueryChange("") }) {
-            Icon(Icons.Rounded.Clear, contentDescription = "Clear", tint = Color.White)
+            Icon(Icons.Rounded.Clear, contentDescription = "Clear", tint = palette.textPrimary)
           }
         }
       },
       singleLine = true,
       shape = RoundedCornerShape(28.dp),
       colors = TextFieldDefaults.colors(
-        focusedContainerColor = Color(0xCC1B0A11),
-        unfocusedContainerColor = Color(0xCC1B0A11),
-        focusedTextColor = Color.White,
-        unfocusedTextColor = Color.White,
+        focusedContainerColor = palette.searchFieldBg,
+        unfocusedContainerColor = palette.searchFieldBg,
+        focusedTextColor = palette.textPrimary,
+        unfocusedTextColor = palette.textPrimary,
         focusedIndicatorColor = Color.Transparent,
         unfocusedIndicatorColor = Color.Transparent,
       ),
@@ -540,14 +587,14 @@ private fun EchoSettingsRootPage(
             label = { Text(cat.label, fontSize = 12.sp, fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium) },
             colors = FilterChipDefaults.filterChipColors(
               selectedContainerColor = accentColor,
-              selectedLabelColor = Color(0xFF0A0508),
-              containerColor = Color(0xCC1A0B12),
-              labelColor = Color.White.copy(alpha = 0.85f),
+              selectedLabelColor = palette.onAccent,
+              containerColor = palette.cardContainer,
+              labelColor = palette.textPrimary.copy(alpha = 0.85f),
             ),
             border = FilterChipDefaults.filterChipBorder(
               enabled = true,
               selected = selected,
-              borderColor = Color.White.copy(alpha = 0.14f),
+              borderColor = palette.chipBorder,
               selectedBorderColor = Color.Transparent,
             ),
           )
@@ -570,7 +617,7 @@ private fun EchoSettingsRootPage(
       if (allMerged.isEmpty()) {
         Text(
           text = "No settings found for \"$searchQuery\"",
-          color = Color.White.copy(alpha = 0.56f),
+          color = palette.textMuted,
           textAlign = TextAlign.Center,
           modifier = Modifier.fillMaxWidth().padding(vertical = 32.dp),
         )
@@ -611,8 +658,10 @@ private fun EchoPlayerSettingsPage(
   accentColor: Color,
   onNavigateEqualizer: () -> Unit,
   onNavigateAudioLab: () -> Unit,
+  onNavigateTransitions: () -> Unit,
   onBack: () -> Unit,
 ) {
+  val palette = RhythmTheme
   Column(
     modifier = Modifier
       .fillMaxSize()
@@ -665,6 +714,12 @@ private fun EchoPlayerSettingsPage(
         ),
         EchoSettingsItem(
           icon = Icons.Rounded.Tune,
+          title = "Transitions & Crossmix",
+          description = "${catalog.crossmixStyle.label} • Manual skip fade & overlap",
+          onClick = onNavigateTransitions,
+        ),
+        EchoSettingsItem(
+          icon = Icons.Rounded.Tune,
           title = "Audio normalization",
           description = "Keep loudness consistent across tracks (+2.8 dB gentle gain)",
           trailingContent = {
@@ -687,15 +742,15 @@ private fun EchoPlayerSettingsPage(
     // Crossfade Envelope Slider Card
     Card(
       shape = RoundedCornerShape(24.dp),
-      colors = CardDefaults.cardColors(containerColor = Color(0xD91A0B12)),
-      border = BorderStroke(0.75.dp, Color.White.copy(alpha = 0.08f)),
+      colors = CardDefaults.cardColors(containerColor = palette.cardContainer),
+      border = BorderStroke(0.75.dp, palette.rowBorder),
     ) {
       Column(modifier = Modifier.fillMaxWidth().padding(18.dp)) {
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-          Text("Crossfade Duration", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
+          Text("Crossfade Duration", color = palette.textPrimary, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
           Text("${catalog.crossfadeSeconds}s", color = accentColor, fontWeight = FontWeight.Bold, fontSize = 14.sp)
         }
-        Text("Blend song endings into the next track smoothly", color = Color.White.copy(alpha = 0.6f), fontSize = 12.sp)
+        Text("Blend song endings into the next track smoothly", color = palette.textMuted, fontSize = 12.sp)
         Slider(
           value = catalog.crossfadeSeconds.toFloat(),
           onValueChange = { vm.setCrossfadeSeconds(it.toInt()) },
@@ -716,6 +771,13 @@ private fun EchoPlayerSettingsPage(
           description = "Automatically queue similar hits when the current playlist ends",
           trailingContent = { EchoSwitch(audioSettings.autoLoadMore, accentColor, onCheckedChange = vm::setAutoLoadMore) },
           onClick = { vm.setAutoLoadMore(!audioSettings.autoLoadMore) },
+        ),
+        EchoSettingsItem(
+          icon = Icons.Rounded.Backup,
+          title = "Auto-download Liked Songs",
+          description = "Save offline copies automatically whenever you like a track",
+          trailingContent = { EchoSwitch(catalog.autoDownloadOnLike, accentColor, onCheckedChange = vm::setAutoDownloadOnLike) },
+          onClick = { vm.setAutoDownloadOnLike(!catalog.autoDownloadOnLike) },
         ),
         EchoSettingsItem(
           icon = Icons.Rounded.GraphicEq,
@@ -797,12 +859,14 @@ private fun EchoEqualizerPage(
       ),
     )
 
+    val palette = RhythmTheme
     // Simple vs Advanced mode segmented bar
     Row(
       modifier = Modifier
         .fillMaxWidth()
         .clip(RoundedCornerShape(16.dp))
-        .background(Color(0xD91A0B12))
+        .background(palette.cardContainer)
+        .border(0.75.dp, palette.rowBorder, RoundedCornerShape(16.dp))
         .padding(4.dp),
       horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
@@ -814,7 +878,7 @@ private fun EchoEqualizerPage(
           shape = RoundedCornerShape(12.dp),
           colors = ButtonDefaults.buttonColors(
             containerColor = if (selected) accentColor else Color.Transparent,
-            contentColor = if (selected) onAccentColor else Color.White.copy(alpha = 0.74f),
+            contentColor = if (selected) onAccentColor else palette.textSecondary,
           ),
           elevation = ButtonDefaults.buttonElevation(0.dp),
         ) { Text(label, fontWeight = FontWeight.Bold, fontSize = 13.sp) }
@@ -824,11 +888,11 @@ private fun EchoEqualizerPage(
     if (audioSettings.equalizerSimpleMode) {
       Card(
         shape = RoundedCornerShape(24.dp),
-        colors = CardDefaults.cardColors(containerColor = Color(0xD91A0B12)),
-        border = BorderStroke(0.75.dp, Color.White.copy(alpha = 0.08f)),
+        colors = CardDefaults.cardColors(containerColor = palette.cardContainer),
+        border = BorderStroke(0.75.dp, palette.rowBorder),
       ) {
         Column(modifier = Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-          Text("Tone Balance", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+          Text("Tone Balance", color = palette.textPrimary, fontWeight = FontWeight.Bold, fontSize = 15.sp)
           ToneSliderRow("Bass", bass, accentColor, audioSettings.equalizerEnabled) { updateTone(it, mid, treble) }
           ToneSliderRow("Mid / Vocals", mid, accentColor, audioSettings.equalizerEnabled) { updateTone(bass, it, treble) }
           ToneSliderRow("Treble / Clarity", treble, accentColor, audioSettings.equalizerEnabled) { updateTone(bass, mid, it) }
@@ -861,13 +925,13 @@ private fun EchoEqualizerPage(
                 colors = FilterChipDefaults.filterChipColors(
                   selectedContainerColor = accentColor,
                   selectedLabelColor = onAccentColor,
-                  containerColor = Color(0xD91A0B12),
-                  labelColor = Color.White,
+                  containerColor = palette.cardContainer,
+                  labelColor = palette.textPrimary,
                 ),
                 border = FilterChipDefaults.filterChipBorder(
                   enabled = true,
                   selected = selected,
-                  borderColor = Color.White.copy(alpha = 0.14f),
+                  borderColor = palette.chipBorder,
                   selectedBorderColor = Color.Transparent,
                 ),
               )
@@ -879,15 +943,15 @@ private fun EchoEqualizerPage(
       // 10-Band Precision Parametric EQ Sliders
       Card(
         shape = RoundedCornerShape(24.dp),
-        colors = CardDefaults.cardColors(containerColor = Color(0xD91A0B12)),
-        border = BorderStroke(0.75.dp, Color.White.copy(alpha = 0.08f)),
+        colors = CardDefaults.cardColors(containerColor = palette.cardContainer),
+        border = BorderStroke(0.75.dp, palette.rowBorder),
       ) {
         Column(modifier = Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-          Text("10-Band Precision EQ (-6 to +6 dB)", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+          Text("10-Band Precision EQ (-6 to +6 dB)", color = palette.textPrimary, fontWeight = FontWeight.Bold, fontSize = 14.sp)
           RhythmEqPresets.BAND_LABELS.forEachIndexed { idx, freq ->
             val dbVal = (bands.getOrElse(idx) { 0f } / 100f)
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-              Text(freq, color = Color.White.copy(alpha = 0.72f), fontSize = 11.sp, modifier = Modifier.width(44.dp))
+              Text(freq, color = palette.textSecondary, fontSize = 11.sp, modifier = Modifier.width(44.dp))
               Slider(
                 value = bands.getOrElse(idx) { 0f },
                 onValueChange = { nextGain ->
@@ -926,9 +990,10 @@ private fun ToneSliderRow(
   enabled: Boolean,
   onChange: (Float) -> Unit,
 ) {
+  val palette = RhythmTheme
   Column {
     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-      Text(label, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+      Text(label, color = palette.textPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
       Text(String.format(java.util.Locale.US, "%+.1f dB", value / 2f), color = accentColor, fontSize = 12.sp, fontWeight = FontWeight.Bold)
     }
     Slider(
@@ -951,6 +1016,7 @@ private fun EchoAudioLabPage(
   onOpenEqualizer: () -> Unit,
   onBack: () -> Unit,
 ) {
+  val palette = RhythmTheme
   val activeReverb = remember(audioSettings.reverbPreset) {
     ProgenitorReverbPreset.fromName(audioSettings.reverbPreset)
   }
@@ -970,18 +1036,26 @@ private fun EchoAudioLabPage(
       Triple("Source Decoder", "Media3 / ExoPlayer PCM", true),
       Triple("Parametric Equalizer", if (audioSettings.equalizerEnabled) (RhythmEqPresets.findById(audioSettings.equalizerPresetId)?.title ?: "Custom") else "Bypassed", audioSettings.equalizerEnabled),
       Triple("Stereo Widener", if (audioSettings.stereoWidenerEnabled) "1.35× Wide" else "Bypassed", audioSettings.stereoWidenerEnabled),
-      Triple("Progenitor Reverb", if (activeReverb == ProgenitorReverbPreset.OFF) "Bypassed" else activeReverb.title, activeReverb != ProgenitorReverbPreset.OFF),
+      Triple(
+        "Progenitor Reverb",
+        if (activeReverb == ProgenitorReverbPreset.OFF) {
+          "Bypassed"
+        } else {
+          "${activeReverb.title} • Room ${(audioSettings.reverbRoomSize * 100).roundToInt()}% • Wet ${(audioSettings.reverbWetMix * 100).roundToInt()}%"
+        },
+        activeReverb != ProgenitorReverbPreset.OFF,
+      ),
       Triple("Spatial 8D Stage", if (playback.is8DEnabled) "Orbit Active (~9.4s)" else "Bypassed", playback.is8DEnabled),
       Triple("Output Sink", "Android AudioTrack • 4096-pt FFT", true),
     )
     Card(
       shape = RoundedCornerShape(24.dp),
-      colors = CardDefaults.cardColors(containerColor = Color(0xD91A0B12)),
+      colors = CardDefaults.cardColors(containerColor = palette.cardContainer),
       border = BorderStroke(1.dp, accentColor.copy(alpha = 0.28f)),
     ) {
       Column(modifier = Modifier.fillMaxWidth().padding(18.dp)) {
-        Text("Audio Signal Path", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 16.sp)
-        Text("Live ExoPlayer + Hardware DSP processing chain", color = Color.White.copy(alpha = 0.58f), fontSize = 12.sp)
+        Text("Audio Signal Path", color = palette.textPrimary, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+        Text("Live ExoPlayer + Hardware DSP processing chain", color = palette.textMuted, fontSize = 12.sp)
         Spacer(Modifier.height(14.dp))
         stages.forEachIndexed { idx, (name, detail, on) ->
           Row(verticalAlignment = Alignment.Top, modifier = Modifier.fillMaxWidth()) {
@@ -991,16 +1065,16 @@ private fun EchoAudioLabPage(
                 modifier = Modifier
                   .size(10.dp)
                   .clip(CircleShape)
-                  .background(if (on) accentColor else Color.White.copy(alpha = 0.25f)),
+                  .background(if (on) accentColor else palette.inactiveButtonFill),
               )
               if (idx != stages.lastIndex) {
-                Box(modifier = Modifier.width(2.dp).height(22.dp).background(Color.White.copy(alpha = 0.14f)))
+                Box(modifier = Modifier.width(2.dp).height(22.dp).background(palette.rowBorder))
               }
             }
             Spacer(Modifier.width(8.dp))
             Column(modifier = Modifier.weight(1f).padding(bottom = if (idx == stages.lastIndex) 0.dp else 10.dp)) {
-              Text(name, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-              Text(detail, color = if (on) accentColor else Color.White.copy(alpha = 0.5f), fontSize = 11.sp)
+              Text(name, color = palette.textPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+              Text(detail, color = if (on) accentColor else palette.textMuted, fontSize = 11.sp)
             }
           }
         }
@@ -1010,11 +1084,11 @@ private fun EchoAudioLabPage(
     // Progenitor Studio Reverb Card
     Card(
       shape = RoundedCornerShape(24.dp),
-      colors = CardDefaults.cardColors(containerColor = Color(0xD91A0B12)),
-      border = BorderStroke(0.75.dp, Color.White.copy(alpha = 0.08f)),
+      colors = CardDefaults.cardColors(containerColor = palette.cardContainer),
+      border = BorderStroke(0.75.dp, palette.rowBorder),
     ) {
       Column(modifier = Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text("Progenitor Studio Reverb", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+        Text("Progenitor Studio Reverb", color = palette.textPrimary, fontWeight = FontWeight.Bold, fontSize = 15.sp)
         Text(activeReverb.subtitle, color = accentColor, fontSize = 12.sp)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
           ProgenitorReverbPreset.entries.forEach { preset ->
@@ -1025,13 +1099,37 @@ private fun EchoAudioLabPage(
               label = { Text(preset.title, fontSize = 12.sp) },
               colors = FilterChipDefaults.filterChipColors(
                 selectedContainerColor = accentColor,
-                selectedLabelColor = Color(0xFF0A0508),
-                containerColor = Color.White.copy(alpha = 0.07f),
-                labelColor = Color.White,
+                selectedLabelColor = palette.onAccent,
+                containerColor = palette.chipContainer,
+                labelColor = palette.textPrimary,
               ),
             )
           }
         }
+        val reverbActive = activeReverb != ProgenitorReverbPreset.OFF
+        Spacer(Modifier.height(2.dp))
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+          Text("Room Size", color = palette.textPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+          Text("${(audioSettings.reverbRoomSize * 100).roundToInt()}%", color = accentColor, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+        }
+        Slider(
+          value = audioSettings.reverbRoomSize,
+          onValueChange = vm::setReverbRoomSize,
+          enabled = reverbActive,
+          valueRange = 0.25f..1.0f,
+          colors = SliderDefaults.colors(thumbColor = accentColor, activeTrackColor = accentColor),
+        )
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+          Text("Wet Mix (Reverb Blend)", color = palette.textPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+          Text("${(audioSettings.reverbWetMix * 100).roundToInt()}%", color = accentColor, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+        }
+        Slider(
+          value = audioSettings.reverbWetMix,
+          onValueChange = vm::setReverbWetMix,
+          enabled = reverbActive,
+          valueRange = 0.05f..0.75f,
+          colors = SliderDefaults.colors(thumbColor = accentColor, activeTrackColor = accentColor),
+        )
       }
     }
 
@@ -1075,6 +1173,8 @@ private fun EchoExtensionsPage(
   onOpenListenTogether: () -> Unit,
   onBack: () -> Unit,
 ) {
+  val palette = RhythmTheme
+  val activeGreen = if (palette.isDark) Color(0xFF34D399) else Color(0xFF059669)
   Column(
     modifier = Modifier
       .fillMaxSize()
@@ -1093,13 +1193,13 @@ private fun EchoExtensionsPage(
           icon = Icons.Rounded.Extension,
           title = "JioSaavn (AAC 320 kbps)",
           description = "Full Indian & global Hindi, Odia, Punjabi, English artist catalogs",
-          trailingContent = { Text("Active", color = Color(0xFF34D399), fontWeight = FontWeight.Bold, fontSize = 12.sp) },
+          trailingContent = { Text("Active", color = activeGreen, fontWeight = FontWeight.Bold, fontSize = 12.sp) },
         ),
         EchoSettingsItem(
           icon = Icons.Rounded.Extension,
           title = "RhythmX Cloud + Audius Engine",
           description = "Curated RhythmX library + lossless-feel indie & instrumental streams",
-          trailingContent = { Text("Active", color = Color(0xFF34D399), fontWeight = FontWeight.Bold, fontSize = 12.sp) },
+          trailingContent = { Text("Active", color = activeGreen, fontWeight = FontWeight.Bold, fontSize = 12.sp) },
         ),
       ),
     )
@@ -1216,6 +1316,7 @@ private fun EchoAppearancePage(
   onAccentColor: Color,
   onBack: () -> Unit,
 ) {
+  val palette = RhythmTheme
   Column(
     modifier = Modifier
       .fillMaxSize()
@@ -1226,8 +1327,214 @@ private fun EchoAppearancePage(
   ) {
     EchoScreenTopBar(title = "Appearance", onBack = onBack)
 
+    // Live Echo-Music AppearancePreviewCard reflecting active palette & White/Dark surface immediately
+    Card(
+      shape = RoundedCornerShape(24.dp),
+      colors = CardDefaults.cardColors(containerColor = palette.cardContainer),
+      border = BorderStroke(1.dp, palette.accent.copy(alpha = 0.35f)),
+    ) {
+      Column(
+        modifier = Modifier
+          .fillMaxWidth()
+          .background(
+            Brush.linearGradient(
+              listOf(palette.backdropRadialTop.copy(alpha = 0.9f), palette.backdropRadialBottom.copy(alpha = 0.92f)),
+            ),
+          )
+          .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+      ) {
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+          Column {
+            Text(
+              text = "${catalog.themePalette.label} • ${catalog.appearanceMode.label}",
+              color = palette.textPrimary,
+              fontWeight = FontWeight.Bold,
+              fontSize = 14.sp,
+            )
+            Text(
+              text = if (palette.isDefaultCrimsonDark) {
+                "Signature RhythmX Crimson Dark active (unchanged)"
+              } else {
+                catalog.themePalette.tagline
+              },
+              color = palette.textSecondary,
+              fontSize = 11.sp,
+            )
+          }
+          Surface(shape = CircleShape, color = palette.playPillBg) {
+            Icon(
+              Icons.Rounded.PlayArrow,
+              contentDescription = null,
+              tint = palette.playPillIcon,
+              modifier = Modifier.padding(7.dp).size(18.dp),
+            )
+          }
+        }
+        Row(
+          modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .background(palette.rowActiveSurface)
+            .border(1.dp, palette.rowActiveBorder, RoundedCornerShape(16.dp))
+            .padding(horizontal = 12.dp, vertical = 9.dp),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+          Box(
+            modifier = Modifier
+              .size(34.dp)
+              .clip(RoundedCornerShape(10.dp))
+              .background(Brush.linearGradient(palette.artworkPlaceholderStops)),
+          )
+          Column(modifier = Modifier.weight(1f)) {
+            Text("Live Theme Preview", color = palette.activeTitle, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+            Text("Backdrop, glass pills & tracks match instantly", color = palette.textMuted, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+          }
+          Surface(shape = CircleShape, color = palette.softBadgeBg, border = BorderStroke(1.dp, palette.softBadgeBorder)) {
+            Text("Preview", color = palette.softBadgeText, fontSize = 10.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp))
+          }
+        }
+      }
+    }
+
+    // Appearance Mode Selector (Auto System -> Pure White when system Dark Mode OFF, Crimson Dark when ON)
+    Card(
+      shape = RoundedCornerShape(24.dp),
+      colors = CardDefaults.cardColors(containerColor = palette.cardContainer),
+      border = BorderStroke(0.75.dp, palette.rowBorder),
+    ) {
+      Column(modifier = Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text("Appearance Mode", color = palette.textPrimary, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+        Text("Auto switches to Pure White when device Dark Mode is OFF", color = palette.textMuted, fontSize = 12.sp)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+          AppAppearanceMode.entries.forEach { mode ->
+            val selected = catalog.appearanceMode == mode
+            FilterChip(
+              selected = selected,
+              onClick = { vm.setAppearanceMode(mode) },
+              label = { Text(mode.label, fontSize = 12.sp, fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium) },
+              colors = FilterChipDefaults.filterChipColors(
+                selectedContainerColor = accentColor,
+                selectedLabelColor = onAccentColor,
+                containerColor = palette.chipContainer,
+                labelColor = palette.textPrimary,
+              ),
+              border = FilterChipDefaults.filterChipBorder(
+                enabled = true,
+                selected = selected,
+                borderColor = palette.chipBorder,
+                selectedBorderColor = Color.Transparent,
+              ),
+            )
+          }
+        }
+      }
+    }
+
+    // Luxury Multi-Theme Palette Swatches (Crimson Noir preserved untouched; Sapphire Blue, Emerald, Gold, Cyan, etc.)
+    Card(
+      shape = RoundedCornerShape(24.dp),
+      colors = CardDefaults.cardColors(containerColor = palette.cardContainer),
+      border = BorderStroke(0.75.dp, palette.rowBorder),
+    ) {
+      Column(modifier = Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text("Luxury Theme Palette", color = palette.textPrimary, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+        Text("Shifts full app backdrops, glass pills, buttons & alerts cohesively", color = palette.textMuted, fontSize = 12.sp)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+          AppThemePalette.entries.forEach { theme ->
+            val selected = catalog.themePalette == theme
+            val swatchColor = Color(theme.swatchArgb)
+            Surface(
+              shape = RoundedCornerShape(16.dp),
+              color = if (selected) swatchColor.copy(alpha = if (palette.isDark) 0.22f else 0.14f) else palette.wellSurface,
+              border = BorderStroke(if (selected) 1.5.dp else 0.75.dp, if (selected) swatchColor else palette.rowBorder),
+              modifier = Modifier.clip(RoundedCornerShape(16.dp)).clickable { vm.setThemePalette(theme) },
+            ) {
+              Row(
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+              ) {
+                Box(
+                  modifier = Modifier
+                    .size(16.dp)
+                    .clip(CircleShape)
+                    .background(swatchColor)
+                    .border(1.dp, Color.White.copy(alpha = 0.5f), CircleShape),
+                )
+                Text(
+                  text = theme.label,
+                  color = palette.textPrimary,
+                  fontSize = 12.sp,
+                  fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                )
+              }
+            }
+          }
+        }
+      }
+    }
+
+    // Liquid Glass & Haptic Feel
     EchoSettingsGroup(
-      title = "Theme & Color Palette",
+      title = "Liquid Glass & Haptics",
+      accentColor = accentColor,
+      items = listOf(
+        EchoSettingsItem(
+          icon = Icons.Rounded.GraphicEq,
+          title = "Liquid Glass Backdrop Blur",
+          description = "Frosted optical Haze blur across floating docks & player",
+          trailingContent = { EchoSwitch(catalog.glassEffectEnabled, accentColor, onCheckedChange = vm::setGlassEffectEnabled) },
+          onClick = { vm.setGlassEffectEnabled(!catalog.glassEffectEnabled) },
+        ),
+      ),
+    )
+
+    Card(
+      shape = RoundedCornerShape(24.dp),
+      colors = CardDefaults.cardColors(containerColor = palette.cardContainer),
+      border = BorderStroke(0.75.dp, palette.rowBorder),
+    ) {
+      Column(modifier = Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        if (catalog.glassEffectEnabled) {
+          Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text("Glass Blur Depth", color = palette.textPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+            Text("${catalog.glassBlurDp.roundToInt()} dp", color = accentColor, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+          }
+          Slider(
+            value = catalog.glassBlurDp,
+            onValueChange = vm::setGlassBlurDp,
+            valueRange = 8f..32f,
+            colors = SliderDefaults.colors(thumbColor = accentColor, activeTrackColor = accentColor),
+          )
+        }
+        Text("Tactile Haptic Feedback", color = palette.textPrimary, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+          HapticIntensity.entries.forEach { level ->
+            val selected = catalog.hapticIntensity == level
+            FilterChip(
+              selected = selected,
+              onClick = { vm.setHapticIntensity(level) },
+              label = { Text(level.label, fontSize = 12.sp) },
+              colors = FilterChipDefaults.filterChipColors(
+                selectedContainerColor = accentColor,
+                selectedLabelColor = onAccentColor,
+                containerColor = palette.chipContainer,
+                labelColor = palette.textPrimary,
+              ),
+            )
+          }
+        }
+      }
+    }
+
+    EchoSettingsGroup(
+      title = "Album-Reactive Mode",
       accentColor = accentColor,
       items = DynamicPaletteMode.entries.map { mode ->
         val selected = catalog.paletteMode == mode
@@ -1239,7 +1546,7 @@ private fun EchoAppearancePage(
             DynamicPaletteMode.GLOW -> "6-orb multi-swatch ambient mesh glow"
             DynamicPaletteMode.AURORA -> "Multi-hue prismatic aurora reflections"
             DynamicPaletteMode.VIBRANT -> "High-saturation bold highlights"
-            DynamicPaletteMode.TONAL -> "Balanced calm dark obsidian tones"
+            DynamicPaletteMode.TONAL -> "Balanced calm atmospheric tones"
             DynamicPaletteMode.MONOCHROME -> "Pure high-contrast OLED monochrome"
           },
           isHighlighted = selected,
@@ -1257,11 +1564,11 @@ private fun EchoAppearancePage(
 
     Card(
       shape = RoundedCornerShape(24.dp),
-      colors = CardDefaults.cardColors(containerColor = Color(0xD91A0B12)),
-      border = BorderStroke(0.75.dp, Color.White.copy(alpha = 0.08f)),
+      colors = CardDefaults.cardColors(containerColor = palette.cardContainer),
+      border = BorderStroke(0.75.dp, palette.rowBorder),
     ) {
       Column(modifier = Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text("Visualizer Spectrum Palette", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+        Text("Visualizer Spectrum Palette", color = palette.textPrimary, fontWeight = FontWeight.Bold, fontSize = 15.sp)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
           VisualizerTheme.entries.forEach { t ->
             val selected = catalog.visualizerTheme == t
@@ -1272,8 +1579,8 @@ private fun EchoAppearancePage(
               colors = FilterChipDefaults.filterChipColors(
                 selectedContainerColor = accentColor,
                 selectedLabelColor = onAccentColor,
-                containerColor = Color.White.copy(alpha = 0.07f),
-                labelColor = Color.White,
+                containerColor = palette.chipContainer,
+                labelColor = palette.textPrimary,
               ),
             )
           }
@@ -1282,7 +1589,7 @@ private fun EchoAppearancePage(
     }
 
     EchoSettingsGroup(
-      title = "Lyrics & Display",
+      title = "Lyrics, Translation & Best Part",
       accentColor = accentColor,
       items = listOf(
         EchoSettingsItem(
@@ -1291,6 +1598,140 @@ private fun EchoAppearancePage(
           description = "Jump into synced lyrics view when starting songs",
           trailingContent = { EchoSwitch(catalog.autoShowLyrics, accentColor, onCheckedChange = vm::setAutoShowLyrics) },
           onClick = { vm.setAutoShowLyrics(!catalog.autoShowLyrics) },
+        ),
+        EchoSettingsItem(
+          icon = Icons.Rounded.PlayArrow,
+          title = "Show 'Jump to Best Part' Pill",
+          description = "Detect chorus/drop timestamp automatically from synced lyrics",
+          trailingContent = { EchoSwitch(catalog.showBestPartEnabled, accentColor, onCheckedChange = vm::setShowBestPartEnabled) },
+          onClick = { vm.setShowBestPartEnabled(!catalog.showBestPartEnabled) },
+        ),
+        EchoSettingsItem(
+          icon = Icons.Rounded.Language,
+          title = "Auto-translate lyrics on open",
+          description = "Show inline subtitle translations beneath each synced line",
+          trailingContent = { EchoSwitch(catalog.autoTranslateLyrics, accentColor, onCheckedChange = vm::setAutoTranslateLyrics) },
+          onClick = { vm.setAutoTranslateLyrics(!catalog.autoTranslateLyrics) },
+        ),
+      ),
+    )
+
+    Card(
+      shape = RoundedCornerShape(24.dp),
+      colors = CardDefaults.cardColors(containerColor = palette.cardContainer),
+      border = BorderStroke(0.75.dp, palette.rowBorder),
+    ) {
+      Column(modifier = Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text("Lyrics Translation Language", color = palette.textPrimary, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+          listOf("Hindi", "English", "Odia", "Punjabi", "Spanish", "Korean", "Japanese").forEach { lang ->
+            val selected = catalog.translateTargetLanguage.equals(lang, true)
+            FilterChip(
+              selected = selected,
+              onClick = { vm.setTranslateTargetLanguage(lang) },
+              label = { Text(lang, fontSize = 12.sp) },
+              colors = FilterChipDefaults.filterChipColors(
+                selectedContainerColor = accentColor,
+                selectedLabelColor = onAccentColor,
+                containerColor = palette.chipContainer,
+                labelColor = palette.textPrimary,
+              ),
+            )
+          }
+        }
+      }
+    }
+
+    Spacer(Modifier.height(140.dp))
+  }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun EchoTransitionsPage(
+  catalog: CatalogSlice,
+  audioSettings: AudioSettingsSlice,
+  vm: RhythmXViewModel,
+  accentColor: Color,
+  onAccentColor: Color,
+  onBack: () -> Unit,
+) {
+  val palette = RhythmTheme
+  Column(
+    modifier = Modifier
+      .fillMaxSize()
+      .statusBarsPadding()
+      .verticalScroll(rememberScrollState())
+      .padding(horizontal = 16.dp),
+    verticalArrangement = Arrangement.spacedBy(16.dp),
+  ) {
+    EchoScreenTopBar(title = "Transitions", onBack = onBack)
+
+    Card(
+      shape = RoundedCornerShape(24.dp),
+      colors = CardDefaults.cardColors(containerColor = palette.cardContainer),
+      border = BorderStroke(0.75.dp, palette.rowBorder),
+    ) {
+      Column(modifier = Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+          Text("Crossfade Overlap", color = palette.textPrimary, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+          Text("${catalog.crossfadeSeconds}s", color = accentColor, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+        }
+        Text("Seamless volume ramp between outgoing and incoming tracks", color = palette.textMuted, fontSize = 12.sp)
+        Slider(
+          value = catalog.crossfadeSeconds.toFloat(),
+          onValueChange = { vm.setCrossfadeSeconds(it.toInt()) },
+          valueRange = 0f..12f,
+          steps = 11,
+          colors = SliderDefaults.colors(thumbColor = accentColor, activeTrackColor = accentColor),
+        )
+      }
+    }
+
+    Card(
+      shape = RoundedCornerShape(24.dp),
+      colors = CardDefaults.cardColors(containerColor = palette.cardContainer),
+      border = BorderStroke(0.75.dp, palette.rowBorder),
+    ) {
+      Column(modifier = Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text("Crossmix Curve Style", color = palette.textPrimary, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+        Text(catalog.crossmixStyle.subtitle, color = accentColor, fontSize = 12.sp)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+          CrossmixStyle.entries.forEach { style ->
+            val selected = catalog.crossmixStyle == style
+            FilterChip(
+              selected = selected,
+              onClick = { vm.setCrossmixStyle(style) },
+              label = { Text(style.label, fontSize = 12.sp) },
+              colors = FilterChipDefaults.filterChipColors(
+                selectedContainerColor = accentColor,
+                selectedLabelColor = onAccentColor,
+                containerColor = palette.chipContainer,
+                labelColor = palette.textPrimary,
+              ),
+            )
+          }
+        }
+      }
+    }
+
+    EchoSettingsGroup(
+      title = "Segue Behavior",
+      accentColor = accentColor,
+      items = listOf(
+        EchoSettingsItem(
+          icon = Icons.Rounded.Tune,
+          title = "Crossfade on Manual Skip",
+          description = "Apply smooth blend even when tapping Next or Previous manually",
+          trailingContent = { EchoSwitch(catalog.manualSkipCrossfadeEnabled, accentColor, onCheckedChange = vm::setManualSkipCrossfade) },
+          onClick = { vm.setManualSkipCrossfade(!catalog.manualSkipCrossfadeEnabled) },
+        ),
+        EchoSettingsItem(
+          icon = Icons.Rounded.PlayArrow,
+          title = "Auto-load Similar Songs",
+          description = "Extend queue seamlessly when reaching the end of an album or mix",
+          trailingContent = { EchoSwitch(audioSettings.autoLoadMore, accentColor, onCheckedChange = vm::setAutoLoadMore) },
+          onClick = { vm.setAutoLoadMore(!audioSettings.autoLoadMore) },
         ),
       ),
     )
@@ -1311,7 +1752,18 @@ private fun EchoAiAndAlertsPage(
   onBack: () -> Unit,
 ) {
   val ctx = LocalContext.current
-  val batteryUnrestricted = remember { RhythmNotifications.isBatteryUnrestricted(ctx) }
+  val palette = RhythmTheme
+  var batteryUnrestricted by remember { mutableStateOf(RhythmNotifications.isBatteryUnrestricted(ctx)) }
+  val lifecycleOwner = LocalLifecycleOwner.current
+  DisposableEffect(lifecycleOwner) {
+    val obs = LifecycleEventObserver { _, event ->
+      if (event == Lifecycle.Event.ON_RESUME) {
+        batteryUnrestricted = RhythmNotifications.isBatteryUnrestricted(ctx)
+      }
+    }
+    lifecycleOwner.lifecycle.addObserver(obs)
+    onDispose { lifecycleOwner.lifecycle.removeObserver(obs) }
+  }
 
   Column(
     modifier = Modifier
@@ -1351,23 +1803,23 @@ private fun EchoAiAndAlertsPage(
     // Samsung / Android Background Notification Delivery Card
     Card(
       shape = RoundedCornerShape(24.dp),
-      colors = CardDefaults.cardColors(containerColor = Color(0xD91A0B12)),
-      border = BorderStroke(0.75.dp, Color.White.copy(alpha = 0.08f)),
+      colors = CardDefaults.cardColors(containerColor = palette.cardContainer),
+      border = BorderStroke(0.75.dp, palette.rowBorder),
     ) {
       Column(modifier = Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text("Alert Delivery & Diagnostics", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+        Text("Alert Delivery & Diagnostics", color = palette.textPrimary, fontWeight = FontWeight.Bold, fontSize = 15.sp)
         Text(
           text = buildString {
             append(if (catalog.notificationsGranted) "Permission: Granted" else "Permission: Needed")
             append(" • Background Battery: ")
             append(if (batteryUnrestricted) "Unrestricted" else "Optimized (Samsung/OEM may delay alarms)")
           },
-          color = Color.White.copy(alpha = 0.68f),
+          color = palette.textSecondary,
           fontSize = 12.sp,
         )
         Text(
           text = RhythmNotifications.diagnosticScheduleSummary(ctx),
-          color = Color.White.copy(alpha = 0.54f),
+          color = palette.textMuted,
           fontSize = 11.sp,
         )
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
@@ -1381,13 +1833,15 @@ private fun EchoAiAndAlertsPage(
             OutlinedButton(
               onClick = vm::triggerTestBilingualNotification,
               shape = CircleShape,
+              border = BorderStroke(1.dp, palette.rowBorder),
               modifier = Modifier.weight(1f),
-            ) { Text("Test Mood/Trend", fontSize = 11.sp, color = Color.White) }
+            ) { Text("Test Mood/Trend", fontSize = 11.sp, color = palette.textPrimary) }
             OutlinedButton(
               onClick = vm::triggerTestUpdateNotification,
               shape = CircleShape,
+              border = BorderStroke(1.dp, palette.rowBorder),
               modifier = Modifier.weight(1f),
-            ) { Text("Test Update", fontSize = 11.sp, color = Color.White) }
+            ) { Text("Test Update", fontSize = 11.sp, color = palette.textPrimary) }
           }
         }
         if (catalog.notificationsGranted) {
@@ -1419,12 +1873,12 @@ private fun EchoAiAndAlertsPage(
     // Instant Smart Mood Waves
     Card(
       shape = RoundedCornerShape(24.dp),
-      colors = CardDefaults.cardColors(containerColor = Color(0xD91A0B12)),
-      border = BorderStroke(0.75.dp, Color.White.copy(alpha = 0.08f)),
+      colors = CardDefaults.cardColors(containerColor = palette.cardContainer),
+      border = BorderStroke(0.75.dp, palette.rowBorder),
     ) {
       Column(modifier = Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text("Instant Smart Mood Mixes", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 15.sp)
-        Text("Launch a mood-matched mix tuned from your catalog", color = Color.White.copy(alpha = 0.6f), fontSize = 12.sp)
+        Text("Instant Smart Mood Mixes", color = palette.textPrimary, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+        Text("Launch a mood-matched mix tuned from your catalog", color = palette.textMuted, fontSize = 12.sp)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
           listOf(
             HomeCategory.WORKOUT,
@@ -1446,8 +1900,8 @@ private fun EchoAiAndAlertsPage(
               },
               label = { Text("${mood.label} Mix", fontSize = 12.sp) },
               colors = FilterChipDefaults.filterChipColors(
-                containerColor = accentColor.copy(alpha = 0.16f),
-                labelColor = Color.White,
+                containerColor = palette.softBadgeBg,
+                labelColor = palette.textPrimary,
                 selectedContainerColor = accentColor,
                 selectedLabelColor = onAccentColor,
               ),
@@ -1460,23 +1914,23 @@ private fun EchoAiAndAlertsPage(
     // Voice AI DJ, Google Assistant / Gemini & Samsung Bixby Setup Guide
     Card(
       shape = RoundedCornerShape(24.dp),
-      colors = CardDefaults.cardColors(containerColor = Color(0xD91A0B12)),
-      border = BorderStroke(0.75.dp, Color.White.copy(alpha = 0.08f)),
+      colors = CardDefaults.cardColors(containerColor = palette.cardContainer),
+      border = BorderStroke(0.75.dp, palette.rowBorder),
     ) {
       Column(modifier = Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
           Icon(Icons.Rounded.Mic, contentDescription = null, tint = accentColor, modifier = Modifier.size(18.dp))
-          Text("Voice AI, Bixby & Gemini Sync", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+          Text("Voice AI, Bixby & Gemini Sync", color = palette.textPrimary, fontWeight = FontWeight.Bold, fontSize = 15.sp)
         }
         Text(
           text = "RhythmX exports Android MEDIA_PLAY_FROM_SEARCH, Media3 MediaLibraryService browse/search, and App Actions shortcuts so external voice assistants and Android Auto can search & play songs.",
-          color = Color.White.copy(alpha = 0.68f),
+          color = palette.textSecondary,
           fontSize = 12.sp,
           lineHeight = 17.sp,
         )
         Text(
           text = "Samsung Bixby Trick: Bixby's \"default service\" list is locked to Spotify/YouTube Music/Samsung Music servers. To make Bixby play RhythmX automatically:\n1. Open Bixby app -> Menu -> Quick commands -> (+)\n2. What you say: \"Play music\" (or \"Play RhythmX\")\n3. What Bixby does: Open app -> RhythmX, or ask Google Assistant/Gemini: \"Play <song> on RhythmX\".",
-          color = Color.White.copy(alpha = 0.56f),
+          color = palette.textMuted,
           fontSize = 11.sp,
           lineHeight = 16.sp,
         )

@@ -67,14 +67,19 @@ class PlaybackService : MediaLibraryService() {
 
     fun applyPreferences(ctx: Context) {
       val prefs = com.rhythmx.app.data.PreferencesStore(ctx)
+      val preset = ProgenitorReverbPreset.fromName(prefs.reverbPreset)
       audioProcessor.stereoWidth = if (prefs.stereoWidenerEnabled) 1.35f else 1.0f
+      audioProcessor.reverbPreset = preset
+      audioProcessor.reverbRoomSize = prefs.reverbRoomSize
+      audioProcessor.reverbWetMix = prefs.reverbWetMix
       activePlayerRef?.let { player ->
         player.skipSilenceEnabled = prefs.skipSilenceEnabled
         effectsController.bindSession(
           audioSessionId = player.audioSessionId,
           eqEnabled = prefs.equalizerEnabled,
           bandGains10 = prefs.equalizerBandGains,
-          reverbPreset = ProgenitorReverbPreset.fromName(prefs.reverbPreset),
+          // Bypass hardware PresetReverb when pure-Kotlin Schroeder stereo reverb handles it cleanly
+          reverbPreset = ProgenitorReverbPreset.OFF,
           normalizationEnabled = prefs.audioNormalizationEnabled,
         )
       }
@@ -84,7 +89,7 @@ class PlaybackService : MediaLibraryService() {
   private var mediaSession: MediaLibrarySession? = null
   private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
   private val prefs by lazy { PreferencesStore(applicationContext) }
-  private val api by lazy { RhythmXApi(applicationContext) }
+  private val api by lazy { RhythmXApi.sharedInstance(applicationContext) }
 
   override fun onCreate() {
     super.onCreate()
@@ -108,12 +113,21 @@ class PlaybackService : MediaLibraryService() {
           .setAudioProcessors(arrayOf(audioProcessor))
           .setEnableFloatOutput(enableFloatOutput)
           .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
+          // Echo-Music deep AudioTrack PCM buffer (0.75s - 1.2s) preventing GC/scrolling underruns
+          .setAudioTrackBufferSizeProvider(
+            androidx.media3.exoplayer.audio.DefaultAudioTrackBufferSizeProvider.Builder()
+              .setMinPcmBufferDurationUs(750_000)
+              .setMaxPcmBufferDurationUs(1_200_000)
+              .build(),
+          )
           .build()
       }
     }
 
+    // Echo-Music fast-start (150ms!) + deep rebuffer-proof LoadControl
     val lowLatencyLoadControl = DefaultLoadControl.Builder()
-      .setBufferDurationsMs(15_000, 45_000, 450, 900)
+      .setBufferDurationsMs(180_000, 360_000, 150, 500)
+      .setPrioritizeTimeOverSizeThresholds(true)
       .build()
 
     val httpDataSourceFactory = DefaultHttpDataSource.Factory()

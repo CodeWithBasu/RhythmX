@@ -21,17 +21,25 @@ const BASE_PUBLIC_URL = (process.env.NEXT_PUBLIC_BASE_URL || 'https://rhythm-x.v
   .replace(/\/+$/, '');
 
 export const LATEST_ANDROID_RELEASE: AppReleaseMetadata = {
-  latestVersionCode: 20,
-  latestVersionName: '2.3.6',
+  latestVersionCode: 21,
+  latestVersionName: '2.4.0',
   minRequiredVersionCode: 1,
-  releasedAt: '2026-12-12',
+  releasedAt: '2026-12-16',
   apkSizeLabel: '4.5 MB',
-  apkSha256: '34d6959bff0420a54e9da9b067cfd9f63cc60e741d7edb590106cfd6909d0bfd',
+  apkSha256: '186d77efcffb2aec46552192726845e0d4dafc48784866a63dbf0c1c58706114',
   apkUrl: `${BASE_PUBLIC_URL}/downloads/RhythmX.apk`,
   downloadPageUrl: `${BASE_PUBLIC_URL}/listen`,
   summary:
-    'Middle-Lyric Search Engine (`v2.3.6`, 4.5 MB): Search any song across Hindi, Odia, English, and Punjabi simply by typing or speaking any middle line from its lyrics, with live MongoDB lyric indexing, `Matched lyrics` pills, and upgraded Voice AI DJ matching.',
+    'Luxury Multi-Theme & Studio Pro (`v2.4.0`, 4.5 MB): Automatic Pure White Mode + untouched Crimson Noir Dark, 8 luxury themes (`Sapphire Royal`, `Emerald Velour`, `Champagne Gold`, `Rose Couture` & more), Best Part chorus detector, Lyric Cards with inline translation, Audio Lab sliders, Transitions, Playlist Importer, and non-repeating trending notifications.',
   sections: [
+    {
+      title: 'What\'s New in v2.4.0',
+      items: [
+        'Adaptive White Mode & 8 Luxury Multi-Themes: Automatically switches between Pure White light mode and untouched Crimson Noir Dark with system Dark Mode, plus Sapphire Royal, Emerald Velour, Amethyst Imperial, Champagne Gold, Arctic Cyan, Rose Couture, Nothing Minimal, AMOLED Black, Glassmorphism, and Live Theme Preview in Settings > Appearance.',
+        'Echo-Music Studio Experience & 120Hz Smoothness: Added `Best Part` chorus jump pills, shareable Synced Lyric Cards with inline translation, Playlist Importer, `Transitions & Crossmix`, `Audio Lab` reverb sliders, `Service uptime` diagnostics, and strong Compose stability configuration for zero-jank scrolling.',
+        'Realtime Non-Repeating Trending Notifications: Fresh Trending Hits & Mood-Boost alerts across Hindi, English, Punjabi, and Odia with history deduplication so notifications always spotlight new artists and tracks.',
+      ],
+    },
     {
       title: 'What\'s New in v2.3.6',
       items: [

@@ -92,6 +92,7 @@ import com.rhythmx.app.data.RhythmXApi
 import com.rhythmx.app.model.VisualizerTheme
 import com.rhythmx.app.ui.theme.RhythmRed
 import com.rhythmx.app.ui.theme.RhythmRose
+import com.rhythmx.app.ui.theme.RhythmTheme
 import com.rhythmx.app.ui.theme.hslToRgb
 import kotlin.math.PI
 import kotlin.math.abs
@@ -355,7 +356,7 @@ fun ScallopedRosettePlayButton(
       CircularProgressIndicator(
         modifier = Modifier.size(size * 0.36f),
         strokeWidth = 2.5.dp,
-        color = RhythmRose,
+        color = RhythmTheme.accent,
       )
     } else {
       AnimatedContent(
@@ -533,12 +534,13 @@ fun TiltedArtwork3D(
     )
 
     if (is8DEnabled) {
+      val palette = RhythmTheme
       Box(
         modifier = Modifier
           .align(Alignment.TopEnd)
           .padding(12.dp)
           .clip(CircleShape)
-          .background(RhythmRed.copy(alpha = 0.85f))
+          .background(palette.accentStrong.copy(alpha = 0.85f))
           .border(1.dp, Color.White.copy(alpha = 0.25f), CircleShape)
           .padding(horizontal = 10.dp, vertical = 3.dp),
       ) {
@@ -595,12 +597,13 @@ fun RhythmArtwork(
     }
   }
 
+  val palette = RhythmTheme
   val modelUrl = resolvedArt
   if (modelUrl.isNullOrBlank()) {
     Box(
       modifier = modifier.background(
         Brush.linearGradient(
-          colors = listOf(Color(0xFF3A0718), Color(0xFF1C040D), Color(0xFF0A0206)),
+          colors = palette.artworkPlaceholderStops,
         ),
       ),
       contentAlignment = Alignment.Center,
@@ -608,19 +611,22 @@ fun RhythmArtwork(
       Icon(
         imageVector = Icons.Rounded.Headphones,
         contentDescription = title,
-        tint = Color.White.copy(alpha = 0.45f),
+        tint = palette.textSecondary.copy(alpha = 0.65f),
         modifier = Modifier.size(30.dp),
       )
     }
   } else {
-    val request = remember(modelUrl, decodeSizePx) {
+    val cappedPx = decodeSizePx.coerceIn(120, 720)
+    val request = remember(modelUrl, cappedPx) {
       ImageRequest.Builder(context)
         .data(modelUrl)
-        .size(CoilSize(decodeSizePx, decodeSizePx))
-        .crossfade(true)
+        .size(CoilSize(cappedPx, cappedPx))
+        .crossfade(100)
         .build()
     }
-    val placeholderPainter = remember { ColorPainter(Color(0xFF22050B)) }
+    val placeholderPainter = remember(palette.artworkPlaceholderSolid) {
+      ColorPainter(palette.artworkPlaceholderSolid)
+    }
     AsyncImage(
       model = request,
       contentDescription = title,
@@ -778,28 +784,37 @@ fun PulsingEqBars(
   color: Color = RhythmRose,
   isPlaying: Boolean = true,
 ) {
-  val t = rememberInfiniteTransition(label = "rowEq")
-  val b1 by t.animateFloat(
-    initialValue = 0.28f,
-    targetValue = 1.0f,
-    animationSpec = infiniteRepeatable(tween(430, easing = FastOutSlowInEasing), RepeatMode.Reverse),
-    label = "eqB1",
-  )
-  val b2 by t.animateFloat(
-    initialValue = 0.96f,
-    targetValue = 0.30f,
-    animationSpec = infiniteRepeatable(tween(560, easing = FastOutSlowInEasing), RepeatMode.Reverse),
-    label = "eqB2",
-  )
-  val b3 by t.animateFloat(
-    initialValue = 0.35f,
-    targetValue = 0.92f,
-    animationSpec = infiniteRepeatable(tween(370, easing = FastOutSlowInEasing), RepeatMode.Reverse),
-    label = "eqB3",
-  )
-  val s1 = if (isPlaying) (0.33f + 0.67f * b1) else 0.34f
-  val s2 = if (isPlaying) (0.33f + 0.67f * b2) else 0.50f
-  val s3 = if (isPlaying) (0.33f + 0.67f * b3) else 0.34f
+  val s1: Float
+  val s2: Float
+  val s3: Float
+  if (isPlaying) {
+    val t = rememberInfiniteTransition(label = "rowEq")
+    val b1 by t.animateFloat(
+      initialValue = 0.28f,
+      targetValue = 1.0f,
+      animationSpec = infiniteRepeatable(tween(430, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+      label = "eqB1",
+    )
+    val b2 by t.animateFloat(
+      initialValue = 0.96f,
+      targetValue = 0.30f,
+      animationSpec = infiniteRepeatable(tween(560, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+      label = "eqB2",
+    )
+    val b3 by t.animateFloat(
+      initialValue = 0.35f,
+      targetValue = 0.92f,
+      animationSpec = infiniteRepeatable(tween(370, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+      label = "eqB3",
+    )
+    s1 = 0.33f + 0.67f * b1
+    s2 = 0.33f + 0.67f * b2
+    s3 = 0.33f + 0.67f * b3
+  } else {
+    s1 = 0.34f
+    s2 = 0.50f
+    s3 = 0.34f
+  }
 
   Row(
     modifier = modifier.height(13.dp),

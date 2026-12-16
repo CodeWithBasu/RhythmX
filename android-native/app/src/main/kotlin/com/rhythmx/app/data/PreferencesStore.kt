@@ -6,7 +6,11 @@ import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
 import androidx.core.content.edit
+import com.rhythmx.app.model.AppAppearanceMode
+import com.rhythmx.app.model.AppThemePalette
+import com.rhythmx.app.model.CrossmixStyle
 import com.rhythmx.app.model.DynamicPaletteMode
+import com.rhythmx.app.model.HapticIntensity
 import com.rhythmx.app.model.SongDto
 import com.rhythmx.app.model.VisualizerTheme
 import kotlinx.serialization.builtins.ListSerializer
@@ -222,6 +226,66 @@ class PreferencesStore(context: Context) {
   var lastLaunchNotifTag: String
     get() = prefs.getString(KEY_LAST_LAUNCH_TAG, "").orEmpty()
     set(value) = prefs.edit { putString(KEY_LAST_LAUNCH_TAG, value) }
+
+  var recentNotifiedSongKeys: List<String>
+    get() = readStringList(KEY_RECENT_NOTIFIED_SONG_KEYS)
+    set(value) = writeStringList(KEY_RECENT_NOTIFIED_SONG_KEYS, value.distinct().takeLast(45))
+
+  var lastNotifiedArtistName: String
+    get() = prefs.getString(KEY_LAST_NOTIFIED_ARTIST, "").orEmpty()
+    set(value) = prefs.edit { putString(KEY_LAST_NOTIFIED_ARTIST, value) }
+
+  var appearanceMode: AppAppearanceMode
+    get() = AppAppearanceMode.fromId(prefs.getString(KEY_APPEARANCE_MODE, null))
+    set(value) = prefs.edit { putString(KEY_APPEARANCE_MODE, value.id) }
+
+  var themePalette: AppThemePalette
+    get() = AppThemePalette.fromId(prefs.getString(KEY_THEME_PALETTE, null))
+    set(value) = prefs.edit { putString(KEY_THEME_PALETTE, value.id) }
+
+  var glassEffectEnabled: Boolean
+    get() = prefs.getBoolean(KEY_GLASS_ENABLED, true)
+    set(value) = prefs.edit { putBoolean(KEY_GLASS_ENABLED, value) }
+
+  var glassBlurDp: Float
+    get() = prefs.getFloat(KEY_GLASS_BLUR_DP, 20f).coerceIn(6f, 28f)
+    set(value) = prefs.edit { putFloat(KEY_GLASS_BLUR_DP, value.coerceIn(6f, 28f)) }
+
+  var hapticIntensity: HapticIntensity
+    get() = HapticIntensity.fromId(prefs.getString(KEY_HAPTIC_INTENSITY, null))
+    set(value) = prefs.edit { putString(KEY_HAPTIC_INTENSITY, value.id) }
+
+  var reverbRoomSize: Float
+    get() = prefs.getFloat(KEY_REVERB_ROOM_SIZE, 0.58f).coerceIn(0.10f, 0.95f)
+    set(value) = prefs.edit { putFloat(KEY_REVERB_ROOM_SIZE, value.coerceIn(0.10f, 0.95f)) }
+
+  var reverbWetMix: Float
+    get() = prefs.getFloat(KEY_REVERB_WET_MIX, 0.24f).coerceIn(0.05f, 0.70f)
+    set(value) = prefs.edit { putFloat(KEY_REVERB_WET_MIX, value.coerceIn(0.05f, 0.70f)) }
+
+  var manualSkipCrossfadeEnabled: Boolean
+    get() = prefs.getBoolean(KEY_MANUAL_SKIP_CROSSFADE, false)
+    set(value) = prefs.edit { putBoolean(KEY_MANUAL_SKIP_CROSSFADE, value) }
+
+  var crossmixStyle: CrossmixStyle
+    get() = CrossmixStyle.fromId(prefs.getString(KEY_CROSSMIX_STYLE, null))
+    set(value) = prefs.edit { putString(KEY_CROSSMIX_STYLE, value.id) }
+
+  var showBestPartEnabled: Boolean
+    get() = prefs.getBoolean(KEY_SHOW_BEST_PART, true)
+    set(value) = prefs.edit { putBoolean(KEY_SHOW_BEST_PART, value) }
+
+  var translateTargetLanguage: String
+    get() = prefs.getString(KEY_TRANSLATE_LANG, "Hindi").orEmpty().ifBlank { "Hindi" }
+    set(value) = prefs.edit { putString(KEY_TRANSLATE_LANG, value) }
+
+  var autoTranslateLyrics: Boolean
+    get() = prefs.getBoolean(KEY_AUTO_TRANSLATE_LYRICS, false)
+    set(value) = prefs.edit { putBoolean(KEY_AUTO_TRANSLATE_LYRICS, value) }
+
+  var autoDownloadOnLike: Boolean
+    get() = prefs.getBoolean(KEY_AUTO_DOWNLOAD_ON_LIKE, false)
+    set(value) = prefs.edit { putBoolean(KEY_AUTO_DOWNLOAD_ON_LIKE, value) }
 
   // Echo-Music Audio DSP & Playback preferences
   var equalizerEnabled: Boolean
@@ -455,5 +519,20 @@ class PreferencesStore(context: Context) {
     private const val KEY_LT_SMART_RESYNC = "lt_smart_resync_v1"
     private const val KEY_HIGH_REFRESH_RATE = "high_refresh_rate_v1"
     private const val KEY_DAILY_LISTEN_STATS = "daily_listen_stats_v1"
+    private const val KEY_RECENT_NOTIFIED_SONG_KEYS = "notif_recent_song_keys_v1"
+    private const val KEY_LAST_NOTIFIED_ARTIST = "notif_last_artist_v1"
+    private const val KEY_APPEARANCE_MODE = "appearance_mode_v1"
+    private const val KEY_THEME_PALETTE = "theme_palette_v1"
+    private const val KEY_GLASS_ENABLED = "glass_enabled_v1"
+    private const val KEY_GLASS_BLUR_DP = "glass_blur_dp_v1"
+    private const val KEY_HAPTIC_INTENSITY = "haptic_intensity_v1"
+    private const val KEY_REVERB_ROOM_SIZE = "reverb_room_size_v1"
+    private const val KEY_REVERB_WET_MIX = "reverb_wet_mix_v1"
+    private const val KEY_MANUAL_SKIP_CROSSFADE = "manual_skip_crossfade_v1"
+    private const val KEY_CROSSMIX_STYLE = "crossmix_style_v1"
+    private const val KEY_SHOW_BEST_PART = "show_best_part_v1"
+    private const val KEY_TRANSLATE_LANG = "translate_lang_v1"
+    private const val KEY_AUTO_TRANSLATE_LYRICS = "auto_translate_lyrics_v1"
+    private const val KEY_AUTO_DOWNLOAD_ON_LIKE = "auto_download_on_like_v1"
   }
 }

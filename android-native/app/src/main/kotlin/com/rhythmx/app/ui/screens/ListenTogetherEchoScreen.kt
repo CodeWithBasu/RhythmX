@@ -91,7 +91,8 @@ import com.rhythmx.app.ui.components.EchoSwitch
 import com.rhythmx.app.ui.components.PulsingEqBars
 import com.rhythmx.app.ui.components.RhythmArtwork
 import com.rhythmx.app.ui.theme.DynamicThemeColors
-import com.rhythmx.app.ui.theme.RhythmCrimsonBackdrop
+import com.rhythmx.app.ui.theme.RhythmBackdrop
+import com.rhythmx.app.ui.theme.RhythmTheme
 
 private data class EchoRoomMember(
   val username: String,
@@ -153,7 +154,11 @@ fun ListenTogetherEchoScreen(
     }
   }
 
-  RhythmCrimsonBackdrop {
+  val palette = RhythmTheme
+  val accentColor = if (palette.isDefaultCrimsonDark) themeColors.accent else palette.accent
+  val onAccentColor = if (palette.isDefaultCrimsonDark) themeColors.onAccent else palette.onAccent
+
+  RhythmBackdrop {
     LazyColumn(
       modifier = Modifier
         .fillMaxSize()
@@ -169,7 +174,7 @@ fun ListenTogetherEchoScreen(
             if (isInRoom) {
               Surface(
                 shape = CircleShape,
-                color = if (party.isConnected) Color(0xFF10B981).copy(alpha = 0.2f) else themeColors.accent.copy(alpha = 0.2f),
+                color = if (party.isConnected) Color(0xFF10B981).copy(alpha = 0.2f) else accentColor.copy(alpha = 0.2f),
               ) {
                 Row(
                   verticalAlignment = Alignment.CenterVertically,
@@ -180,11 +185,11 @@ fun ListenTogetherEchoScreen(
                     modifier = Modifier
                       .size(8.dp)
                       .clip(CircleShape)
-                      .background(if (party.isConnected) Color(0xFF34D399) else themeColors.accent),
+                      .background(if (party.isConnected) Color(0xFF34D399) else accentColor),
                   )
                   Text(
                     text = if (party.isConnected) "Realtime WS" else "HTTP Sync",
-                    color = Color.White,
+                    color = palette.textPrimary,
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Bold,
                   )
@@ -192,7 +197,7 @@ fun ListenTogetherEchoScreen(
               }
             } else {
               TextButton(onClick = { showSettingsDialog = true }) {
-                Text("Settings", color = themeColors.accent, fontWeight = FontWeight.SemiBold)
+                Text("Settings", color = accentColor, fontWeight = FontWeight.SemiBold)
               }
             }
           },
@@ -261,8 +266,8 @@ fun ListenTogetherEchoScreen(
         item(key = "echo-lt-users") {
           EchoConnectedUsersCard(
             members = members,
-            accentColor = themeColors.accent,
-            onAccentColor = themeColors.onAccent,
+            accentColor = accentColor,
+            onAccentColor = onAccentColor,
           )
         }
 
@@ -271,7 +276,7 @@ fun ListenTogetherEchoScreen(
             party = party,
             chatInput = chatInput,
             onChatInputChange = { chatInput = it },
-            accentColor = themeColors.accent,
+            accentColor = accentColor,
             onSendReaction = onSendReaction,
             onSendChat = {
               onSendChat(chatInput)
@@ -301,7 +306,7 @@ fun ListenTogetherEchoScreen(
       // Echo-Music SettingsLinkCard
       item(key = "echo-lt-settings-link") {
         EchoSettingsGroup(
-          accentColor = themeColors.accent,
+          accentColor = accentColor,
           items = listOf(
             EchoSettingsItem(
               icon = Icons.Rounded.Settings,
@@ -326,7 +331,7 @@ fun ListenTogetherEchoScreen(
       party = party,
       smartResyncEnabled = smartResyncEnabled,
       autoApproveEnabled = autoApproveEnabled,
-      accentColor = themeColors.accent,
+      accentColor = accentColor,
       onUsernameChange = onUsernameChange,
       onAdjustOffsetMs = onAdjustOffsetMs,
       onToggleSmartResync = onToggleSmartResync,
@@ -349,14 +354,15 @@ private fun EchoJoinCreateRoomCard(
   onJoinRoom: () -> Unit,
   onShowToast: (String) -> Unit,
 ) {
+  val palette = RhythmTheme
   var selectedTab by rememberSaveable { mutableIntStateOf(0) } // 0 = Create, 1 = Join
 
   Card(
     modifier = Modifier
       .fillMaxWidth()
-      .border(0.75.dp, Color.White.copy(alpha = 0.09f), RoundedCornerShape(24.dp)),
+      .border(0.75.dp, palette.rowBorder, RoundedCornerShape(24.dp)),
     shape = RoundedCornerShape(24.dp),
-    colors = CardDefaults.cardColors(containerColor = Color(0xD91A0B12)),
+    colors = CardDefaults.cardColors(containerColor = palette.cardContainer),
     elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
   ) {
     Column(
@@ -369,7 +375,7 @@ private fun EchoJoinCreateRoomCard(
         modifier = Modifier
           .fillMaxWidth()
           .clip(RoundedCornerShape(16.dp))
-          .background(Color(0xFF0E0509))
+          .background(palette.wellSurface)
           .padding(4.dp),
         horizontalArrangement = Arrangement.spacedBy(4.dp),
       ) {
@@ -383,8 +389,8 @@ private fun EchoJoinCreateRoomCard(
             modifier = Modifier.weight(1f),
             shape = RoundedCornerShape(12.dp),
             colors = ButtonDefaults.buttonColors(
-              containerColor = if (active) Color.White else Color.Transparent,
-              contentColor = if (active) Color(0xFF10060B) else Color.White.copy(alpha = 0.72f),
+              containerColor = if (active) palette.playPillBg else Color.Transparent,
+              contentColor = if (active) palette.playPillIcon else palette.textSecondary,
             ),
             elevation = ButtonDefaults.buttonElevation(defaultElevation = 0.dp),
           ) {
@@ -402,7 +408,7 @@ private fun EchoJoinCreateRoomCard(
           } else {
             "Starts live room with the active RhythmX catalog track"
           },
-          color = Color.White.copy(alpha = 0.62f),
+          color = palette.textSecondary,
           fontSize = 12.sp,
           modifier = Modifier.fillMaxWidth(),
         )
@@ -413,11 +419,11 @@ private fun EchoJoinCreateRoomCard(
         onValueChange = onUsernameChange,
         label = { Text("Username") },
         placeholder = { Text("Enter username") },
-        leadingIcon = { Icon(Icons.Rounded.Person, contentDescription = null, tint = Color.White.copy(alpha = 0.85f)) },
+        leadingIcon = { Icon(Icons.Rounded.Person, contentDescription = null, tint = palette.textPrimary.copy(alpha = 0.85f)) },
         trailingIcon = {
           if (username.isNotBlank()) {
             IconButton(onClick = { onUsernameChange("") }) {
-              Icon(Icons.Rounded.Close, contentDescription = "Clear", tint = Color.White.copy(alpha = 0.7f))
+              Icon(Icons.Rounded.Close, contentDescription = "Clear", tint = palette.textSecondary)
             }
           }
         },
@@ -425,13 +431,13 @@ private fun EchoJoinCreateRoomCard(
         shape = RoundedCornerShape(16.dp),
         colors = OutlinedTextFieldDefaults.colors(
           focusedBorderColor = accentColor,
-          unfocusedBorderColor = Color.White.copy(alpha = 0.25f),
-          focusedContainerColor = Color(0xFF0E0509),
-          unfocusedContainerColor = Color(0xFF0E0509),
-          focusedTextColor = Color.White,
-          unfocusedTextColor = Color.White,
+          unfocusedBorderColor = palette.chipBorder,
+          focusedContainerColor = palette.searchFieldBg,
+          unfocusedContainerColor = palette.searchFieldBg,
+          focusedTextColor = palette.textPrimary,
+          unfocusedTextColor = palette.textPrimary,
           focusedLabelColor = accentColor,
-          unfocusedLabelColor = Color.White.copy(alpha = 0.6f),
+          unfocusedLabelColor = palette.textSecondary,
         ),
         modifier = Modifier.fillMaxWidth(),
       )
@@ -519,12 +525,13 @@ private fun EchoRoomStatusCard(
   onCopyCode: () -> Unit,
   onCopyShareLink: () -> Unit,
 ) {
+  val palette = RhythmTheme
   Card(
     modifier = Modifier
       .fillMaxWidth()
-      .border(0.75.dp, Color.White.copy(alpha = 0.09f), RoundedCornerShape(24.dp)),
+      .border(0.75.dp, palette.rowBorder, RoundedCornerShape(24.dp)),
     shape = RoundedCornerShape(24.dp),
-    colors = CardDefaults.cardColors(containerColor = Color(0xD91A0B12)),
+    colors = CardDefaults.cardColors(containerColor = palette.cardContainer),
     elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
   ) {
     Column(
@@ -534,7 +541,7 @@ private fun EchoRoomStatusCard(
       Text(
         text = "ROOM CODE",
         style = MaterialTheme.typography.labelLarge,
-        color = Color.White.copy(alpha = 0.58f),
+        color = palette.textSecondary,
         letterSpacing = 1.2.sp,
       )
       Spacer(Modifier.height(6.dp))
@@ -543,7 +550,7 @@ private fun EchoRoomStatusCard(
         fontSize = 20.sp,
         fontWeight = FontWeight.Bold,
         letterSpacing = 1.5.sp,
-        color = Color.White,
+        color = palette.textPrimary,
         textAlign = TextAlign.Center,
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
@@ -551,7 +558,7 @@ private fun EchoRoomStatusCard(
       Spacer(Modifier.height(4.dp))
       Text(
         text = if (isHost) "You are the host • Sharing live playback" else "Synced with host in real time",
-        color = themeColors.accent,
+        color = palette.accent,
         fontSize = 12.sp,
         fontWeight = FontWeight.Medium,
         textAlign = TextAlign.Center,
@@ -563,7 +570,7 @@ private fun EchoRoomStatusCard(
           modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(16.dp))
-            .background(Color(0xFF0E0509))
+            .background(palette.wellSurface)
             .padding(10.dp),
           verticalAlignment = Alignment.CenterVertically,
           horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -571,13 +578,13 @@ private fun EchoRoomStatusCard(
           RhythmArtwork(
             imageUrl = resolveUrl(currentSong.imageUrl).takeIf { it.isNotBlank() },
             title = currentSong.cleanTitle,
-            accentColor = themeColors.accent,
+            accentColor = palette.accent,
             modifier = Modifier.size(44.dp).clip(RoundedCornerShape(10.dp)),
           )
           Column(modifier = Modifier.weight(1f)) {
             Text(
               text = currentSong.cleanTitle,
-              color = Color.White,
+              color = palette.textPrimary,
               fontSize = 13.sp,
               fontWeight = FontWeight.Bold,
               maxLines = 1,
@@ -585,13 +592,13 @@ private fun EchoRoomStatusCard(
             )
             Text(
               text = "${currentSong.resolvedArtist} • ${if (isPlaying) "Playing" else "Paused"}",
-              color = Color.White.copy(alpha = 0.62f),
+              color = palette.textSecondary,
               fontSize = 11.sp,
               maxLines = 1,
               overflow = TextOverflow.Ellipsis,
             )
           }
-          if (isPlaying) PulsingEqBars()
+          if (isPlaying) PulsingEqBars(color = palette.accent)
         }
       }
 
@@ -630,18 +637,19 @@ private fun EchoConnectedUsersCard(
   accentColor: Color,
   onAccentColor: Color,
 ) {
+  val palette = RhythmTheme
   Card(
     modifier = Modifier
       .fillMaxWidth()
-      .border(0.75.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(24.dp)),
+      .border(0.75.dp, palette.rowBorder, RoundedCornerShape(24.dp)),
     shape = RoundedCornerShape(24.dp),
-    colors = CardDefaults.cardColors(containerColor = Color(0xD91A0B12)),
+    colors = CardDefaults.cardColors(containerColor = palette.cardContainer),
     elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
   ) {
     Column(modifier = Modifier.padding(16.dp)) {
       Text(
         text = "Connected Users (${members.size})",
-        color = Color.White,
+        color = palette.textPrimary,
         fontSize = 15.sp,
         fontWeight = FontWeight.Bold,
       )
@@ -661,8 +669,8 @@ private fun EchoConnectedUsersCard(
                 shape = CircleShape,
                 color = when {
                   member.isHost -> accentColor
-                  member.isYou -> Color.White.copy(alpha = 0.22f)
-                  else -> Color.White.copy(alpha = 0.12f)
+                  member.isYou -> palette.inactiveButtonFill
+                  else -> palette.wellSurface
                 },
               ) {
                 Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
@@ -670,7 +678,7 @@ private fun EchoConnectedUsersCard(
                     text = member.username.take(1).uppercase(),
                     fontSize = 20.sp,
                     fontWeight = FontWeight.Bold,
-                    color = if (member.isHost) onAccentColor else Color.White,
+                    color = if (member.isHost) onAccentColor else palette.textPrimary,
                   )
                 }
               }
@@ -678,13 +686,13 @@ private fun EchoConnectedUsersCard(
                 Surface(
                   modifier = Modifier.align(Alignment.BottomEnd).offset(x = 3.dp, y = 3.dp).size(20.dp),
                   shape = CircleShape,
-                  color = Color.White,
+                  color = palette.playPillBg,
                 ) {
                   Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
                     Icon(
                       imageVector = if (member.isHost) Icons.Rounded.Star else Icons.Rounded.Person,
                       contentDescription = null,
-                      tint = Color(0xFF10060B),
+                      tint = palette.playPillIcon,
                       modifier = Modifier.size(12.dp),
                     )
                   }
@@ -694,7 +702,7 @@ private fun EchoConnectedUsersCard(
             Spacer(Modifier.height(8.dp))
             Text(
               text = member.username,
-              color = Color.White,
+              color = palette.textPrimary,
               fontSize = 12.sp,
               fontWeight = if (member.isYou) FontWeight.Bold else FontWeight.Medium,
               maxLines = 1,
@@ -707,7 +715,7 @@ private fun EchoConnectedUsersCard(
                 member.isYou -> "You"
                 else -> "Synced"
               },
-              color = if (member.isHost) accentColor else Color.White.copy(alpha = 0.54f),
+              color = if (member.isHost) accentColor else palette.textSecondary,
               fontSize = 10.sp,
             )
           }
@@ -726,22 +734,23 @@ private fun EchoRoomReactionsAndChatCard(
   onSendReaction: (String) -> Unit,
   onSendChat: () -> Unit,
 ) {
+  val palette = RhythmTheme
   Card(
     modifier = Modifier
       .fillMaxWidth()
-      .border(0.75.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(24.dp)),
+      .border(0.75.dp, palette.rowBorder, RoundedCornerShape(24.dp)),
     shape = RoundedCornerShape(24.dp),
-    colors = CardDefaults.cardColors(containerColor = Color(0xD91A0B12)),
+    colors = CardDefaults.cardColors(containerColor = palette.cardContainer),
     elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
   ) {
     Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-      Text("Live Reactions & Chat", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+      Text("Live Reactions & Chat", color = palette.textPrimary, fontSize = 15.sp, fontWeight = FontWeight.Bold)
       Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
         listOf("🔥", "❤️", "🤩", "🤯", "💃", "🪩").forEach { emoji ->
           Box(
             modifier = Modifier
               .clip(CircleShape)
-              .background(Color.White.copy(alpha = 0.08f))
+              .background(palette.inactiveButtonFill)
               .clickable { onSendReaction(emoji) }
               .padding(horizontal = 10.dp, vertical = 7.dp),
           ) {
@@ -752,7 +761,7 @@ private fun EchoRoomReactionsAndChatCard(
       if (party.chatMessages.isEmpty()) {
         Text(
           text = "Chat stays live with everyone in the session.",
-          color = Color.White.copy(alpha = 0.52f),
+          color = palette.textSecondary,
           fontSize = 12.sp,
         )
       } else {
@@ -761,11 +770,11 @@ private fun EchoRoomReactionsAndChatCard(
             modifier = Modifier
               .fillMaxWidth()
               .clip(RoundedCornerShape(12.dp))
-              .background(if (msg.sender == "user") accentColor.copy(alpha = 0.18f) else Color.White.copy(alpha = 0.06f))
+              .background(if (msg.sender == "user") accentColor.copy(alpha = 0.16f) else palette.wellSurface)
               .padding(horizontal = 10.dp, vertical = 7.dp),
           ) {
-            Text("${msg.author} • ${msg.time}", color = Color.White.copy(alpha = 0.58f), fontSize = 10.sp)
-            Text(msg.text, color = Color.White, fontSize = 13.sp)
+            Text("${msg.author} • ${msg.time}", color = palette.textSecondary, fontSize = 10.sp)
+            Text(msg.text, color = palette.textPrimary, fontSize = 13.sp)
           }
         }
       }
@@ -773,15 +782,15 @@ private fun EchoRoomReactionsAndChatCard(
         OutlinedTextField(
           value = chatInput,
           onValueChange = onChatInputChange,
-          placeholder = { Text("Say something...", color = Color.White.copy(alpha = 0.45f)) },
+          placeholder = { Text("Say something...", color = palette.textMuted) },
           singleLine = true,
           shape = RoundedCornerShape(14.dp),
           modifier = Modifier.weight(1f),
           colors = OutlinedTextFieldDefaults.colors(
             focusedBorderColor = accentColor,
-            unfocusedBorderColor = Color.White.copy(alpha = 0.2f),
-            focusedTextColor = Color.White,
-            unfocusedTextColor = Color.White,
+            unfocusedBorderColor = palette.chipBorder,
+            focusedTextColor = palette.textPrimary,
+            unfocusedTextColor = palette.textPrimary,
           ),
         )
         FilledTonalIconButton(onClick = onSendChat) {
@@ -794,24 +803,25 @@ private fun EchoRoomReactionsAndChatCard(
 
 @Composable
 private fun EchoHowItWorksCard() {
+  val palette = RhythmTheme
   Card(
     modifier = Modifier
       .fillMaxWidth()
-      .border(0.75.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(24.dp)),
+      .border(0.75.dp, palette.rowBorder, RoundedCornerShape(24.dp)),
     shape = RoundedCornerShape(24.dp),
-    colors = CardDefaults.cardColors(containerColor = Color(0xD91A0B12)),
+    colors = CardDefaults.cardColors(containerColor = palette.cardContainer),
     elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
   ) {
     Column(modifier = Modifier.fillMaxWidth().padding(22.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-      Text("How it Works", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+      Text("How it Works", color = palette.textPrimary, fontSize = 18.sp, fontWeight = FontWeight.Bold)
       listOf(
         "1. Create a Room" to "Start a session and share the unique room code or invite link with your friends.",
         "2. Join a Friend" to "Enter their room code to join their session instantly.",
         "3. Sync Playback" to "The host controls the music. Everyone listens together in real-time lock!",
       ).forEach { (title, desc) ->
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-          Text(title, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-          Text(desc, color = Color.White.copy(alpha = 0.64f), fontSize = 12.sp, lineHeight = 17.sp)
+          Text(title, color = palette.textPrimary, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+          Text(desc, color = palette.textSecondary, fontSize = 12.sp, lineHeight = 17.sp)
         }
       }
     }
@@ -830,11 +840,12 @@ private fun EchoListenTogetherSettingsDialog(
   onToggleAutoApprove: (Boolean) -> Unit,
   onDismiss: () -> Unit,
 ) {
+  val palette = RhythmTheme
   AlertDialog(
     onDismissRequest = onDismiss,
-    containerColor = Color(0xFF1A0B12),
-    titleContentColor = Color.White,
-    textContentColor = Color.White,
+    containerColor = palette.dialogSurface,
+    titleContentColor = palette.textPrimary,
+    textContentColor = palette.textSecondary,
     icon = { Icon(Icons.Rounded.Tune, contentDescription = null, tint = accentColor) },
     title = { Text("Listen Together Settings", fontWeight = FontWeight.Bold) },
     text = {
@@ -843,7 +854,7 @@ private fun EchoListenTogetherSettingsDialog(
           value = party.username,
           onValueChange = onUsernameChange,
           label = { Text("Display Username") },
-          leadingIcon = { Icon(Icons.Rounded.Person, contentDescription = null, tint = Color.White.copy(alpha = 0.8f)) },
+          leadingIcon = { Icon(Icons.Rounded.Person, contentDescription = null, tint = palette.textSecondary) },
           enabled = party.roomId == null,
           singleLine = true,
           shape = RoundedCornerShape(14.dp),
@@ -856,8 +867,8 @@ private fun EchoListenTogetherSettingsDialog(
           horizontalArrangement = Arrangement.SpaceBetween,
         ) {
           Column(modifier = Modifier.weight(1f)) {
-            Text("Smart Network Resync", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
-            Text("Automatically catch up with the host after drops", fontSize = 11.sp, color = Color.White.copy(alpha = 0.6f))
+            Text("Smart Network Resync", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = palette.textPrimary)
+            Text("Automatically catch up with the host after drops", fontSize = 11.sp, color = palette.textSecondary)
           }
           EchoSwitch(checked = smartResyncEnabled, accentColor = accentColor, onCheckedChange = onToggleSmartResync)
         }
@@ -868,15 +879,15 @@ private fun EchoListenTogetherSettingsDialog(
           horizontalArrangement = Arrangement.SpaceBetween,
         ) {
           Column(modifier = Modifier.weight(1f)) {
-            Text("Auto-accept Guests", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
-            Text("Allow friends with the link to sync right away", fontSize = 11.sp, color = Color.White.copy(alpha = 0.6f))
+            Text("Auto-accept Guests", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = palette.textPrimary)
+            Text("Allow friends with the link to sync right away", fontSize = 11.sp, color = palette.textSecondary)
           }
           EchoSwitch(checked = autoApproveEnabled, accentColor = accentColor, onCheckedChange = onToggleAutoApprove)
         }
 
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
           Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text("Manual Audio Delay", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
+            Text("Manual Audio Delay", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = palette.textPrimary)
             Text("${party.syncOffsetMs} ms", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = accentColor)
           }
           Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -887,7 +898,7 @@ private fun EchoListenTogetherSettingsDialog(
                 contentPadding = PaddingValues(horizontal = 6.dp, vertical = 6.dp),
                 modifier = Modifier.weight(1f),
               ) {
-                Text("${lbl}ms", fontSize = 11.sp, color = Color.White)
+                Text("${lbl}ms", fontSize = 11.sp, color = palette.textPrimary)
               }
             }
           }
@@ -897,7 +908,7 @@ private fun EchoListenTogetherSettingsDialog(
     confirmButton = {
       Button(
         onClick = onDismiss,
-        colors = ButtonDefaults.buttonColors(containerColor = accentColor, contentColor = Color(0xFF0A0508)),
+        colors = ButtonDefaults.buttonColors(containerColor = accentColor, contentColor = palette.onAccent),
       ) {
         Text("Done", fontWeight = FontWeight.Bold)
       }

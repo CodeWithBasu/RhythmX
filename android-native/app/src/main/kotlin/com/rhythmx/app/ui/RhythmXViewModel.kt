@@ -33,21 +33,29 @@ import com.rhythmx.app.data.PreferencesStore
 import com.rhythmx.app.data.PusherSyncClient
 import com.rhythmx.app.data.RhythmXApi
 import com.rhythmx.app.data.StreamingQuality
+import com.rhythmx.app.model.AppAppearanceMode
 import com.rhythmx.app.model.AppTab
+import com.rhythmx.app.model.AppThemePalette
 import com.rhythmx.app.model.AppUpdateChecker
 import com.rhythmx.app.model.PlayLaunchCountdownPlanner
 import com.rhythmx.app.model.AppUpdateMetadataDto
 import com.rhythmx.app.model.ArtistAlbumDto
 import com.rhythmx.app.model.ArtistProfileDto
 import com.rhythmx.app.model.ArtistSummaryDto
+import com.rhythmx.app.model.BestPartDetector
+import com.rhythmx.app.model.BestPartSource
 import com.rhythmx.app.model.ChatMessageItem
+import com.rhythmx.app.model.CrossmixStyle
 import com.rhythmx.app.model.DynamicPaletteMode
 import com.rhythmx.app.model.EqualPowerCurve
 import com.rhythmx.app.model.FloatingReaction
 import com.rhythmx.app.model.FriendlyErrors
+import com.rhythmx.app.model.HapticIntensity
 import com.rhythmx.app.model.HomeCategory
+import com.rhythmx.app.model.HomeMixRotation
 import com.rhythmx.app.model.LibraryFilter
 import com.rhythmx.app.model.LyricLine
+import com.rhythmx.app.model.PlaylistImporter
 import com.rhythmx.app.model.NotificationContentPlanner
 import com.rhythmx.app.model.PartySyncEngine
 import com.rhythmx.app.model.PartySyncEvent
@@ -67,6 +75,7 @@ import com.rhythmx.app.ui.theme.Rgb
 import com.rhythmx.app.ui.theme.deriveSeededRgb
 import com.rhythmx.app.ui.theme.extractArtworkPalette
 import com.rhythmx.app.ui.theme.generateDynamicThemeColors
+import com.rhythmx.app.ui.theme.themePaletteSeedRgb
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
@@ -122,9 +131,20 @@ data class CatalogSlice(
   val catalogError: String? = null,
   val isOnline: Boolean = true,
   val paletteMode: DynamicPaletteMode = DynamicPaletteMode.EXPRESSIVE,
+  val appearanceMode: AppAppearanceMode = AppAppearanceMode.SYSTEM,
+  val themePalette: AppThemePalette = AppThemePalette.CRIMSON,
+  val glassEffectEnabled: Boolean = true,
+  val glassBlurDp: Float = 20f,
+  val hapticIntensity: HapticIntensity = HapticIntensity.MEDIUM,
   val visualizerTheme: VisualizerTheme = VisualizerTheme.NEON,
   val streamingQuality: StreamingQuality = StreamingQuality.HIGH,
   val crossfadeSeconds: Int = 0,
+  val manualSkipCrossfadeEnabled: Boolean = false,
+  val crossmixStyle: CrossmixStyle = CrossmixStyle.AUTO,
+  val showBestPartEnabled: Boolean = true,
+  val translateTargetLanguage: String = "Hindi",
+  val autoTranslateLyrics: Boolean = false,
+  val autoDownloadOnLike: Boolean = false,
   val autoShowLyrics: Boolean = false,
   val discoverResults: List<SongDto> = emptyList(),
   val discoverCategory: String = "trending",
@@ -144,6 +164,21 @@ data class CatalogSlice(
   val savedArtistTracks: List<SongDto> = emptyList(),
 )
 
+data class HomeShelvesSlice(
+  val activePool: List<SongDto> = emptyList(),
+  val heroCarouselSongs: List<SongDto> = emptyList(),
+  val savedArtistsMix: List<SongDto> = emptyList(),
+  val todaysHits: List<SongDto> = emptyList(),
+  val feelGoodRelax: List<SongDto> = emptyList(),
+  val romanceRelief: List<SongDto> = emptyList(),
+  val workoutEnergized: List<SongDto> = emptyList(),
+  val partyCommute: List<SongDto> = emptyList(),
+  val focusSleep: List<SongDto> = emptyList(),
+  val sadSongs: List<SongDto> = emptyList(),
+  val hindiSongs: List<SongDto> = emptyList(),
+  val englishSongs: List<SongDto> = emptyList(),
+)
+
 data class LyricsInsightsSlice(
   val lyrics: List<LyricLine> = emptyList(),
   val isSynced: Boolean = false,
@@ -152,6 +187,11 @@ data class LyricsInsightsSlice(
   val activeLyricIndex: Int = -1,
   val lyricOffsetMs: Long = 0L,
   val snapScrollToken: Long = 0L,
+  val translatedLines: List<String> = emptyList(),
+  val translatedLanguage: String = "",
+  val isTranslatingLyrics: Boolean = false,
+  val bestPartMs: Long? = null,
+  val bestPartSource: BestPartSource? = null,
   val insights: TrackInsights? = null,
   val isLoadingInsights: Boolean = false,
 )
@@ -211,6 +251,8 @@ data class AudioSettingsSlice(
   val equalizerSimpleMode: Boolean = true,
   val equalizerBandGains: List<Float> = List(10) { 0f },
   val reverbPreset: String = ProgenitorReverbPreset.OFF.name,
+  val reverbRoomSize: Float = 0.58f,
+  val reverbWetMix: Float = 0.24f,
   val stereoWidenerEnabled: Boolean = false,
   val audioNormalizationEnabled: Boolean = false,
   val skipSilenceEnabled: Boolean = false,
@@ -252,7 +294,7 @@ data class ArtistSlice(
 )
 
 class RhythmXViewModel(application: Application) : AndroidViewModel(application) {
-  val api = RhythmXApi(application)
+  val api = RhythmXApi.sharedInstance(application)
   val prefs = PreferencesStore(application)
   val authManager = AuthManager(application)
 
@@ -269,9 +311,20 @@ class RhythmXViewModel(application: Application) : AndroidViewModel(application)
     CatalogSlice(
       isLoading = true,
       paletteMode = prefs.paletteMode,
+      appearanceMode = prefs.appearanceMode,
+      themePalette = prefs.themePalette,
+      glassEffectEnabled = prefs.glassEffectEnabled,
+      glassBlurDp = prefs.glassBlurDp,
+      hapticIntensity = prefs.hapticIntensity,
       visualizerTheme = prefs.visualizerTheme,
       streamingQuality = prefs.streamingQuality,
       crossfadeSeconds = prefs.crossfadeSeconds,
+      manualSkipCrossfadeEnabled = prefs.manualSkipCrossfadeEnabled,
+      crossmixStyle = prefs.crossmixStyle,
+      showBestPartEnabled = prefs.showBestPartEnabled,
+      translateTargetLanguage = prefs.translateTargetLanguage,
+      autoTranslateLyrics = prefs.autoTranslateLyrics,
+      autoDownloadOnLike = prefs.autoDownloadOnLike,
       autoShowLyrics = prefs.autoShowLyrics,
       isOnline = checkNetworkOnline(application),
       appUpdateNotificationsEnabled = prefs.appUpdateNotificationsEnabled,
@@ -280,6 +333,12 @@ class RhythmXViewModel(application: Application) : AndroidViewModel(application)
     ),
   )
   val catalog: StateFlow<CatalogSlice> = _catalog.asStateFlow()
+
+  private val _homeShelves = MutableStateFlow(HomeShelvesSlice())
+  val homeShelves: StateFlow<HomeShelvesSlice> = _homeShelves.asStateFlow()
+
+  private val _listeningStats = MutableStateFlow(prefs.loadDailyListeningSeconds())
+  val listeningStats: StateFlow<Map<String, Long>> = _listeningStats.asStateFlow()
 
   private val _lyricsInsights = MutableStateFlow(LyricsInsightsSlice())
   val lyricsInsights: StateFlow<LyricsInsightsSlice> = _lyricsInsights.asStateFlow()
@@ -301,7 +360,10 @@ class RhythmXViewModel(application: Application) : AndroidViewModel(application)
   val authUser: StateFlow<AuthUserSnapshot?> = _authUser.asStateFlow()
 
   private val _dynamicTheme = MutableStateFlow(
-    generateDynamicThemeColors(deriveSeededRgb("RhythmX"), prefs.paletteMode),
+    generateDynamicThemeColors(
+      if (prefs.themePalette == AppThemePalette.CRIMSON) deriveSeededRgb("RhythmX") else themePaletteSeedRgb(prefs.themePalette),
+      prefs.paletteMode,
+    ),
   )
   val dynamicTheme: StateFlow<DynamicThemeColors> = _dynamicTheme.asStateFlow()
 
@@ -315,6 +377,8 @@ class RhythmXViewModel(application: Application) : AndroidViewModel(application)
       equalizerSimpleMode = prefs.equalizerSimpleMode,
       equalizerBandGains = prefs.equalizerBandGains,
       reverbPreset = prefs.reverbPreset,
+      reverbRoomSize = prefs.reverbRoomSize,
+      reverbWetMix = prefs.reverbWetMix,
       stereoWidenerEnabled = prefs.stereoWidenerEnabled,
       audioNormalizationEnabled = prefs.audioNormalizationEnabled,
       skipSilenceEnabled = prefs.skipSilenceEnabled,
@@ -490,8 +554,13 @@ class RhythmXViewModel(application: Application) : AndroidViewModel(application)
     }
   }
 
+  private var skipFadeJob: Job? = null
+  private var homeShelvesJob: Job? = null
+  private var translateJob: Job? = null
+
   init {
     RhythmNotifications.ensureChannels(getApplication())
+    observeHomeShelvesPipeline()
     viewModelScope.launch(Dispatchers.IO) {
       val cachedSongs = prefs.loadCachedCatalog().distinctBy { it.songKey }
       val localSongs = prefs.loadLocalTracks().distinctBy { it.songKey }
@@ -515,7 +584,7 @@ class RhythmXViewModel(application: Application) : AndroidViewModel(application)
           isLoading = cur.isLoading && cur.songs.isEmpty() && cachedSongs.isEmpty(),
         )
       }
-      _audioSettings.update { it.copy(dailyListeningSeconds = stats) }
+      _listeningStats.value = stats
       PlaybackService.applyPreferences(getApplication())
     }
     observeAuth()
@@ -936,8 +1005,114 @@ class RhythmXViewModel(application: Application) : AndroidViewModel(application)
     }
   }
 
+  private fun observeHomeShelvesPipeline() {
+    var lastSig: String? = null
+    viewModelScope.launch {
+      _catalog.collect { state ->
+        val sig = "${state.songs.size}:${state.songs.firstOrNull()?.songKey}:${state.savedArtistTracks.size}:" +
+          "${state.followedArtists.size}:${state.homeCategory.id}:${state.homeMixSeed}"
+        if (sig == lastSig) return@collect
+        lastSig = sig
+        homeShelvesJob?.cancel()
+        homeShelvesJob = viewModelScope.launch(Dispatchers.Default) {
+          val built = buildHomeShelvesSnapshot(
+            songs = state.songs,
+            savedArtistTracks = state.savedArtistTracks,
+            followedArtists = state.followedArtists,
+            activeCategory = state.homeCategory,
+            homeMixSeed = state.homeMixSeed,
+          )
+          _homeShelves.value = built
+        }
+      }
+    }
+  }
+
+  private fun buildHomeShelvesSnapshot(
+    songs: List<SongDto>,
+    savedArtistTracks: List<SongDto>,
+    followedArtists: Set<String>,
+    activeCategory: HomeCategory,
+    homeMixSeed: Long,
+  ): HomeShelvesSlice {
+    if (songs.isEmpty() && savedArtistTracks.isEmpty()) return HomeShelvesSlice()
+    val mergedHomeCatalog = if (followedArtists.isEmpty()) songs else (savedArtistTracks + songs).distinctBy { it.songKey }
+    val categorized = categorizeSongs(mergedHomeCatalog, activeCategory)
+    val activePool = HomeMixRotation.buildSavedArtistFirstMix(categorized, emptyList(), followedArtists, homeMixSeed, "pool:${activeCategory.id}")
+    val heroCarouselSongs = HomeMixRotation.buildTrendingCarousel(
+      songs = activePool,
+      seed = homeMixSeed,
+      targetCount = 18,
+      followedArtists = followedArtists,
+      savedArtistTracks = savedArtistTracks,
+    )
+    val savedArtistsMix = if (followedArtists.isEmpty()) {
+      emptyList()
+    } else {
+      val matching = (savedArtistTracks + mergedHomeCatalog)
+        .distinctBy { it.songKey }
+        .filter { HomeMixRotation.matchesSavedArtists(it, followedArtists) }
+      HomeMixRotation.buildRotatingShelf(matching, homeMixSeed, "saved-artists")
+    }
+    val todaysHits = HomeMixRotation.buildSavedArtistFirstMix(songs, savedArtistTracks, followedArtists, homeMixSeed, "todays-hits")
+    val feelGoodRelax = HomeMixRotation.buildRotatingShelf(
+      (categorizeSongs(songs, HomeCategory.FEEL_GOOD) + categorizeSongs(songs, HomeCategory.RELAX)).distinctBy { it.songKey },
+      homeMixSeed,
+      "feelgood-relax",
+    )
+    val romanceRelief = HomeMixRotation.buildRotatingShelf(
+      (categorizeSongs(songs, HomeCategory.ROMANCE) + categorizeSongs(songs, HomeCategory.RELIEF)).distinctBy { it.songKey },
+      homeMixSeed,
+      "romance-relief",
+    )
+    val workoutEnergized = HomeMixRotation.buildRotatingShelf(
+      (categorizeSongs(songs, HomeCategory.WORKOUT) + categorizeSongs(songs, HomeCategory.ENERGIZED)).distinctBy { it.songKey },
+      homeMixSeed,
+      "workout-energized",
+    )
+    val partyCommute = HomeMixRotation.buildRotatingShelf(
+      (categorizeSongs(songs, HomeCategory.PARTY) + categorizeSongs(songs, HomeCategory.COMMUTE)).distinctBy { it.songKey },
+      homeMixSeed,
+      "party-commute",
+    )
+    val focusSleep = HomeMixRotation.buildRotatingShelf(
+      (categorizeSongs(songs, HomeCategory.FOCUS) + categorizeSongs(songs, HomeCategory.SLEEP)).distinctBy { it.songKey },
+      homeMixSeed,
+      "focus-sleep",
+    )
+    val sadSongs = HomeMixRotation.buildRotatingShelf(categorizeSongs(songs, HomeCategory.SAD), homeMixSeed, "sad")
+    val hindiSongs = HomeMixRotation.buildRotatingShelf(
+      songs.filter {
+        it.language.contains("hindi", true) || it.language.contains("punjabi", true) ||
+          it.language.contains("urdu", true) || it.language.contains("odia", true)
+      }.ifEmpty { songs },
+      homeMixSeed,
+      "india-best",
+    )
+    val englishSongs = HomeMixRotation.buildRotatingShelf(
+      songs.filter { it.language.contains("english", true) }.ifEmpty { songs },
+      homeMixSeed,
+      "intl-hits",
+    )
+    return HomeShelvesSlice(
+      activePool = activePool,
+      heroCarouselSongs = heroCarouselSongs,
+      savedArtistsMix = savedArtistsMix,
+      todaysHits = todaysHits,
+      feelGoodRelax = feelGoodRelax,
+      romanceRelief = romanceRelief,
+      workoutEnergized = workoutEnergized,
+      partyCommute = partyCommute,
+      focusSleep = focusSleep,
+      sadSongs = sadSongs,
+      hindiSongs = hindiSongs,
+      englishSongs = englishSongs,
+    )
+  }
+
   private fun loadLyricsForSong(song: SongDto, forceRefresh: Boolean = false) {
     lyricsJob?.cancel()
+    translateJob?.cancel()
     lyricsJob = viewModelScope.launch {
       _lyricsInsights.update {
         it.copy(
@@ -947,27 +1122,98 @@ class RhythmXViewModel(application: Application) : AndroidViewModel(application)
           lyricsProvider = null,
           activeLyricIndex = -1,
           lyricOffsetMs = 0L,
+          translatedLines = emptyList(),
+          translatedLanguage = "",
+          isTranslatingLyrics = false,
+          bestPartMs = null,
+          bestPartSource = null,
         )
       }
       val result = runCatching { api.fetchLyrics(song, forceRefresh = forceRefresh) }.getOrNull()
       if (_playback.value.currentSong?.songKey == song.songKey) {
+        val loadedLines = result?.lines ?: emptyList()
+        val isSynced = result?.isSynced ?: false
+        val durMs = (controller?.duration?.takeIf { it > 0L } ?: (song.duration * 1000.0).toLong()).coerceAtLeast(0L)
+        val bestPart = withContext(Dispatchers.Default) {
+          BestPartDetector.detect(if (isSynced) loadedLines else emptyList(), durMs)
+        }
         _lyricsInsights.update {
           it.copy(
-            lyrics = result?.lines ?: emptyList(),
-            isSynced = result?.isSynced ?: false,
+            lyrics = loadedLines,
+            isSynced = isSynced,
             isLoadingLyrics = false,
             lyricsProvider = result?.provider,
             lyricOffsetMs = 0L,
             snapScrollToken = it.snapScrollToken + 1L,
+            bestPartMs = bestPart?.startMs,
+            bestPartSource = bestPart?.source,
             activeLyricIndex = computeActiveLyricIndex(
-              result?.lines ?: emptyList(),
-              result?.isSynced ?: false,
+              loadedLines,
+              isSynced,
               controller?.currentPosition ?: _positionMs.value,
               0L,
             ),
           )
         }
+        if (prefs.autoTranslateLyrics && loadedLines.isNotEmpty()) {
+          translateActiveLyrics(_catalog.value.translateTargetLanguage, silent = true)
+        }
       }
+    }
+  }
+
+  fun jumpToBestPart() {
+    val bestMs = _lyricsInsights.value.bestPartMs ?: run {
+      val cur = _playback.value.currentSong ?: return
+      val durMs = _durationMs.value.takeIf { it > 0L } ?: (cur.duration * 1000.0).toLong()
+      BestPartDetector.detect(
+        if (_lyricsInsights.value.isSynced) _lyricsInsights.value.lyrics else emptyList(),
+        durMs,
+      )?.startMs ?: return
+    }
+    seekToMs(bestMs)
+    val sec = (bestMs / 1000L).toInt()
+    showToast("Jumped to Best Part (${sec / 60}:${(sec % 60).toString().padStart(2, '0')}) ✨")
+  }
+
+  fun translateActiveLyrics(
+    targetLanguage: String = _catalog.value.translateTargetLanguage,
+    silent: Boolean = false,
+  ) {
+    val song = _playback.value.currentSong ?: return
+    val lines = _lyricsInsights.value.lyrics
+    if (lines.isEmpty()) {
+      if (!silent) showToast("Load lyrics first to translate")
+      return
+    }
+    translateJob?.cancel()
+    translateJob = viewModelScope.launch {
+      _lyricsInsights.update { it.copy(isTranslatingLyrics = true) }
+      val translated = RhythmXApi.translateLyricsFree(
+        lines = lines.map { it.text },
+        targetLanguage = targetLanguage,
+      )
+      if (_playback.value.currentSong?.songKey != song.songKey) return@launch
+      if (translated != null && translated.size == lines.size) {
+        _lyricsInsights.update {
+          it.copy(
+            translatedLines = translated,
+            translatedLanguage = targetLanguage,
+            isTranslatingLyrics = false,
+          )
+        }
+        if (!silent) showToast("Translated lyrics to $targetLanguage")
+      } else {
+        _lyricsInsights.update { it.copy(isTranslatingLyrics = false) }
+        if (!silent) showToast("Unable to translate right now — check connection")
+      }
+    }
+  }
+
+  fun clearTranslatedLyrics() {
+    translateJob?.cancel()
+    _lyricsInsights.update {
+      it.copy(translatedLines = emptyList(), translatedLanguage = "", isTranslatingLyrics = false)
     }
   }
 
@@ -1048,8 +1294,10 @@ class RhythmXViewModel(application: Application) : AndroidViewModel(application)
   fun skipNext() {
     val mc = controller ?: return
     if (mc.hasNextMediaItem()) {
-      mc.seekToNextMediaItem()
-      mc.play()
+      runWithSkipFade {
+        mc.seekToNextMediaItem()
+        mc.play()
+      }
     }
   }
 
@@ -1058,9 +1306,53 @@ class RhythmXViewModel(application: Application) : AndroidViewModel(application)
     if (mc.currentPosition > 3500L) {
       mc.seekTo(0L)
     } else if (mc.hasPreviousMediaItem()) {
-      mc.seekToPreviousMediaItem()
-      mc.play()
+      runWithSkipFade {
+        mc.seekToPreviousMediaItem()
+        mc.play()
+      }
     }
+  }
+
+  private fun runWithSkipFade(performSkip: () -> Unit) {
+    val mc = controller ?: return
+    if (!_catalog.value.manualSkipCrossfadeEnabled || _playback.value.isMuted || !mc.isPlaying) {
+      performSkip()
+      return
+    }
+    skipFadeJob?.cancel()
+    skipFadeJob = viewModelScope.launch {
+      val steps = 6
+      for (i in steps downTo 1) {
+        if (!isActive) return@launch
+        mc.volume = (i / steps.toFloat()).coerceIn(0.08f, 1f)
+        delay(28L)
+      }
+      performSkip()
+      for (i in 1..steps) {
+        if (!isActive) return@launch
+        if (_playback.value.isMuted) {
+          mc.volume = 0f
+          return@launch
+        }
+        mc.volume = (i / steps.toFloat()).coerceIn(0.15f, 1f)
+        delay(28L)
+      }
+      mc.volume = if (_playback.value.isMuted) 0f else 1f
+    }
+  }
+
+  fun startMixSession(tracks: List<SongDto>, title: String = "Smart Mix") {
+    val pool = tracks.distinctBy { it.songKey }
+    if (pool.isEmpty()) {
+      showToast("No playable tracks found for Mix")
+      return
+    }
+    val ordered = HomeMixRotation.buildRotatingShelf(pool, System.nanoTime(), "mix:${title.hashCode()}")
+    if (_catalog.value.crossfadeSeconds == 0) {
+      setCrossfadeSeconds(5)
+    }
+    playSong(ordered.first(), ordered, openExpanded = false)
+    showToast("Playing Mix (Beta): ${ordered.size} tracks blended ✨")
   }
 
   fun toggleShuffle() {
@@ -1237,6 +1529,9 @@ class RhythmXViewModel(application: Application) : AndroidViewModel(application)
 
     _catalog.update { it.copy(likedIds = optimisticIds, likeCounts = optimisticCounts) }
     showToast(if (nextLiked) "Liked \"${song.cleanTitle}\"" else "Removed \"${song.cleanTitle}\" from Liked")
+    if (nextLiked && _catalog.value.autoDownloadOnLike && _catalog.value.isOnline) {
+      downloadTrack(song)
+    }
 
     viewModelScope.launch(Dispatchers.IO) {
       prefs.saveLikedIds(optimisticIds)
@@ -1340,6 +1635,7 @@ class RhythmXViewModel(application: Application) : AndroidViewModel(application)
     prefs.saveRecentTracks(emptyList())
     prefs.clearDailyListeningStats()
     _catalog.update { it.copy(recentSongs = emptyList()) }
+    _listeningStats.value = emptyMap()
     _audioSettings.update { it.copy(dailyListeningSeconds = emptyMap()) }
     showToast("Listen history & stats cleared")
   }
@@ -2365,15 +2661,137 @@ class RhythmXViewModel(application: Application) : AndroidViewModel(application)
     prefs.paletteMode = mode
     _catalog.update { it.copy(paletteMode = mode) }
     val active = _playback.value.currentSong
-    if (active != null) {
+    if (active != null && _catalog.value.themePalette == AppThemePalette.CRIMSON) {
       val cachedPalette = lastArtworkPalette
       if (cachedPalette.isNotEmpty()) {
         _dynamicTheme.value = generateDynamicThemeColors(cachedPalette.first(), mode, cachedPalette)
       }
       updateDynamicThemeForSong(active)
     } else {
-      val seed = deriveSeededRgb("RhythmX")
+      val seed = themePaletteSeedRgb(_catalog.value.themePalette)
       _dynamicTheme.value = generateDynamicThemeColors(seed, mode, listOf(seed))
+    }
+  }
+
+  fun setAppearanceMode(mode: AppAppearanceMode) {
+    prefs.appearanceMode = mode
+    _catalog.update { it.copy(appearanceMode = mode) }
+  }
+
+  fun setThemePalette(palette: AppThemePalette) {
+    prefs.themePalette = palette
+    _catalog.update { it.copy(themePalette = palette) }
+    val seed = if (palette == AppThemePalette.CRIMSON && lastArtworkPalette.isNotEmpty()) {
+      lastArtworkPalette.first()
+    } else {
+      themePaletteSeedRgb(palette)
+    }
+    _dynamicTheme.value = generateDynamicThemeColors(seed, _catalog.value.paletteMode, listOf(seed))
+    showToast("Theme updated: ${palette.label}")
+  }
+
+  fun setGlassEffectEnabled(enabled: Boolean) {
+    prefs.glassEffectEnabled = enabled
+    _catalog.update { it.copy(glassEffectEnabled = enabled) }
+  }
+
+  fun setGlassBlurDp(blurDp: Float) {
+    val safe = blurDp.coerceIn(6f, 28f)
+    prefs.glassBlurDp = safe
+    _catalog.update { it.copy(glassBlurDp = safe) }
+  }
+
+  fun setHapticIntensity(intensity: HapticIntensity) {
+    prefs.hapticIntensity = intensity
+    _catalog.update { it.copy(hapticIntensity = intensity) }
+  }
+
+  fun setManualSkipCrossfade(enabled: Boolean) {
+    prefs.manualSkipCrossfadeEnabled = enabled
+    _catalog.update { it.copy(manualSkipCrossfadeEnabled = enabled) }
+  }
+
+  fun setCrossmixStyle(style: CrossmixStyle) {
+    prefs.crossmixStyle = style
+    _catalog.update { it.copy(crossmixStyle = style) }
+  }
+
+  fun setShowBestPartEnabled(enabled: Boolean) {
+    prefs.showBestPartEnabled = enabled
+    _catalog.update { it.copy(showBestPartEnabled = enabled) }
+  }
+
+  fun setTranslateTargetLanguage(lang: String) {
+    prefs.translateTargetLanguage = lang
+    _catalog.update { it.copy(translateTargetLanguage = lang) }
+  }
+
+  fun setAutoTranslateLyrics(enabled: Boolean) {
+    prefs.autoTranslateLyrics = enabled
+    _catalog.update { it.copy(autoTranslateLyrics = enabled) }
+    if (enabled && _lyricsInsights.value.lyrics.isNotEmpty()) {
+      translateActiveLyrics(_catalog.value.translateTargetLanguage, silent = true)
+    } else if (!enabled) {
+      clearTranslatedLyrics()
+    }
+  }
+
+  fun setAutoDownloadOnLike(enabled: Boolean) {
+    prefs.autoDownloadOnLike = enabled
+    _catalog.update { it.copy(autoDownloadOnLike = enabled) }
+  }
+
+  fun setReverbRoomSize(room: Float) {
+    val safe = room.coerceIn(0.10f, 0.95f)
+    prefs.reverbRoomSize = safe
+    _audioSettings.update { it.copy(reverbRoomSize = safe) }
+    applyPlaybackPreferences()
+  }
+
+  fun setReverbWetMix(wet: Float) {
+    val safe = wet.coerceIn(0.05f, 0.70f)
+    prefs.reverbWetMix = safe
+    _audioSettings.update { it.copy(reverbWetMix = safe) }
+    applyPlaybackPreferences()
+  }
+
+  fun importPlaylistFromUri(ctx: Context, uri: Uri) {
+    viewModelScope.launch {
+      showToast("Reading playlist file...")
+      val parsed = withContext(Dispatchers.IO) {
+        runCatching {
+          val raw = ctx.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }.orEmpty()
+          PlaylistImporter.parse(raw)
+        }.getOrDefault(emptyList())
+      }
+      if (parsed.isEmpty()) {
+        showToast("No tracks found in M3U/CSV file")
+        return@launch
+      }
+      val pool = allKnownSongs()
+      val matchedTracks = mutableListOf<SongDto>()
+      val toFetch = mutableListOf<String>()
+      for (entry in parsed.take(30)) {
+        val localMatch = pool.firstOrNull {
+          it.cleanTitle.equals(entry.title, ignoreCase = true) ||
+            (entry.title.length >= 4 && it.cleanTitle.contains(entry.title, ignoreCase = true))
+        }
+        if (localMatch != null) matchedTracks += localMatch else toFetch += entry.query
+      }
+      if (toFetch.isNotEmpty() && _catalog.value.isOnline) {
+        coroutineScope {
+          toFetch.take(12).map { q ->
+            async { runCatching { api.searchUnlimitedCatalog(query = q, limit = 1).firstOrNull() }.getOrNull() }
+          }.forEach { job -> job.await()?.let { matchedTracks += it } }
+        }
+      }
+      val finalQueue = matchedTracks.distinctBy { it.songKey }
+      if (finalQueue.isEmpty()) {
+        showToast("Could not resolve playable tracks from playlist")
+        return@launch
+      }
+      playSong(finalQueue.first(), finalQueue, openExpanded = false)
+      showToast("Imported & playing ${finalQueue.size} playlist track(s) ✨")
     }
   }
 
@@ -2589,21 +3007,37 @@ class RhythmXViewModel(application: Application) : AndroidViewModel(application)
           _modals.update { it.copy(showSettingsSheet = false) }
           checkForAppUpdate(manual = true)
         }
-        "trending" -> {
-          _catalog.update { it.copy(activeTab = AppTab.HOME, homeCategory = HomeCategory.ALL) }
+        "trending", "mood", "artist" -> {
+          val notifAction = intent.getStringExtra(RhythmNotifications.EXTRA_NOTIF_ACTION).orEmpty()
           val query = intent.getStringExtra(RhythmNotifications.EXTRA_NOTIF_SONG_QUERY).orEmpty()
+          val targetCategory = if (notifAction == "mood") HomeCategory.FEEL_GOOD else HomeCategory.ALL
+          _catalog.update { it.copy(activeTab = AppTab.HOME, homeCategory = targetCategory) }
           if (query.isNotBlank()) {
-            val match = allKnownSongs().firstOrNull {
-              it.cleanTitle.contains(query, ignoreCase = true) || query.contains(it.cleanTitle, ignoreCase = true)
+            val pool = allKnownSongs()
+            val match = pool.firstOrNull {
+              query.contains(it.cleanTitle, ignoreCase = true) ||
+                it.cleanTitle.contains(query, ignoreCase = true)
             }
-            if (match != null) playSong(match, allKnownSongs(), openExpanded = true)
-          }
-        }
-        "mood" -> {
-          val moodPool = categorizeSongs(allKnownSongs(), HomeCategory.FEEL_GOOD)
-          _catalog.update { it.copy(activeTab = AppTab.HOME, homeCategory = HomeCategory.FEEL_GOOD) }
-          if (moodPool.isNotEmpty() && !_playback.value.isPlaying) {
-            playSong(moodPool.first(), moodPool, openExpanded = false)
+            if (match != null) {
+              playSong(match, pool, openExpanded = true)
+            } else {
+              viewModelScope.launch {
+                val found = runCatching { api.searchUnlimitedCatalog(query = query, limit = 6) }
+                  .getOrDefault(emptyList())
+                val best = found.firstOrNull()
+                if (best != null) {
+                  playSong(best, (listOf(best) + allKnownSongs()).distinctBy { it.songKey }, openExpanded = true)
+                } else if (notifAction == "mood") {
+                  val moodPool = categorizeSongs(allKnownSongs(), HomeCategory.FEEL_GOOD)
+                  if (moodPool.isNotEmpty()) playSong(moodPool.first(), moodPool, openExpanded = false)
+                }
+              }
+            }
+          } else if (notifAction == "mood") {
+            val moodPool = categorizeSongs(allKnownSongs(), HomeCategory.FEEL_GOOD)
+            if (moodPool.isNotEmpty() && !_playback.value.isPlaying) {
+              playSong(moodPool.first(), moodPool, openExpanded = false)
+            }
           }
         }
         PlayLaunchCountdownPlanner.ACTION_COUNTDOWN -> {
@@ -2754,7 +3188,7 @@ class RhythmXViewModel(application: Application) : AndroidViewModel(application)
               viewModelScope.launch(Dispatchers.IO) {
                 prefs.addListeningSeconds(dayIso, 10L)
                 val updatedStats = prefs.loadDailyListeningSeconds()
-                _audioSettings.update { it.copy(dailyListeningSeconds = updatedStats) }
+                _listeningStats.value = updatedStats
               }
             }
           }
@@ -2884,13 +3318,16 @@ class RhythmXViewModel(application: Application) : AndroidViewModel(application)
       _modals.update { it.copy(showNotificationConsentDialog = true) }
       return
     }
-    val cycle = prefs.notificationCycleIndex
-    val copy = NotificationContentPlanner.buildPeriodicMessage(cycle, allKnownSongs())
-    if (RhythmNotifications.showDiscoveryOrMoodNotification(ctx, copy)) {
-      prefs.notificationCycleIndex = (cycle + 1) % 4
-      showToast("Sent notification preview • pull down shade")
-    } else {
-      showToast("Enable notifications in Android Settings for RhythmX")
+    viewModelScope.launch {
+      showToast("Preparing fresh trending artist alert...")
+      val sent = withContext(Dispatchers.IO) {
+        RhythmNotifications.dispatchFreshTrendingNotificationNow(ctx, force = true)
+      }
+      if (sent) {
+        showToast("Sent new trending artist notification • pull down shade")
+      } else {
+        showToast("Enable notifications in Android Settings for RhythmX")
+      }
     }
   }
 

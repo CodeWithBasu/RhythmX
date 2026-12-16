@@ -40,3 +40,7 @@ next-env.d.ts
 /android-native/app/build/
 /_mobile_stash_*
 /_mobile_build_stage/
+
+# goldie store screenshot renders
+/goldie/out/
+/goldie/goldie.design.json

@@ -42,6 +42,7 @@ import androidx.compose.ui.unit.sp
 import com.rhythmx.app.ui.theme.PixerFontFamily
 import com.rhythmx.app.ui.theme.RhythmRed
 import com.rhythmx.app.ui.theme.RhythmRose
+import com.rhythmx.app.ui.theme.RhythmTheme
 
 private val EQ_HEIGHTS = listOf(20f, 32f, 25f, 34f, 18f)
 
@@ -76,12 +77,15 @@ fun LoadingPulseScreen(accentColor: Color = RhythmRose) {
     label = "filamentShift",
   )
 
+  val palette = RhythmTheme
+  val resolvedAccent = if (accentColor == RhythmRose && !palette.isDefaultCrimsonDark) palette.accent else accentColor
+
   Box(
     modifier = Modifier
       .fillMaxSize()
       .background(
         Brush.radialGradient(
-          colors = listOf(Color(0xFF5C0618), Color(0xFF1E0107), Color(0xFF060002)),
+          colors = palette.loadingRadialStops,
         ),
       ),
     contentAlignment = Alignment.Center,
@@ -92,7 +96,7 @@ fun LoadingPulseScreen(accentColor: Color = RhythmRose) {
       modifier = Modifier.padding(horizontal = 24.dp),
     ) {
       Box(contentAlignment = Alignment.Center) {
-        // Subtle outer rose ripple ring matching `rhythmx-loader.tsx`
+        // Subtle outer accent ripple ring matching `rhythmx-loader.tsx`
         Box(
           modifier = Modifier
             .size(84.dp)
@@ -101,7 +105,7 @@ fun LoadingPulseScreen(accentColor: Color = RhythmRose) {
               scaleY = ripple
               alpha = (1.24f - ripple).coerceIn(0f, 0.4f) * 2f
             }
-            .border(1.dp, Color(0xFFFDA4AF), CircleShape),
+            .border(1.dp, palette.accentSoft, CircleShape),
         )
 
         // Central frosted acoustic orb with 5 vertical equalizer bars
@@ -109,8 +113,8 @@ fun LoadingPulseScreen(accentColor: Color = RhythmRose) {
           modifier = Modifier
             .size(80.dp)
             .clip(CircleShape)
-            .background(Color.White.copy(alpha = 0.055f))
-            .border(1.dp, Color.White.copy(alpha = 0.18f), CircleShape),
+            .background(if (palette.isDark) Color.White.copy(alpha = 0.055f) else palette.surfaceElevated)
+            .border(1.dp, palette.rowBorder.copy(alpha = if (palette.isDark) 0.85f else 0.7f), CircleShape),
           contentAlignment = Alignment.Center,
         ) {
           Row(
@@ -131,7 +135,7 @@ fun LoadingPulseScreen(accentColor: Color = RhythmRose) {
                   .clip(CircleShape)
                   .background(
                     Brush.verticalGradient(
-                      colors = listOf(Color.White, Color(0xFFFDA4AF), accentColor),
+                      colors = listOf(palette.accentSoft, resolvedAccent, palette.accentStrong),
                     ),
                   ),
               )
@@ -144,12 +148,12 @@ fun LoadingPulseScreen(accentColor: Color = RhythmRose) {
 
       Text(
         text = buildAnnotatedString {
-          withStyle(SpanStyle(color = Color.White.copy(alpha = 0.96f), fontWeight = FontWeight.Bold)) {
+          withStyle(SpanStyle(color = palette.loadingPrimaryText, fontWeight = FontWeight.Bold)) {
             append("Rhythm")
           }
           withStyle(
             SpanStyle(
-              brush = Brush.linearGradient(listOf(Color(0xFFFDA4AF), RhythmRose, RhythmRed)),
+              brush = Brush.linearGradient(listOf(palette.accentSoft, resolvedAccent, palette.accentStrong)),
               fontWeight = FontWeight.Black,
             ),
           ) {
@@ -163,7 +167,7 @@ fun LoadingPulseScreen(accentColor: Color = RhythmRose) {
 
       Spacer(Modifier.height(16.dp))
 
-      // Hairline scarlet filament progress track
+      // Hairline accent filament progress track
       Canvas(
         modifier = Modifier
           .width(142.dp)
@@ -171,19 +175,23 @@ fun LoadingPulseScreen(accentColor: Color = RhythmRose) {
           .clip(CircleShape),
       ) {
         drawRoundRect(
-          color = Color.White.copy(alpha = 0.08f),
+          color = palette.loadingBarTrack,
           size = size,
           cornerRadius = CornerRadius(size.height / 2f, size.height / 2f),
         )
         drawRoundRect(
-          brush = Brush.horizontalGradient(listOf(RhythmRed, RhythmRose, Color.White)),
+          brush = Brush.horizontalGradient(listOf(palette.accentStrong, resolvedAccent, palette.accentSoft)),
           size = Size(size.width * 0.72f, size.height),
           cornerRadius = CornerRadius(size.height / 2f, size.height / 2f),
         )
         val sx = filamentShift * size.width
         drawRoundRect(
           brush = Brush.horizontalGradient(
-            colors = listOf(Color.Transparent, Color.White.copy(alpha = 0.65f), Color.Transparent),
+            colors = listOf(
+              Color.Transparent,
+              (if (palette.isDark) Color.White else palette.accent).copy(alpha = 0.65f),
+              Color.Transparent,
+            ),
             startX = sx,
             endX = sx + size.width * 0.35f,
           ),
