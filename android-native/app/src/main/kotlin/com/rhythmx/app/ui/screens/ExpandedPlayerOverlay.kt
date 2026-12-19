@@ -70,6 +70,8 @@ import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.Translate
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
@@ -111,6 +113,9 @@ import com.rhythmx.app.ui.CatalogSlice
 import com.rhythmx.app.ui.LyricsInsightsSlice
 import com.rhythmx.app.ui.PlaybackSlice
 import com.rhythmx.app.ui.components.LyricsShareSheet
+import com.rhythmx.app.ui.components.NothingDottedSeekbar
+import com.rhythmx.app.ui.components.NothingTokens
+import com.rhythmx.app.ui.components.nothingMonoStyle
 import com.rhythmx.app.ui.components.RhythmArtwork
 import com.rhythmx.app.ui.components.ScallopedRosettePlayButton
 import com.rhythmx.app.ui.components.SpectrumVisualizerCanvas
@@ -158,6 +163,7 @@ fun ExpandedPlayerOverlay(
   onToggleFollowArtist: (String) -> Unit,
   onDownloadSong: (SongDto) -> Unit,
   onShareSong: (Activity, SongDto) -> Unit,
+  onOpenShareCard: ((SongDto) -> Unit)? = null,
   onPlaySongFromUpNext: (SongDto, List<SongDto>) -> Unit,
   onOpenQueue: () -> Unit,
   onOpenSleep: () -> Unit,
@@ -620,16 +626,38 @@ fun ExpandedPlayerOverlay(
               }
 
               Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                Box(
-                  modifier = Modifier
-                    .height(40.dp)
-                    .clip(RoundedCornerShape(topStart = 20.dp, bottomStart = 20.dp, topEnd = 6.dp, bottomEnd = 6.dp))
-                    .background(stageSolidBtnBg)
-                    .clickable { if (activity != null) onShareSong(activity, song) }
-                    .padding(horizontal = 13.dp),
-                  contentAlignment = Alignment.Center,
-                ) {
-                  Icon(Icons.Rounded.Share, contentDescription = "Share", tint = stageSolidBtnInk, modifier = Modifier.size(17.dp))
+                var shareMenuOpen by remember { mutableStateOf(false) }
+                Box {
+                  Box(
+                    modifier = Modifier
+                      .height(40.dp)
+                      .clip(RoundedCornerShape(topStart = 20.dp, bottomStart = 20.dp, topEnd = 6.dp, bottomEnd = 6.dp))
+                      .background(stageSolidBtnBg)
+                      .clickable {
+                        if (onOpenShareCard != null) shareMenuOpen = true
+                        else if (activity != null) onShareSong(activity, song)
+                      }
+                      .padding(horizontal = 13.dp),
+                    contentAlignment = Alignment.Center,
+                  ) {
+                    Icon(Icons.Rounded.Share, contentDescription = "Share", tint = stageSolidBtnInk, modifier = Modifier.size(17.dp))
+                  }
+                  DropdownMenu(expanded = shareMenuOpen, onDismissRequest = { shareMenuOpen = false }) {
+                    DropdownMenuItem(
+                      text = { Text("Share as card (PNG / GIF)") },
+                      onClick = {
+                        shareMenuOpen = false
+                        onOpenShareCard?.invoke(song)
+                      },
+                    )
+                    DropdownMenuItem(
+                      text = { Text("Share track link") },
+                      onClick = {
+                        shareMenuOpen = false
+                        if (activity != null) onShareSong(activity, song)
+                      },
+                    )
+                  }
                 }
 
                 Box(
@@ -1392,11 +1420,30 @@ private fun WavyScrubberSlot(
 ) {
   val posMs by positionMsFlow.collectAsState()
   val durMs by durationMsFlow.collectAsState()
-  WavyScrubber(
-    positionMs = posMs,
-    durationMs = durMs,
-    isPlaying = isPlaying,
-    accentColor = accentColor,
-    onSeekToMs = onSeekToMs,
-  )
+  val palette = RhythmTheme
+  if (palette.isNothing) {
+    val frac = if (durMs > 0L) (posMs.toFloat() / durMs.toFloat()).coerceIn(0f, 1f) else 0f
+    Column(modifier = Modifier.fillMaxWidth()) {
+      NothingDottedSeekbar(
+        progress = frac,
+        elapsedColor = palette.textPrimary,
+        dotColor = palette.textMuted,
+        thumbColor = NothingTokens.NothingRed,
+        onSeek = { ratio -> if (durMs > 0L) onSeekToMs((ratio * durMs).toLong()) },
+        onSeekEnd = { ratio -> if (durMs > 0L) onSeekToMs((ratio * durMs).toLong()) },
+      )
+      Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+        Text(formatTimeSec(posMs / 1000.0), style = nothingMonoStyle(11.sp, palette.textSecondary))
+        Text(formatTimeSec(durMs / 1000.0), style = nothingMonoStyle(11.sp, palette.textSecondary))
+      }
+    }
+  } else {
+    WavyScrubber(
+      positionMs = posMs,
+      durationMs = durMs,
+      isPlaying = isPlaying,
+      accentColor = accentColor,
+      onSeekToMs = onSeekToMs,
+    )
+  }
 }
