@@ -42,6 +42,7 @@ import com.rhythmx.app.model.AppUpdateMetadataDto
 import com.rhythmx.app.model.ArtistAlbumDto
 import com.rhythmx.app.model.ArtistProfileDto
 import com.rhythmx.app.model.ArtistSummaryDto
+import com.rhythmx.app.model.AutoDownloadLimit
 import com.rhythmx.app.model.BestPartDetector
 import com.rhythmx.app.model.BestPartSource
 import com.rhythmx.app.model.ChatMessageItem
@@ -135,6 +136,8 @@ data class CatalogSlice(
   val themePalette: AppThemePalette = AppThemePalette.CRIMSON,
   val glassEffectEnabled: Boolean = true,
   val glassBlurDp: Float = 20f,
+  val glassOpacity: Float = 0.40f,
+  val glassVibrancy: Float = 1.50f,
   val hapticIntensity: HapticIntensity = HapticIntensity.MEDIUM,
   val visualizerTheme: VisualizerTheme = VisualizerTheme.NEON,
   val streamingQuality: StreamingQuality = StreamingQuality.HIGH,
@@ -145,6 +148,7 @@ data class CatalogSlice(
   val translateTargetLanguage: String = "Hindi",
   val autoTranslateLyrics: Boolean = false,
   val autoDownloadOnLike: Boolean = false,
+  val autoDownloadLimit: AutoDownloadLimit = AutoDownloadLimit.LIMIT_50,
   val autoShowLyrics: Boolean = false,
   val discoverResults: List<SongDto> = emptyList(),
   val discoverCategory: String = "trending",
@@ -243,6 +247,8 @@ data class AppModalsSlice(
   val downloadedApkPath: String? = null,
   val showNotificationConsentDialog: Boolean = false,
   val showVoiceAssistantSheet: Boolean = false,
+  val shareCardSong: SongDto? = null,
+  val showWrappedStory: Boolean = false,
 )
 
 data class AudioSettingsSlice(
@@ -315,6 +321,8 @@ class RhythmXViewModel(application: Application) : AndroidViewModel(application)
       themePalette = prefs.themePalette,
       glassEffectEnabled = prefs.glassEffectEnabled,
       glassBlurDp = prefs.glassBlurDp,
+      glassOpacity = prefs.glassOpacity,
+      glassVibrancy = prefs.glassVibrancy,
       hapticIntensity = prefs.hapticIntensity,
       visualizerTheme = prefs.visualizerTheme,
       streamingQuality = prefs.streamingQuality,
@@ -325,6 +333,7 @@ class RhythmXViewModel(application: Application) : AndroidViewModel(application)
       translateTargetLanguage = prefs.translateTargetLanguage,
       autoTranslateLyrics = prefs.autoTranslateLyrics,
       autoDownloadOnLike = prefs.autoDownloadOnLike,
+      autoDownloadLimit = prefs.autoDownloadLimit,
       autoShowLyrics = prefs.autoShowLyrics,
       isOnline = checkNetworkOnline(application),
       appUpdateNotificationsEnabled = prefs.appUpdateNotificationsEnabled,
@@ -1530,7 +1539,13 @@ class RhythmXViewModel(application: Application) : AndroidViewModel(application)
     _catalog.update { it.copy(likedIds = optimisticIds, likeCounts = optimisticCounts) }
     showToast(if (nextLiked) "Liked \"${song.cleanTitle}\"" else "Removed \"${song.cleanTitle}\" from Liked")
     if (nextLiked && _catalog.value.autoDownloadOnLike && _catalog.value.isOnline) {
-      downloadTrack(song)
+      val maxAuto = _catalog.value.autoDownloadLimit.maxCount
+      val currentOffline = _catalog.value.downloadedSongs.size
+      if (maxAuto == null || currentOffline < maxAuto) {
+        downloadTrack(song)
+      } else {
+        showToast("Auto-download limit reached ($maxAuto songs)")
+      }
     }
 
     viewModelScope.launch(Dispatchers.IO) {
@@ -2696,9 +2711,21 @@ class RhythmXViewModel(application: Application) : AndroidViewModel(application)
   }
 
   fun setGlassBlurDp(blurDp: Float) {
-    val safe = blurDp.coerceIn(6f, 28f)
+    val safe = blurDp.coerceIn(6f, 32f)
     prefs.glassBlurDp = safe
     _catalog.update { it.copy(glassBlurDp = safe) }
+  }
+
+  fun setGlassOpacity(opacity: Float) {
+    val safe = opacity.coerceIn(0.10f, 0.85f)
+    prefs.glassOpacity = safe
+    _catalog.update { it.copy(glassOpacity = safe) }
+  }
+
+  fun setGlassVibrancy(vibrancy: Float) {
+    val safe = vibrancy.coerceIn(0.80f, 2.20f)
+    prefs.glassVibrancy = safe
+    _catalog.update { it.copy(glassVibrancy = safe) }
   }
 
   fun setHapticIntensity(intensity: HapticIntensity) {
@@ -2739,6 +2766,28 @@ class RhythmXViewModel(application: Application) : AndroidViewModel(application)
   fun setAutoDownloadOnLike(enabled: Boolean) {
     prefs.autoDownloadOnLike = enabled
     _catalog.update { it.copy(autoDownloadOnLike = enabled) }
+  }
+
+  fun setAutoDownloadLimit(limit: AutoDownloadLimit) {
+    prefs.autoDownloadLimit = limit
+    _catalog.update { it.copy(autoDownloadLimit = limit) }
+    showToast("Auto-download limit set to ${limit.label}")
+  }
+
+  fun openSongShareCard(song: SongDto) {
+    _modals.update { it.copy(shareCardSong = song) }
+  }
+
+  fun closeSongShareCard() {
+    _modals.update { it.copy(shareCardSong = null) }
+  }
+
+  fun openWrappedStory() {
+    _modals.update { it.copy(showWrappedStory = true) }
+  }
+
+  fun closeWrappedStory() {
+    _modals.update { it.copy(showWrappedStory = false) }
   }
 
   fun setReverbRoomSize(room: Float) {
