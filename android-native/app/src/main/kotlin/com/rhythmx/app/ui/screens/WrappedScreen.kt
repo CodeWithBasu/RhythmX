@@ -127,7 +127,9 @@ fun WrappedScreen(
   val topTrack = historyPool.firstOrNull()
   val topGenres = remember(historyPool) {
     historyPool
-      .groupingBy { it.category.ifBlank { it.language.ifBlank { "Trending" } } }
+      .groupingBy { song: SongDto ->
+        song.mood?.takeIf { it.isNotBlank() } ?: song.language.ifBlank { "Trending" }
+      }
       .eachCount()
       .entries
       .sortedByDescending { it.value }
@@ -382,8 +384,9 @@ fun WrappedScreen(
                     color = Color.White.copy(alpha = 0.15f),
                     border = BorderStroke(1.dp, Color.White.copy(alpha = 0.30f)),
                     modifier = Modifier.clip(CircleShape).clickable {
-                      historyPool.firstOrNull {
-                        it.category.equals(label, ignoreCase = true) || it.language.equals(label, ignoreCase = true)
+                      historyPool.firstOrNull { song ->
+                        (song.mood?.equals(label, ignoreCase = true) == true) ||
+                          song.language.equals(label, ignoreCase = true)
                       }?.let(onPlaySample)
                     },
                   ) {
