@@ -109,6 +109,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.ContextCompat
 import com.rhythmx.app.BuildConfig
@@ -131,6 +132,7 @@ import com.rhythmx.app.ui.PartySlice
 import com.rhythmx.app.ui.PlaybackSlice
 import com.rhythmx.app.ui.RhythmXViewModel
 import com.rhythmx.app.ui.components.RhythmArtwork
+import com.rhythmx.app.ui.components.SongShareCardSheetContent
 import com.rhythmx.app.ui.theme.RhythmRed
 import com.rhythmx.app.ui.theme.RhythmRose
 import com.rhythmx.app.ui.theme.RhythmSurface
@@ -379,6 +381,45 @@ fun RhythmXModalsHost(
         vm.openUpdateInBrowser(ctx, updateInfo.apkUrl.ifBlank { "${vm.api.baseUrl}/downloads/RhythmX.apk" })
       },
     )
+  }
+
+  modals.shareCardSong?.let { song ->
+    ModalBottomSheet(
+      onDismissRequest = vm::closeSongShareCard,
+      containerColor = palette.modalSurface,
+      sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+    ) {
+      SongShareCardSheetContent(
+        song = song,
+        artworkUrl = vm.api.resolveUrl(song.imageUrl).takeIf { it.isNotBlank() },
+        accentColor = effectiveAccent,
+        onToast = vm::showToast,
+        onClose = vm::closeSongShareCard,
+      )
+    }
+  }
+
+  if (modals.showWrappedStory) {
+    val listeningStats by vm.listeningStats.collectAsState()
+    Dialog(
+      onDismissRequest = vm::closeWrappedStory,
+      properties = DialogProperties(
+        usePlatformDefaultWidth = false,
+        decorFitsSystemWindows = false,
+      ),
+    ) {
+      WrappedScreen(
+        catalog = catalog,
+        dailyListeningSeconds = listeningStats,
+        resolveUrl = vm.api::resolveUrl,
+        onPlaySample = { sample ->
+          vm.closeWrappedStory()
+          vm.playSong(sample, catalog.songs, openExpanded = false)
+        },
+        onToast = vm::showToast,
+        onDismiss = vm::closeWrappedStory,
+      )
+    }
   }
 }
 
