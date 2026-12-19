@@ -1433,8 +1433,8 @@ private fun WavyScrubberSlot(
         onSeekEnd = { ratio -> if (durMs > 0L) onSeekToMs((ratio * durMs).toLong()) },
       )
       Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-        Text(formatTimeSec(posMs / 1000.0), style = nothingMonoStyle(11.sp, palette.textSecondary))
-        Text(formatTimeSec(durMs / 1000.0), style = nothingMonoStyle(11.sp, palette.textSecondary))
+        Text(formatTimeSec(posMs / 1000L), style = nothingMonoStyle(11.sp, palette.textSecondary))
+        Text(formatTimeSec(durMs / 1000L), style = nothingMonoStyle(11.sp, palette.textSecondary))
       }
     }
   } else {
