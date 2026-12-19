@@ -971,6 +971,28 @@ private fun MiniPlayerProgressArtwork(
   )
 
   val palette = RhythmTheme
+  if (palette.isNothing) {
+    val posMs by positionMsFlow.collectAsState()
+    val durMs by durationMsFlow.collectAsState()
+    val progress = (posMs.toFloat() / durMs.coerceAtLeast(1L).toFloat()).coerceIn(0f, 1f)
+    NothingCircularProgressArtwork(
+      progress = progress,
+      ringColor = palette.rowBorder,
+      activeColor = NothingTokens.NothingRed,
+      size = if (compact) 38.dp else 44.dp,
+    ) {
+      RhythmArtwork(
+        imageUrl = imageUrl,
+        title = title,
+        accentColor = NothingTokens.NothingRed,
+        decodeSizePx = 180,
+        modifier = Modifier
+          .size(if (compact) 30.dp else 36.dp)
+          .clip(CircleShape),
+      )
+    }
+    return
+  }
   Box(
     modifier = Modifier.size(if (compact) 38.dp else 44.dp),
     contentAlignment = Alignment.Center,
