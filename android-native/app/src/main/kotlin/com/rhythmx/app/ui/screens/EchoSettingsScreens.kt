@@ -16,6 +16,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -29,6 +31,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -74,6 +78,7 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
@@ -82,6 +87,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -94,6 +100,8 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -111,6 +119,7 @@ import com.rhythmx.app.model.AppTab
 import com.rhythmx.app.model.AppThemePalette
 import com.rhythmx.app.model.AppUpdateChecker
 import com.rhythmx.app.model.AppUpdateMetadataDto
+import com.rhythmx.app.model.AutoDownloadLimit
 import com.rhythmx.app.model.CrossmixStyle
 import com.rhythmx.app.model.DynamicPaletteMode
 import com.rhythmx.app.model.HapticIntensity
@@ -127,7 +136,10 @@ import com.rhythmx.app.ui.components.EchoScreenTopBar
 import com.rhythmx.app.ui.components.EchoSettingsGroup
 import com.rhythmx.app.ui.components.EchoSettingsItem
 import com.rhythmx.app.ui.components.EchoSwitch
+import com.rhythmx.app.ui.components.GlassEffectConfig
+import com.rhythmx.app.ui.components.liquidGlass
 import com.rhythmx.app.ui.theme.DynamicThemeColors
+import kotlinx.coroutines.launch
 import com.rhythmx.app.ui.theme.RhythmBackdrop
 import com.rhythmx.app.ui.theme.RhythmTheme
 import kotlin.math.roundToInt
@@ -244,6 +256,7 @@ fun EchoSettingsHostScreen(
     AnimatedContent(targetState = route, label = "echoSettingsNav") { activeRoute ->
       when (activeRoute) {
         EchoSettingsRoute.MAIN -> EchoSettingsRootPage(
+          authUser = authUser,
           searchQuery = searchQuery,
           onSearchQueryChange = { searchQuery = it },
           selectedCategory = selectedCategory,
@@ -408,6 +421,7 @@ fun EchoSettingsHostScreen(
 
 @Composable
 private fun EchoSettingsRootPage(
+  authUser: AuthUserSnapshot?,
   searchQuery: String,
   onSearchQueryChange: (String) -> Unit,
   selectedCategory: SettingsHubCategory,
@@ -444,17 +458,27 @@ private fun EchoSettingsRootPage(
     }
   }
 
+  val isSearching = qLower.isNotBlank()
+  val accountName = authUser?.displayName?.trim()?.takeIf { it.isNotBlank() }
+  val accountEmail = authUser?.email?.trim()?.takeIf { it.isNotBlank() }
+  val accountRow = EchoSettingsItem(
+    icon = Icons.Rounded.Person,
+    title = accountName ?: "Account",
+    description = if (accountName != null && accountEmail != null) accountEmail else "Manage login and integrations",
+    onClick = { onNavigate(EchoSettingsRoute.ACCOUNT) },
+  )
+
   val accountItems = buildList {
-    if (matches("Account", "login", "sync", "profile")) {
-      add(EchoSettingsItem(Icons.Rounded.Person, null, "Account", "Manage login and integrations", onClick = { onNavigate(EchoSettingsRoute.ACCOUNT) }))
+    if (isSearching && matches("Account", "login", "sync", "profile", accountName.orEmpty(), accountEmail.orEmpty())) {
+      add(accountRow)
     }
-    if (matches("Listen Together", "party", "room", "friends")) {
+    if (isSearching && matches("Listen Together", "party", "room", "friends")) {
       add(EchoSettingsItem(Icons.Rounded.Group, null, "Listen Together", "Sync playback with friends", onClick = onOpenListenTogether))
     }
     if (matches("Listening summary", "stats", "history", "chart")) {
       add(EchoSettingsItem(Icons.Rounded.BarChart, null, "Listening summary", "Your stats & weekly listening breakdown", onClick = { onNavigate(EchoSettingsRoute.LISTENING_SUMMARY) }))
     }
-    if (matches("RhythmX Wrapped", "wrapped", "replay")) {
+    if (isSearching && matches("RhythmX Wrapped", "wrapped", "replay")) {
       add(EchoSettingsItem(Icons.Rounded.AutoAwesome, null, "RhythmX Wrapped", "Your year in sound & personal music recap", onClick = { onNavigate(EchoSettingsRoute.WRAPPED) }))
     }
   }
@@ -625,6 +649,10 @@ private fun EchoSettingsRootPage(
         EchoSettingsGroup("Search Results (${allMerged.size})", accentColor, allMerged)
       }
     } else {
+      if (selectedCategory == SettingsHubCategory.ALL || selectedCategory == SettingsHubCategory.ACCOUNT) {
+        EchoSettingsGroup(null, accentColor, listOf(accountRow))
+        Spacer(Modifier.height(14.dp))
+      }
       if ((selectedCategory == SettingsHubCategory.ALL || selectedCategory == SettingsHubCategory.AUDIO) && audioItems.isNotEmpty()) {
         EchoSettingsGroup("Audio & Playback", accentColor, audioItems)
         Spacer(Modifier.height(14.dp))
@@ -662,6 +690,46 @@ private fun EchoPlayerSettingsPage(
   onBack: () -> Unit,
 ) {
   val palette = RhythmTheme
+  var showDownloadLimitDialog by remember { mutableStateOf(false) }
+
+  if (showDownloadLimitDialog) {
+    AlertDialog(
+      onDismissRequest = { showDownloadLimitDialog = false },
+      containerColor = palette.dialogSurface,
+      title = { Text("Automatic download limit", color = palette.textPrimary, fontWeight = FontWeight.Bold) },
+      text = {
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+          AutoDownloadLimit.entries.forEach { option ->
+            val selected = catalog.autoDownloadLimit == option
+            Row(
+              modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(14.dp))
+                .background(if (selected) accentColor.copy(alpha = 0.16f) else Color.Transparent)
+                .clickable {
+                  vm.setAutoDownloadLimit(option)
+                  showDownloadLimitDialog = false
+                }
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+              horizontalArrangement = Arrangement.SpaceBetween,
+              verticalAlignment = Alignment.CenterVertically,
+            ) {
+              Text(option.label, color = if (selected) accentColor else palette.textPrimary, fontSize = 14.sp, fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium)
+              if (selected) {
+                Text("Active", color = accentColor, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+              }
+            }
+          }
+        }
+      },
+      confirmButton = {
+        TextButton(onClick = { showDownloadLimitDialog = false }) {
+          Text("Close", color = accentColor)
+        }
+      },
+    )
+  }
+
   Column(
     modifier = Modifier
       .fillMaxSize()
@@ -778,6 +846,12 @@ private fun EchoPlayerSettingsPage(
           description = "Save offline copies automatically whenever you like a track",
           trailingContent = { EchoSwitch(catalog.autoDownloadOnLike, accentColor, onCheckedChange = vm::setAutoDownloadOnLike) },
           onClick = { vm.setAutoDownloadOnLike(!catalog.autoDownloadOnLike) },
+        ),
+        EchoSettingsItem(
+          icon = Icons.Rounded.Storage,
+          title = "Automatic download limit",
+          description = catalog.autoDownloadLimit.label,
+          onClick = { showDownloadLimitDialog = true },
         ),
         EchoSettingsItem(
           icon = Icons.Rounded.GraphicEq,
@@ -1308,6 +1382,7 @@ private fun EchoMusicFlowSettingsPage(
 }
 
 @OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
 @Composable
 private fun EchoAppearancePage(
   catalog: CatalogSlice,
@@ -1317,17 +1392,22 @@ private fun EchoAppearancePage(
   onBack: () -> Unit,
 ) {
   val palette = RhythmTheme
-  Column(
-    modifier = Modifier
-      .fillMaxSize()
-      .statusBarsPadding()
-      .verticalScroll(rememberScrollState())
-      .padding(horizontal = 16.dp),
-    verticalArrangement = Arrangement.spacedBy(16.dp),
-  ) {
-    EchoScreenTopBar(title = "Appearance", onBack = onBack)
+  val scope = rememberCoroutineScope()
+  val scrollState = rememberScrollState()
+  var activePreviewTarget by remember { mutableStateOf<String?>(null) }
+  val themeRequester = remember { BringIntoViewRequester() }
+  val glassRequester = remember { BringIntoViewRequester() }
+  val visualizerRequester = remember { BringIntoViewRequester() }
 
-    // Live Echo-Music AppearancePreviewCard reflecting active palette & White/Dark surface immediately
+  val liveGlassCfg = GlassEffectConfig(
+    enabled = catalog.glassEffectEnabled,
+    blurDp = catalog.glassBlurDp,
+    surfaceOpacity = catalog.glassOpacity,
+    vibrancy = catalog.glassVibrancy,
+  )
+
+  @Composable
+  fun AppearanceLivePreviewHeader() {
     Card(
       shape = RoundedCornerShape(24.dp),
       colors = CardDefaults.cardColors(containerColor = palette.cardContainer),
@@ -1341,15 +1421,28 @@ private fun EchoAppearancePage(
               listOf(palette.backdropRadialTop.copy(alpha = 0.9f), palette.backdropRadialBottom.copy(alpha = 0.92f)),
             ),
           )
-          .padding(16.dp),
+          .padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
       ) {
         Row(
-          modifier = Modifier.fillMaxWidth(),
+          modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .border(
+              if (activePreviewTarget == "theme") 2.dp else 0.dp,
+              if (activePreviewTarget == "theme") accentColor else Color.Transparent,
+              RoundedCornerShape(14.dp),
+            )
+            .clickable(onClickLabel = "Go to Theme Palette") {
+              activePreviewTarget = "theme"
+              scope.launch { themeRequester.bringIntoView() }
+            }
+            .semantics { contentDescription = "Theme preview. ${catalog.themePalette.label} ${catalog.appearanceMode.label}" }
+            .padding(horizontal = 6.dp, vertical = 4.dp),
           verticalAlignment = Alignment.CenterVertically,
           horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-          Column {
+          Column(modifier = Modifier.weight(1f)) {
             Text(
               text = "${catalog.themePalette.label} • ${catalog.appearanceMode.label}",
               color = palette.textPrimary,
@@ -1357,13 +1450,15 @@ private fun EchoAppearancePage(
               fontSize = 14.sp,
             )
             Text(
-              text = if (palette.isDefaultCrimsonDark) {
-                "Signature RhythmX Crimson Dark active (unchanged)"
-              } else {
-                catalog.themePalette.tagline
+              text = when {
+                palette.isDefaultCrimsonDark -> "Signature Crimson Dark active (unchanged)"
+                palette.isNothing -> "Nothing OS monochrome • Liquid Glass auto-disabled"
+                else -> catalog.themePalette.tagline
               },
               color = palette.textSecondary,
               fontSize = 11.sp,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
             )
           }
           Surface(shape = CircleShape, color = palette.playPillBg) {
@@ -1371,36 +1466,90 @@ private fun EchoAppearancePage(
               Icons.Rounded.PlayArrow,
               contentDescription = null,
               tint = palette.playPillIcon,
-              modifier = Modifier.padding(7.dp).size(18.dp),
+              modifier = Modifier.padding(6.dp).size(16.dp),
             )
           }
         }
+
         Row(
           modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
-            .background(palette.rowActiveSurface)
-            .border(1.dp, palette.rowActiveBorder, RoundedCornerShape(16.dp))
+            .liquidGlass(config = liveGlassCfg, shape = RoundedCornerShape(16.dp), applyEdgeEffects = true)
+            .border(
+              if (activePreviewTarget == "glass") 2.dp else 0.dp,
+              if (activePreviewTarget == "glass") accentColor else Color.Transparent,
+              RoundedCornerShape(16.dp),
+            )
+            .clickable(onClickLabel = "Go to Liquid Glass settings") {
+              activePreviewTarget = "glass"
+              scope.launch { glassRequester.bringIntoView() }
+            }
+            .semantics { contentDescription = "Glass preview. Blur ${catalog.glassBlurDp.roundToInt()} dp, opacity ${(catalog.glassOpacity * 100).roundToInt()} percent" }
             .padding(horizontal = 12.dp, vertical = 9.dp),
           verticalAlignment = Alignment.CenterVertically,
           horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
           Box(
             modifier = Modifier
-              .size(34.dp)
+              .size(32.dp)
               .clip(RoundedCornerShape(10.dp))
               .background(Brush.linearGradient(palette.artworkPlaceholderStops)),
           )
           Column(modifier = Modifier.weight(1f)) {
-            Text("Live Theme Preview", color = palette.activeTitle, fontWeight = FontWeight.Bold, fontSize = 12.sp)
-            Text("Backdrop, glass pills & tracks match instantly", color = palette.textMuted, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(
+              "Glass • ${catalog.glassBlurDp.roundToInt()}dp · ${(catalog.glassOpacity * 100).roundToInt()}% · ${"%.1f".format(catalog.glassVibrancy)}×",
+              color = palette.activeTitle,
+              fontWeight = FontWeight.Bold,
+              fontSize = 11.sp,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
+            )
+            Text("Tap to jump to Liquid Glass sliders", color = palette.textMuted, fontSize = 10.sp)
           }
-          Surface(shape = CircleShape, color = palette.softBadgeBg, border = BorderStroke(1.dp, palette.softBadgeBorder)) {
-            Text("Preview", color = palette.softBadgeText, fontSize = 10.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp))
+          Surface(
+            shape = CircleShape,
+            color = if (activePreviewTarget == "visualizer") accentColor else palette.softBadgeBg,
+            border = BorderStroke(1.dp, palette.softBadgeBorder),
+            modifier = Modifier
+              .clip(CircleShape)
+              .clickable(onClickLabel = "Go to Visualizer palette") {
+                activePreviewTarget = "visualizer"
+                scope.launch { visualizerRequester.bringIntoView() }
+              },
+          ) {
+            Text(
+              catalog.visualizerTheme.label,
+              color = if (activePreviewTarget == "visualizer") onAccentColor else palette.softBadgeText,
+              fontSize = 10.sp,
+              fontWeight = FontWeight.Bold,
+              modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+            )
           }
         }
       }
     }
+  }
+
+  BoxWithConstraints(modifier = Modifier.fillMaxSize().statusBarsPadding()) {
+    val pinPreview = maxHeight >= 560.dp
+
+    Column(modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
+      EchoScreenTopBar(title = "Appearance", onBack = onBack)
+      if (pinPreview) {
+        Spacer(Modifier.height(8.dp))
+        AppearanceLivePreviewHeader()
+        Spacer(Modifier.height(10.dp))
+      }
+
+      Column(
+        modifier = Modifier
+          .weight(1f)
+          .verticalScroll(scrollState),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+      ) {
+        if (!pinPreview) {
+          AppearanceLivePreviewHeader()
+        }
 
     // Appearance Mode Selector (Auto System -> Pure White when system Dark Mode OFF, Crimson Dark when ON)
     Card(
@@ -1440,7 +1589,8 @@ private fun EchoAppearancePage(
     Card(
       shape = RoundedCornerShape(24.dp),
       colors = CardDefaults.cardColors(containerColor = palette.cardContainer),
-      border = BorderStroke(0.75.dp, palette.rowBorder),
+      border = BorderStroke(if (activePreviewTarget == "theme") 1.5.dp else 0.75.dp, if (activePreviewTarget == "theme") accentColor else palette.rowBorder),
+      modifier = Modifier.bringIntoViewRequester(themeRequester),
     ) {
       Column(modifier = Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text("Luxury Theme Palette", color = palette.textPrimary, fontWeight = FontWeight.Bold, fontSize = 15.sp)
@@ -1498,7 +1648,8 @@ private fun EchoAppearancePage(
     Card(
       shape = RoundedCornerShape(24.dp),
       colors = CardDefaults.cardColors(containerColor = palette.cardContainer),
-      border = BorderStroke(0.75.dp, palette.rowBorder),
+      border = BorderStroke(if (activePreviewTarget == "glass") 1.5.dp else 0.75.dp, if (activePreviewTarget == "glass") accentColor else palette.rowBorder),
+      modifier = Modifier.bringIntoViewRequester(glassRequester),
     ) {
       Column(modifier = Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         if (catalog.glassEffectEnabled) {
@@ -1510,6 +1661,26 @@ private fun EchoAppearancePage(
             value = catalog.glassBlurDp,
             onValueChange = vm::setGlassBlurDp,
             valueRange = 8f..32f,
+            colors = SliderDefaults.colors(thumbColor = accentColor, activeTrackColor = accentColor),
+          )
+          Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text("Glass Surface Opacity", color = palette.textPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+            Text("${(catalog.glassOpacity * 100).roundToInt()}%", color = accentColor, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+          }
+          Slider(
+            value = catalog.glassOpacity,
+            onValueChange = vm::setGlassOpacity,
+            valueRange = 0.10f..0.85f,
+            colors = SliderDefaults.colors(thumbColor = accentColor, activeTrackColor = accentColor),
+          )
+          Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text("Glass Vibrancy (Saturation)", color = palette.textPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+            Text("${"%.1f".format(catalog.glassVibrancy)}×", color = accentColor, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+          }
+          Slider(
+            value = catalog.glassVibrancy,
+            onValueChange = vm::setGlassVibrancy,
+            valueRange = 0.80f..2.20f,
             colors = SliderDefaults.colors(thumbColor = accentColor, activeTrackColor = accentColor),
           )
         }
@@ -1565,7 +1736,8 @@ private fun EchoAppearancePage(
     Card(
       shape = RoundedCornerShape(24.dp),
       colors = CardDefaults.cardColors(containerColor = palette.cardContainer),
-      border = BorderStroke(0.75.dp, palette.rowBorder),
+      border = BorderStroke(if (activePreviewTarget == "visualizer") 1.5.dp else 0.75.dp, if (activePreviewTarget == "visualizer") accentColor else palette.rowBorder),
+      modifier = Modifier.bringIntoViewRequester(visualizerRequester),
     ) {
       Column(modifier = Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text("Visualizer Spectrum Palette", color = palette.textPrimary, fontWeight = FontWeight.Bold, fontSize = 15.sp)
@@ -1643,6 +1815,8 @@ private fun EchoAppearancePage(
     }
 
     Spacer(Modifier.height(140.dp))
+      }
+    }
   }
 }
 
