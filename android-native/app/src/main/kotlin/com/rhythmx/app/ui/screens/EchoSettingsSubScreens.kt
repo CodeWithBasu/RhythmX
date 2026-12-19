@@ -394,6 +394,32 @@ internal fun EchoWrappedSettingsPage(
   ) {
     EchoScreenTopBar(title = "RhythmX Wrapped 2026", onBack = onBack)
 
+    Surface(
+      shape = RoundedCornerShape(24.dp),
+      color = Color.Transparent,
+      modifier = Modifier
+        .fillMaxWidth()
+        .clip(RoundedCornerShape(24.dp))
+        .background(
+          Brush.linearGradient(listOf(Color(0xFF312E81), Color(0xFF0E7490))),
+        )
+        .clickable { vm.openWrappedStory() },
+    ) {
+      Row(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 18.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+          Text("Launch Full Wrapped Story", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.ExtraBold)
+          Text("7 interactive slides · Artist card · Receipt · 9:16 export", color = Color.White.copy(alpha = 0.78f), fontSize = 11.sp)
+        }
+        Surface(shape = CircleShape, color = Color.White.copy(alpha = 0.2f)) {
+          Icon(Icons.Rounded.PlayArrow, contentDescription = "Launch Wrapped", tint = Color.White, modifier = Modifier.padding(8.dp).size(20.dp))
+        }
+      }
+    }
+
     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
       listOf(
         "Played" to catalog.recentSongs.size.toString(),
