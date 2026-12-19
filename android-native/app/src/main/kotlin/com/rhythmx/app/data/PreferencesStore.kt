@@ -8,6 +8,7 @@ import android.util.Base64
 import androidx.core.content.edit
 import com.rhythmx.app.model.AppAppearanceMode
 import com.rhythmx.app.model.AppThemePalette
+import com.rhythmx.app.model.AutoDownloadLimit
 import com.rhythmx.app.model.CrossmixStyle
 import com.rhythmx.app.model.DynamicPaletteMode
 import com.rhythmx.app.model.HapticIntensity
@@ -248,8 +249,16 @@ class PreferencesStore(context: Context) {
     set(value) = prefs.edit { putBoolean(KEY_GLASS_ENABLED, value) }
 
   var glassBlurDp: Float
-    get() = prefs.getFloat(KEY_GLASS_BLUR_DP, 20f).coerceIn(6f, 28f)
-    set(value) = prefs.edit { putFloat(KEY_GLASS_BLUR_DP, value.coerceIn(6f, 28f)) }
+    get() = prefs.getFloat(KEY_GLASS_BLUR_DP, 20f).coerceIn(6f, 32f)
+    set(value) = prefs.edit { putFloat(KEY_GLASS_BLUR_DP, value.coerceIn(6f, 32f)) }
+
+  var glassOpacity: Float
+    get() = prefs.getFloat(KEY_GLASS_OPACITY, 0.40f).coerceIn(0.10f, 0.85f)
+    set(value) = prefs.edit { putFloat(KEY_GLASS_OPACITY, value.coerceIn(0.10f, 0.85f)) }
+
+  var glassVibrancy: Float
+    get() = prefs.getFloat(KEY_GLASS_VIBRANCY, 1.50f).coerceIn(0.80f, 2.20f)
+    set(value) = prefs.edit { putFloat(KEY_GLASS_VIBRANCY, value.coerceIn(0.80f, 2.20f)) }
 
   var hapticIntensity: HapticIntensity
     get() = HapticIntensity.fromId(prefs.getString(KEY_HAPTIC_INTENSITY, null))
@@ -286,6 +295,10 @@ class PreferencesStore(context: Context) {
   var autoDownloadOnLike: Boolean
     get() = prefs.getBoolean(KEY_AUTO_DOWNLOAD_ON_LIKE, false)
     set(value) = prefs.edit { putBoolean(KEY_AUTO_DOWNLOAD_ON_LIKE, value) }
+
+  var autoDownloadLimit: AutoDownloadLimit
+    get() = AutoDownloadLimit.fromId(prefs.getString(KEY_AUTO_DOWNLOAD_LIMIT, null))
+    set(value) = prefs.edit { putString(KEY_AUTO_DOWNLOAD_LIMIT, value.id) }
 
   // Echo-Music Audio DSP & Playback preferences
   var equalizerEnabled: Boolean
@@ -525,6 +538,8 @@ class PreferencesStore(context: Context) {
     private const val KEY_THEME_PALETTE = "theme_palette_v1"
     private const val KEY_GLASS_ENABLED = "glass_enabled_v1"
     private const val KEY_GLASS_BLUR_DP = "glass_blur_dp_v1"
+    private const val KEY_GLASS_OPACITY = "glass_opacity_v1"
+    private const val KEY_GLASS_VIBRANCY = "glass_vibrancy_v1"
     private const val KEY_HAPTIC_INTENSITY = "haptic_intensity_v1"
     private const val KEY_REVERB_ROOM_SIZE = "reverb_room_size_v1"
     private const val KEY_REVERB_WET_MIX = "reverb_wet_mix_v1"
@@ -534,5 +549,6 @@ class PreferencesStore(context: Context) {
     private const val KEY_TRANSLATE_LANG = "translate_lang_v1"
     private const val KEY_AUTO_TRANSLATE_LYRICS = "auto_translate_lyrics_v1"
     private const val KEY_AUTO_DOWNLOAD_ON_LIKE = "auto_download_on_like_v1"
+    private const val KEY_AUTO_DOWNLOAD_LIMIT = "auto_download_limit_v1"
   }
 }
