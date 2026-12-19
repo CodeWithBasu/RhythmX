@@ -1381,7 +1381,6 @@ private fun EchoMusicFlowSettingsPage(
   }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @OptIn(ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
 @Composable
 private fun EchoAppearancePage(
