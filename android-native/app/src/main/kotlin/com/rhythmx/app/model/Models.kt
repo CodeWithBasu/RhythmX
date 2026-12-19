@@ -225,6 +225,19 @@ enum class HapticIntensity(val id: String, val label: String) {
   }
 }
 
+enum class AutoDownloadLimit(val id: String, val label: String, val maxCount: Int?) {
+  LIMIT_10("10", "10 songs", 10),
+  LIMIT_25("25", "25 songs", 25),
+  LIMIT_50("50", "50 songs", 50),
+  LIMIT_100("100", "100 songs", 100),
+  UNLIMITED("unlimited", "Unlimited", null);
+
+  companion object {
+    fun fromId(raw: String?): AutoDownloadLimit =
+      entries.firstOrNull { it.id == raw } ?: LIMIT_50
+  }
+}
+
 enum class CrossmixStyle(val id: String, val label: String, val subtitle: String) {
   AUTO("auto", "Auto Mix", "Smart equal-power blend tuned per track"),
   SMOOTH_BLEND("smooth_blend", "Smooth Blend", "Silky long overlap with gentle vocal handoff"),
