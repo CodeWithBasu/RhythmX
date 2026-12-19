@@ -5,10 +5,15 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -32,6 +37,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -76,7 +82,9 @@ import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
+import androidx.compose.material.icons.rounded.Lyrics
 import androidx.compose.material.icons.rounded.Mic
+import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.People
@@ -96,13 +104,16 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -113,6 +124,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -125,6 +137,9 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -2946,9 +2961,60 @@ fun ListenTogetherScreen(
 }
 
 /**
- * Echo-Music Music Flow ("For You" Vertical Swipe Player):
- * Full-screen vertical pager with living 6-orb glow backdrop, tap play/pause,
- * double-tap heart burst, and synced 2-line lyrics overlay.
+ * Echo Music `MusicFlowEntryCard`: flat translucent card (`surfaceVariant.copy(alpha = 0.3f)`,
+ * `24.dp` corners, `0.dp` elevation) with an inverted circular icon.
+ */
+@Composable
+fun MusicFlowEntryCard(
+  title: String = "Music Flow",
+  subtitle: String = "Swipe vertically to discover tracks with live lyrics",
+  onClick: () -> Unit,
+  modifier: Modifier = Modifier,
+) {
+  val palette = RhythmTheme
+  Row(
+    modifier = modifier
+      .fillMaxWidth()
+      .clip(RoundedCornerShape(24.dp))
+      .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f))
+      .clickable(onClick = onClick)
+      .padding(horizontal = 16.dp, vertical = 14.dp),
+    verticalAlignment = Alignment.CenterVertically,
+    horizontalArrangement = Arrangement.spacedBy(14.dp),
+  ) {
+    Box(
+      modifier = Modifier
+        .size(44.dp)
+        .clip(CircleShape)
+        .background(palette.textPrimary),
+      contentAlignment = Alignment.Center,
+    ) {
+      Icon(
+        imageVector = Icons.Rounded.AutoAwesome,
+        contentDescription = null,
+        tint = palette.surface,
+        modifier = Modifier.size(22.dp),
+      )
+    }
+    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+      Text(title, color = palette.textPrimary, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+      Text(subtitle, color = palette.textSecondary, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+    Icon(
+      imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+      contentDescription = "Open $title",
+      tint = palette.textSecondary,
+    )
+  }
+}
+
+/**
+ * Echo-Music Music Flow ("For You" Vertical Swipe Discovery):
+ * Black base, full-bleed blurred artwork (80dp on API 31+), sharp centered square
+ * (24dp padding/corners), top/bottom scrims, lyrics-first 2-line animated advance
+ * (280ms slide/fade, 50ms sampling), metadata with outlined "View artist" pill,
+ * icon-only 48dp action row (no counts), 56dp paused play glyph (72dp target),
+ * 2dp progress bar with 8dp white thumb, double-tap like, long-press menu, and overflow.
  */
 @Composable
 fun MusicFlowScreen(
@@ -2965,15 +3031,31 @@ fun MusicFlowScreen(
   onTogglePlayPause: () -> Unit,
   onToggleLike: (SongDto) -> Unit,
   onOpenExpanded: () -> Unit,
+  positionMsFlow: kotlinx.coroutines.flow.StateFlow<Long>? = null,
+  durationMsFlow: kotlinx.coroutines.flow.StateFlow<Long>? = null,
+  onSeekToMs: ((Long) -> Unit)? = null,
+  onOpenArtist: ((String) -> Unit)? = null,
+  onOpenLyrics: (() -> Unit)? = null,
+  onShareCard: ((SongDto) -> Unit)? = null,
+  onDownloadSong: ((SongDto) -> Unit)? = null,
+  onAddToQueue: ((SongDto) -> Unit)? = null,
+  onOpenSettings: (() -> Unit)? = null,
+  statusMessage: String? = null,
 ) {
   val palette = RhythmTheme
+  val ctx = LocalContext.current
   val scope = rememberCoroutineScope()
+  val reducedMotion = remember(ctx) {
+    runCatching {
+      Settings.Global.getFloat(ctx.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
+    }.getOrDefault(false)
+  }
 
   if (songs.isEmpty()) {
     Box(
       modifier = Modifier
         .fillMaxSize()
-        .background(palette.backdropBase)
+        .background(Color.Black)
         .statusBarsPadding(),
       contentAlignment = Alignment.Center,
     ) {
@@ -2983,16 +3065,16 @@ fun MusicFlowScreen(
         modifier = Modifier.padding(28.dp),
       ) {
         Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = palette.accent, modifier = Modifier.size(36.dp))
-        Text("Music Flow is warming up", color = palette.textPrimary, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-        Text("Load tracks on Home to swipe vertically through songs.", color = palette.textSecondary, fontSize = 13.sp, textAlign = TextAlign.Center)
+        Text("Music Flow is warming up", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+        Text("Load tracks on Home to swipe vertically through songs.", color = Color.White.copy(alpha = 0.7f), fontSize = 13.sp, textAlign = TextAlign.Center)
         Box(
           modifier = Modifier
             .clip(CircleShape)
-            .background(palette.inactiveButtonFill)
+            .background(Color.White.copy(alpha = 0.14f))
             .clickable(onClick = onBackHome)
             .padding(horizontal = 20.dp, vertical = 10.dp),
         ) {
-          Text("Browse Home", color = palette.textPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+          Text("Browse Home", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
         }
       }
     }
@@ -3003,6 +3085,19 @@ fun MusicFlowScreen(
     currentSongKey?.let { key -> songs.indexOfFirst { it.songKey == key } }?.takeIf { it >= 0 } ?: 0
   }
   val pagerState = rememberPagerState(initialPage = startIdx, pageCount = { songs.size })
+  var overflowOpen by remember { mutableStateOf(false) }
+
+  // 50ms position sampling honoring lyric timing offset for crisp lyrics-first advance
+  var sampledPosMs by remember { mutableStateOf(0L) }
+  var sampledDurMs by remember { mutableStateOf(0L) }
+  LaunchedEffect(positionMsFlow, durationMsFlow) {
+    if (positionMsFlow == null && durationMsFlow == null) return@LaunchedEffect
+    while (true) {
+      sampledPosMs = positionMsFlow?.value ?: 0L
+      sampledDurMs = durationMsFlow?.value ?: 0L
+      kotlinx.coroutines.delay(50L)
+    }
+  }
 
   LaunchedEffect(pagerState, songs) {
     snapshotFlow { pagerState.settledPage }
@@ -3015,16 +3110,28 @@ fun MusicFlowScreen(
       }
   }
 
-  Box(modifier = Modifier.fillMaxSize().background(Color(0xFF070408))) {
-    GlowMeshBackground(
-      orbColors = themeColors.orbColors,
-      isDark = true,
-    )
-
+  Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
     VerticalPager(
       state = pagerState,
       key = { idx -> songs.getOrNull(idx)?.songKey ?: "flow_$idx" },
-      modifier = Modifier.fillMaxSize(),
+      modifier = Modifier
+        .fillMaxSize()
+        .semantics {
+          customActions = listOfNotNull(
+            if (pagerState.currentPage > 0) {
+              CustomAccessibilityAction("Previous song") {
+                scope.launch { pagerState.animateScrollToPage(pagerState.currentPage - 1) }
+                true
+              }
+            } else null,
+            if (pagerState.currentPage < songs.lastIndex) {
+              CustomAccessibilityAction("Next song") {
+                scope.launch { pagerState.animateScrollToPage(pagerState.currentPage + 1) }
+                true
+              }
+            } else null,
+          )
+        },
     ) { page ->
       val song = songs[page]
       val directArtUrl = resolveUrl(song.imageUrl).takeIf { it.isNotBlank() }
@@ -3040,21 +3147,17 @@ fun MusicFlowScreen(
       }
       val isActiveTrack = song.songKey == currentSongKey
       val isLiked = song.songKey in likedIds
-      val likeCount = likeCounts[song.songKey] ?: song.likesCount
       val heartAlpha = remember { Animatable(0f) }
       val heartScale = remember { Animatable(0.45f) }
 
       Box(
         modifier = Modifier
           .fillMaxSize()
+          .background(Color.Black)
           .pointerInput(song.songKey, isLiked, isActiveTrack) {
             detectTapGestures(
               onTap = {
-                if (isActiveTrack) {
-                  onTogglePlayPause()
-                } else {
-                  onSelectTrack(song, songs)
-                }
+                if (isActiveTrack) onTogglePlayPause() else onSelectTrack(song, songs)
               },
               onDoubleTap = {
                 if (!isLiked) onToggleLike(song)
@@ -3065,24 +3168,37 @@ fun MusicFlowScreen(
                   heartAlpha.animateTo(0f, tween(340))
                 }
               },
+              onLongPress = { onOpenExpanded() },
             )
           },
       ) {
-        // Subtle ambient cover backdrop layer
+        // Full-bleed blurred artwork backdrop (80dp blur on API 31+)
         RhythmArtwork(
           imageUrl = resolvedFlowArt,
           title = song.cleanTitle,
           artistHint = song.resolvedArtist,
           accentColor = themeColors.accent,
-          modifier = Modifier.fillMaxSize().graphicsLayer { alpha = 0.30f },
+          modifier = Modifier
+            .fillMaxSize()
+            .then(
+              if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
+                Modifier.blur(80.dp)
+              } else {
+                Modifier.graphicsLayer { alpha = 0.35f }
+              },
+            ),
         )
 
+        // Page-wide top (0.45) and bottom (0.80 -> 0.95) contrast scrim
         Box(
           modifier = Modifier
             .fillMaxSize()
             .background(
               Brush.verticalGradient(
-                colors = listOf(Color(0xB8080408), Color(0x4D080408), Color(0xE6060307)),
+                0f to Color.Black.copy(alpha = 0.45f),
+                0.45f to Color.Black.copy(alpha = 0.25f),
+                0.78f to Color.Black.copy(alpha = 0.80f),
+                1f to Color.Black.copy(alpha = 0.95f),
               ),
             ),
         )
@@ -3092,55 +3208,84 @@ fun MusicFlowScreen(
             .fillMaxSize()
             .statusBarsPadding()
             .navigationBarsPadding()
-            .padding(horizontal = 20.dp)
-            .padding(top = 64.dp, bottom = 144.dp),
+            .padding(top = 62.dp, bottom = 16.dp),
           horizontalAlignment = Alignment.CenterHorizontally,
           verticalArrangement = Arrangement.SpaceBetween,
         ) {
-          // Top Synced 2-Line Lyrics Overlay
-          Box(
-            modifier = Modifier
-              .fillMaxWidth()
-              .heightIn(min = 56.dp),
-            contentAlignment = Alignment.Center,
-          ) {
-            if (isActiveTrack && lyricsInsights.lyrics.isNotEmpty()) {
-              val activeIdx = lyricsInsights.activeLyricIndex.coerceAtLeast(0)
-              val line1 = lyricsInsights.lyrics.getOrNull(activeIdx)?.text.orEmpty()
-              val line2 = lyricsInsights.lyrics.getOrNull(activeIdx + 1)?.text.orEmpty()
-              Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-                modifier = Modifier
-                  .fillMaxWidth()
-                  .clip(RoundedCornerShape(18.dp))
-                  .background(Color.Black.copy(alpha = 0.34f))
-                  .border(1.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(18.dp))
-                  .padding(horizontal = 16.dp, vertical = 10.dp),
-              ) {
-                if (line1.isNotBlank()) {
-                  Text(line1, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.ExtraBold, textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                }
-                if (line2.isNotBlank()) {
-                  Text(line2, color = Color.White.copy(alpha = 0.56f), fontSize = 12.sp, fontWeight = FontWeight.Medium, textAlign = TextAlign.Center, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-              }
+          // Lyrics first: current ExtraBold white + next at 45% white, 280ms slide/fade
+          val syncedList = if (isActiveTrack) lyricsInsights.lyrics else emptyList()
+          val hasSynced = syncedList.any { it.timeSec >= 0.0 }
+          val offsetSec = if (isActiveTrack) lyricsInsights.lyricOffsetMs / 1000.0 else 0.0
+          val effectiveSec = (sampledPosMs / 1000.0) + offsetSec
+          val activeLyricIdx = remember(effectiveSec, syncedList, lyricsInsights.activeLyricIndex) {
+            if (!hasSynced) -1
+            else if (positionMsFlow != null) {
+              syncedList.indexOfLast { it.timeSec >= 0.0 && it.timeSec <= effectiveSec }
             } else {
-              Text(
-                text = "Swipe up or down to discover tracks • Tap to Play/Pause • Double-tap to Like",
-                color = Color.White.copy(alpha = 0.52f),
-                fontSize = 11.sp,
-                textAlign = TextAlign.Center,
-              )
+              lyricsInsights.activeLyricIndex
             }
           }
 
-          // Center Framed Artwork Card
           Box(
             modifier = Modifier
-              .size(264.dp)
-              .clip(RoundedCornerShape(28.dp))
-              .border(1.dp, Color.White.copy(alpha = 0.22f), RoundedCornerShape(28.dp)),
+              .fillMaxWidth()
+              .padding(horizontal = 24.dp)
+              .heightIn(min = 76.dp)
+              .animateContentSize(),
+            contentAlignment = Alignment.TopStart,
+          ) {
+            if (isActiveTrack && hasSynced) {
+              AnimatedContent(
+                targetState = activeLyricIdx,
+                transitionSpec = {
+                  if (reducedMotion) {
+                    fadeIn(tween(0)) togetherWith fadeOut(tween(0))
+                  } else {
+                    val forward = targetState >= initialState
+                    (slideInVertically(tween(280)) { if (forward) 48 else -48 } + fadeIn(tween(280))) togetherWith
+                      (slideOutVertically(tween(180)) { if (forward) -24 else 24 } + fadeOut(tween(180)))
+                  }
+                },
+                label = "flow_lyric_pair",
+              ) { idx ->
+                val intro = idx < 0
+                val primary = if (intro) syncedList.firstOrNull()?.text.orEmpty() else syncedList.getOrNull(idx)?.text.orEmpty()
+                val next = if (intro) syncedList.getOrNull(1)?.text.orEmpty() else syncedList.getOrNull(idx + 1)?.text.orEmpty()
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                  if (primary.isNotBlank()) {
+                    Text(
+                      text = primary,
+                      color = Color.White.copy(alpha = if (intro) 0.45f else 1f),
+                      fontSize = 24.sp,
+                      lineHeight = 30.sp,
+                      fontWeight = FontWeight.ExtraBold,
+                      maxLines = 2,
+                      overflow = TextOverflow.Ellipsis,
+                    )
+                  }
+                  if (next.isNotBlank()) {
+                    Text(
+                      text = next,
+                      color = Color.White.copy(alpha = 0.45f),
+                      fontSize = 18.sp,
+                      lineHeight = 24.sp,
+                      fontWeight = FontWeight.Medium,
+                      maxLines = 1,
+                      overflow = TextOverflow.Ellipsis,
+                    )
+                  }
+                }
+              }
+            }
+          }
+
+          // Centered sharp artwork square (24dp side padding, 24dp corners) + paused-only 56dp glyph
+          Box(
+            modifier = Modifier
+              .fillMaxWidth()
+              .padding(horizontal = 24.dp)
+              .aspectRatio(1f)
+              .clip(RoundedCornerShape(24.dp)),
             contentAlignment = Alignment.Center,
           ) {
             RhythmArtwork(
@@ -3150,95 +3295,171 @@ fun MusicFlowScreen(
               accentColor = themeColors.accent,
               modifier = Modifier.fillMaxSize(),
             )
-            if (!isPlaying && isActiveTrack) {
+            if (isActiveTrack && !isPlaying) {
               Box(
                 modifier = Modifier
-                  .size(62.dp)
-                  .clip(CircleShape)
-                  .background(Color.Black.copy(alpha = 0.55f))
-                  .border(1.dp, Color.White.copy(alpha = 0.25f), CircleShape),
+                  .size(72.dp)
+                  .clickable(interactionSource = null, indication = null, onClick = onTogglePlayPause),
                 contentAlignment = Alignment.Center,
               ) {
-                Icon(Icons.Rounded.PlayArrow, contentDescription = "Paused", tint = Color.White, modifier = Modifier.size(34.dp))
+                Icon(
+                  imageVector = Icons.Rounded.PlayArrow,
+                  contentDescription = "Play",
+                  tint = Color.White.copy(alpha = 0.65f),
+                  modifier = Modifier.size(56.dp),
+                )
               }
             }
           }
 
-          // Bottom Track Deck + Rail
-          Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.Bottom,
-            horizontalArrangement = Arrangement.SpaceBetween,
+          // Bottom metadata + outlined "View artist" pill + icon-only 48dp action row + 2dp progress bar
+          Column(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
           ) {
-            Column(
-              modifier = Modifier.weight(1f).padding(end = 14.dp),
-              verticalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-              Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (isActiveTrack && isPlaying) {
-                  PulsingEqBars(color = themeColors.accent)
-                }
-                Text(
-                  text = if (song.mood.isNullOrBlank()) song.language else "${song.language} • ${song.mood}",
-                  color = themeColors.accent,
-                  fontSize = 11.sp,
-                  fontWeight = FontWeight.Bold,
-                )
+            if (!statusMessage.isNullOrBlank()) {
+              Surface(shape = RoundedCornerShape(24.dp), color = Color.White.copy(alpha = 0.14f)) {
+                Text(statusMessage, color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp))
               }
+            }
+
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
               Text(
                 text = song.cleanTitle,
                 color = Color.White,
                 fontSize = 22.sp,
-                fontWeight = FontWeight.Black,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-              )
-              Text(
-                text = song.resolvedArtist,
-                color = Color.White.copy(alpha = 0.74f),
-                fontSize = 14.sp,
+                fontWeight = FontWeight.Bold,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
               )
-            }
-
-            Column(
-              horizontalAlignment = Alignment.CenterHorizontally,
-              verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-              Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                modifier = Modifier.clickable { onToggleLike(song) },
+              Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
               ) {
+                Text(
+                  text = song.resolvedArtist,
+                  color = Color.White.copy(alpha = 0.75f),
+                  fontSize = 15.sp,
+                  fontWeight = FontWeight.Medium,
+                  maxLines = 1,
+                  overflow = TextOverflow.Ellipsis,
+                  modifier = Modifier.weight(1f, fill = false),
+                )
                 Box(
                   modifier = Modifier
-                    .size(46.dp)
-                    .clip(CircleShape)
-                    .background(Color.Black.copy(alpha = 0.42f))
-                    .border(1.dp, (if (isLiked) RhythmHeart else Color.White.copy(alpha = 0.2f)), CircleShape),
-                  contentAlignment = Alignment.Center,
+                    .clip(RoundedCornerShape(24.dp))
+                    .border(1.dp, Color.White.copy(alpha = 0.40f), RoundedCornerShape(24.dp))
+                    .clickable {
+                      if (onOpenArtist != null && song.resolvedArtist.isNotBlank()) {
+                        onOpenArtist(song.resolvedArtist)
+                      }
+                    }
+                    .padding(horizontal = 12.dp, vertical = 4.dp),
                 ) {
+                  Text("View artist", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                }
+              }
+            }
+
+            // Icon-only 48dp touch targets (NO counts!): Like, Lyrics, Share left; Download, Queue, More right
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              horizontalArrangement = Arrangement.SpaceBetween,
+              verticalAlignment = Alignment.CenterVertically,
+            ) {
+              Row(verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = { onToggleLike(song) }, modifier = Modifier.size(48.dp)) {
                   Icon(
                     imageVector = if (isLiked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
-                    contentDescription = "Like",
+                    contentDescription = if (isLiked) "Unlike song" else "Like song",
                     tint = if (isLiked) RhythmHeart else Color.White,
+                    modifier = Modifier.size(24.dp),
+                  )
+                }
+                IconButton(
+                  onClick = { (onOpenLyrics ?: onOpenExpanded)() },
+                  enabled = isActiveTrack,
+                  modifier = Modifier.size(48.dp),
+                ) {
+                  Icon(
+                    Icons.Rounded.Lyrics,
+                    contentDescription = "Lyrics",
+                    tint = Color.White.copy(alpha = if (isActiveTrack) 1f else 0.35f),
+                    modifier = Modifier.size(23.dp),
+                  )
+                }
+                IconButton(
+                  onClick = { onShareCard?.invoke(song) },
+                  enabled = onShareCard != null,
+                  modifier = Modifier.size(48.dp),
+                ) {
+                  Icon(
+                    Icons.Rounded.Share,
+                    contentDescription = "Share as card",
+                    tint = Color.White.copy(alpha = if (onShareCard != null) 1f else 0.35f),
                     modifier = Modifier.size(22.dp),
                   )
                 }
-                if (likeCount > 0) {
-                  Text(likeCount.toString(), color = Color.White.copy(alpha = 0.8f), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+              }
+              Row(verticalAlignment = Alignment.CenterVertically) {
+                IconButton(
+                  onClick = { onDownloadSong?.invoke(song) },
+                  enabled = onDownloadSong != null && !song.isLocal,
+                  modifier = Modifier.size(48.dp),
+                ) {
+                  Icon(
+                    Icons.Rounded.Download,
+                    contentDescription = "Download",
+                    tint = Color.White.copy(alpha = if (onDownloadSong != null && !song.isLocal) 1f else 0.35f),
+                    modifier = Modifier.size(23.dp),
+                  )
+                }
+                IconButton(
+                  onClick = { onAddToQueue?.invoke(song) },
+                  enabled = onAddToQueue != null,
+                  modifier = Modifier.size(48.dp),
+                ) {
+                  Icon(
+                    Icons.AutoMirrored.Rounded.QueueMusic,
+                    contentDescription = "Add to queue",
+                    tint = Color.White.copy(alpha = if (onAddToQueue != null) 1f else 0.35f),
+                    modifier = Modifier.size(23.dp),
+                  )
+                }
+                IconButton(onClick = onOpenExpanded, modifier = Modifier.size(48.dp)) {
+                  Icon(Icons.Rounded.MoreVert, contentDescription = "More actions", tint = Color.White, modifier = Modifier.size(23.dp))
                 }
               }
+            }
 
-              Box(
-                modifier = Modifier
-                  .size(46.dp)
-                  .clip(CircleShape)
-                  .background(themeColors.accent)
-                  .clickable(onClick = onOpenExpanded),
-                contentAlignment = Alignment.Center,
-              ) {
-                Icon(Icons.Rounded.Headphones, contentDescription = "Open Full Player", tint = Color(0xFF120408), modifier = Modifier.size(22.dp))
+            // 2dp progress line with 8dp white thumb
+            val frac = if (isActiveTrack && sampledDurMs > 0L) {
+              (sampledPosMs.toFloat() / sampledDurMs.toFloat()).coerceIn(0f, 1f)
+            } else {
+              0f
+            }
+            Box(
+              modifier = Modifier
+                .fillMaxWidth()
+                .height(16.dp)
+                .pointerInput(isActiveTrack, sampledDurMs) {
+                  detectTapGestures { offset ->
+                    if (isActiveTrack && sampledDurMs > 0L && onSeekToMs != null) {
+                      val ratio = (offset.x / size.width.toFloat().coerceAtLeast(1f)).coerceIn(0f, 1f)
+                      onSeekToMs((ratio * sampledDurMs).toLong())
+                    }
+                  }
+                },
+              contentAlignment = Alignment.Center,
+            ) {
+              Canvas(modifier = Modifier.fillMaxWidth().height(10.dp)) {
+                val cy = size.height / 2f
+                val trackH = 2.dp.toPx()
+                val thumbR = 4.dp.toPx()
+                val tx = frac * size.width
+                drawLine(Color.White.copy(alpha = 0.28f), Offset(0f, cy), Offset(size.width, cy), trackH)
+                drawLine(Color.White, Offset(0f, cy), Offset(tx, cy), trackH)
+                drawCircle(Color.White, radius = thumbR, center = Offset(tx, cy))
               }
             }
           }
@@ -3262,41 +3483,58 @@ fun MusicFlowScreen(
       }
     }
 
-    // Floating Top Navigation Overlay (`Back` + `Music Flow` badge)
+    // Minimal Top Bar: Back, "Music Flow", Overflow menu (Prev/Next/Open player/Settings)
     Row(
       modifier = Modifier
         .fillMaxWidth()
         .statusBarsPadding()
-        .padding(horizontal = 18.dp, vertical = 14.dp),
+        .padding(horizontal = 12.dp, vertical = 10.dp),
       horizontalArrangement = Arrangement.SpaceBetween,
       verticalAlignment = Alignment.CenterVertically,
     ) {
-      Box(
-        modifier = Modifier
-          .size(38.dp)
-          .clip(CircleShape)
-          .background(Color.Black.copy(alpha = 0.42f))
-          .border(1.dp, Color.White.copy(alpha = 0.16f), CircleShape)
-          .clickable(onClick = onBackHome),
-        contentAlignment = Alignment.Center,
-      ) {
-        Icon(Icons.AutoMirrored.Rounded.KeyboardArrowLeft, contentDescription = "Back", tint = Color.White)
+      IconButton(onClick = onBackHome) {
+        Icon(Icons.AutoMirrored.Rounded.KeyboardArrowLeft, contentDescription = "Back", tint = Color.White, modifier = Modifier.size(28.dp))
       }
-
-      Row(
-        modifier = Modifier
-          .clip(CircleShape)
-          .background(Color.Black.copy(alpha = 0.42f))
-          .border(1.dp, themeColors.accent.copy(alpha = 0.45f), CircleShape)
-          .padding(horizontal = 12.dp, vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-      ) {
-        Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = themeColors.accent, modifier = Modifier.size(14.dp))
-        Text("MUSIC FLOW", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Black, letterSpacing = 1.sp)
+      Text("Music Flow", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+      Box {
+        IconButton(onClick = { overflowOpen = true }) {
+          Icon(Icons.Rounded.MoreVert, contentDescription = "Music Flow options", tint = Color.White)
+        }
+        DropdownMenu(expanded = overflowOpen, onDismissRequest = { overflowOpen = false }) {
+          DropdownMenuItem(
+            text = { Text("Previous song") },
+            enabled = pagerState.currentPage > 0,
+            onClick = {
+              overflowOpen = false
+              scope.launch { pagerState.animateScrollToPage((pagerState.currentPage - 1).coerceAtLeast(0)) }
+            },
+          )
+          DropdownMenuItem(
+            text = { Text("Next song") },
+            enabled = pagerState.currentPage < songs.lastIndex,
+            onClick = {
+              overflowOpen = false
+              scope.launch { pagerState.animateScrollToPage((pagerState.currentPage + 1).coerceAtMost(songs.lastIndex)) }
+            },
+          )
+          DropdownMenuItem(
+            text = { Text("Open player") },
+            onClick = {
+              overflowOpen = false
+              onOpenExpanded()
+            },
+          )
+          if (onOpenSettings != null) {
+            DropdownMenuItem(
+              text = { Text("Settings") },
+              onClick = {
+                overflowOpen = false
+                onOpenSettings()
+              },
+            )
+          }
+        }
       }
-
-      Spacer(Modifier.size(38.dp))
     }
   }
 }
