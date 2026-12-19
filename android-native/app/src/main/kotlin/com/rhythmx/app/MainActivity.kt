@@ -65,6 +65,8 @@ import com.rhythmx.app.model.HomeCategory
 import com.rhythmx.app.model.LibraryFilter
 import com.rhythmx.app.ui.RhythmXViewModel
 import com.rhythmx.app.ui.components.BottomChromesDock
+import com.rhythmx.app.ui.components.GlassEffectConfig
+import com.rhythmx.app.ui.components.LocalGlassEffectConfig
 import com.rhythmx.app.ui.components.RhythmPullToRefreshBox
 import com.rhythmx.app.ui.screens.ArtistProfileScreen
 import com.rhythmx.app.ui.screens.CreateStudioScreen
@@ -281,7 +283,24 @@ private fun RhythmXRootApp(
       return@RhythmXTheme
     }
 
-    CompositionLocalProvider(LocalHazeState provides hazeState) {
+    val liveGlassConfig = remember(
+      catalog.glassEffectEnabled,
+      catalog.glassBlurDp,
+      catalog.glassOpacity,
+      catalog.glassVibrancy,
+    ) {
+      GlassEffectConfig(
+        enabled = catalog.glassEffectEnabled,
+        blurDp = catalog.glassBlurDp,
+        surfaceOpacity = catalog.glassOpacity,
+        vibrancy = catalog.glassVibrancy,
+      )
+    }
+
+    CompositionLocalProvider(
+      LocalHazeState provides hazeState,
+      LocalGlassEffectConfig provides liveGlassConfig,
+    ) {
       Box(
         modifier = Modifier
           .fillMaxSize()
@@ -550,6 +569,18 @@ private fun RhythmXRootApp(
               onTogglePlayPause = vm::togglePlayPause,
               onToggleLike = vm::toggleLike,
               onOpenExpanded = vm::expandPlayer,
+              positionMsFlow = vm.positionMs,
+              durationMsFlow = vm.durationMs,
+              onSeekToMs = vm::seekToMs,
+              onOpenArtist = { artist -> vm.openArtistProfile(artist, fromTab = AppTab.MUSIC_FLOW) },
+              onOpenLyrics = {
+                vm.setPlayerViewMode(com.rhythmx.app.model.PlayerViewMode.LYRICS)
+                vm.expandPlayer()
+              },
+              onShareCard = vm::openSongShareCard,
+              onDownloadSong = vm::downloadTrack,
+              onAddToQueue = vm::addToQueue,
+              onOpenSettings = { vm.openSettingsTab() },
             )
           }
 
