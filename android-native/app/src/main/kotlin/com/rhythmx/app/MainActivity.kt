@@ -745,6 +745,7 @@ private fun ExpandedPlayerOverlaySlot(
     onToggleFollowArtist = vm::toggleFollowArtist,
     onDownloadSong = vm::downloadTrack,
     onShareSong = vm::shareSong,
+    onOpenShareCard = vm::openSongShareCard,
     onPlaySongFromUpNext = { s, list -> vm.playSong(s, list, openExpanded = false) },
     onOpenQueue = { vm.updateModals { it.copy(showQueueSheet = true) } },
     onOpenSleep = { vm.updateModals { it.copy(showSleepSheet = true) } },
