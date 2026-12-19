@@ -21,17 +21,27 @@ const BASE_PUBLIC_URL = (process.env.NEXT_PUBLIC_BASE_URL || 'https://rhythm-x.v
   .replace(/\/+$/, '');
 
 export const LATEST_ANDROID_RELEASE: AppReleaseMetadata = {
-  latestVersionCode: 21,
-  latestVersionName: '2.4.0',
+  latestVersionCode: 22,
+  latestVersionName: '2.5.0',
   minRequiredVersionCode: 1,
-  releasedAt: '2026-12-16',
-  apkSizeLabel: '4.5 MB',
-  apkSha256: '186d77efcffb2aec46552192726845e0d4dafc48784866a63dbf0c1c58706114',
+  releasedAt: '2026-12-19',
+  apkSizeLabel: '4.6 MB',
+  apkSha256: '060fe28ac11c192f4cf76622f1df7760e7220f799121ed7920e36bf4ba6ed146',
   apkUrl: `${BASE_PUBLIC_URL}/downloads/RhythmX.apk`,
   downloadPageUrl: `${BASE_PUBLIC_URL}/listen`,
   summary:
-    'Luxury Multi-Theme & Studio Pro (`v2.4.0`, 4.5 MB): Automatic Pure White Mode + untouched Crimson Noir Dark, 8 luxury themes (`Sapphire Royal`, `Emerald Velour`, `Champagne Gold`, `Rose Couture` & more), Best Part chorus detector, Lyric Cards with inline translation, Audio Lab sliders, Transitions, Playlist Importer, and non-repeating trending notifications.',
+    'Echo Design Suite (`v2.5.0`, 4.6 MB): Liquid Glass (`Blur`, `Opacity`, `Vibrancy` + pinned tappable live preview), Nothing OS components (`Dotted Seekbar`, circular mini-player ring), 9:16 Song Share Card (PNG & animated GIF loop), full-screen interactive Wrapped Story with Listening Receipt, Resso-style Music Flow, Account-first Settings, and Automatic Download Limit.',
   sections: [
+    {
+      title: 'What\'s New in v2.5.0',
+      items: [
+        'Liquid Glass & Pinned Live Previews: Tunable `Blur`, `Opacity` & `Vibrancy` sliders with API 31+ optical blur, edge rim highlights, and a pinned Appearance preview card where tapping Theme, Glass, or Visualizer scrolls straight to that setting.',
+        'Nothing OS Component Suite: Selecting `Nothing Minimal` switches the seekbar to a dotted hardware track with `#D71921` thumb, wraps mini-player artwork in a circular progress ring with red tip dot, and disables Liquid Glass automatically.',
+        '9:16 Song Share Card (PNG & Animated GIF): Tap Share in the Expanded Player (or Share in Music Flow) to preview a live cover-tinted 9:16 card and export either a sharp PNG or looping GIF where only the glow & equalizer bars animate.',
+        'Interactive RhythmX Wrapped Story: Launch the 7-slide full-screen recap from Settings search (`Wrapped`) with a flippable Artist Trading Card, Listening Age guess-before-reveal, monospace Listening Receipt, and 9:16 PNG poster export.',
+        'Resso-Style Music Flow & Cleaner Settings: Full-bleed 80dp blurred artwork, lyrics-first animated pair, outlined `View artist` pill, icon-only 48dp actions, Account-first Settings root, search-only duplicates, and Automatic Download Limit (`10/25/50/100/Unlimited`).',
+      ],
+    },
     {
       title: 'What\'s New in v2.4.0',
       items: [
