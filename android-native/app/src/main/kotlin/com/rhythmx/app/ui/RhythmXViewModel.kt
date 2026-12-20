@@ -2874,6 +2874,7 @@ class RhythmXViewModel(application: Application) : AndroidViewModel(application)
     PlaybackService.audioProcessor.karaokeEnabled = false
     PlaybackService.audioProcessor.karaokeMuteSong = true
     PlaybackService.audioProcessor.isVisualizerActive = true
+    flushAudioSinkNow()
     _playback.update {
       it.copy(
         karaokeEnabled = false,
@@ -2906,6 +2907,7 @@ class RhythmXViewModel(application: Application) : AndroidViewModel(application)
     karaokeUsingExternalStream = false
     PlaybackService.audioProcessor.karaokeEnabled = false
     PlaybackService.audioProcessor.karaokeMuteSong = false
+    flushAudioSinkNow()
     if (!_playback.value.isPlayerExpanded || _playback.value.playerViewMode != PlayerViewMode.VISUALIZER) {
       PlaybackService.audioProcessor.isVisualizerActive = false
     }
@@ -2934,6 +2936,7 @@ class RhythmXViewModel(application: Application) : AndroidViewModel(application)
         PlaybackService.audioProcessor.karaokeMuteSong = false
         PlaybackService.audioProcessor.karaokeEnabled = true
         PlaybackService.audioProcessor.karaokeVocalCut = 1.0f
+        flushAudioSinkNow()
         _playback.update {
           it.copy(
             karaokeCandidates = emptyList(),
@@ -3033,6 +3036,14 @@ class RhythmXViewModel(application: Application) : AndroidViewModel(application)
     return true
   }
 
+  private fun flushAudioSinkNow() {
+    val mc = controller ?: return
+    val pos = mc.currentPosition.coerceAtLeast(0L)
+    val wasPlaying = mc.playWhenReady
+    mc.seekTo(pos)
+    if (wasPlaying) mc.play()
+  }
+
   fun selectKaraokeTrack(track: SongDto) {
     val orig = karaokeOriginalSong ?: _playback.value.currentSong ?: return
     preferredKaraokeTrackBySong[orig.songKey] = track
@@ -3061,6 +3072,7 @@ class RhythmXViewModel(application: Application) : AndroidViewModel(application)
     PlaybackService.audioProcessor.karaokeMuteSong = false
     PlaybackService.audioProcessor.karaokeEnabled = true
     PlaybackService.audioProcessor.karaokeVocalCut = 1.0f
+    flushAudioSinkNow()
     _playback.update {
       it.copy(
         karaokeMode = KaraokeMode.TUNE,
