@@ -21,17 +21,25 @@ const BASE_PUBLIC_URL = (process.env.NEXT_PUBLIC_BASE_URL || 'https://rhythm-x.v
   .replace(/\/+$/, '');
 
 export const LATEST_ANDROID_RELEASE: AppReleaseMetadata = {
-  latestVersionCode: 27,
-  latestVersionName: '3.0.0',
+  latestVersionCode: 28,
+  latestVersionName: '3.1.0',
   minRequiredVersionCode: 1,
   releasedAt: '2026-12-20',
   apkSizeLabel: '4.6 MB',
-  apkSha256: 'f787526f6bf11d41372b41d15af79060360cabc2cb80034c2a5c13df25ba27bf',
+  apkSha256: '0c388d8288077327c2a3d8bcd050ec5289fa9003c779f6e855b04554987e48c2',
   apkUrl: `${BASE_PUBLIC_URL}/downloads/RhythmX.apk`,
   downloadPageUrl: `${BASE_PUBLIC_URL}/listen`,
   summary:
-    'RhythmX Pure TUNE Edition (`v3.0.0`, 4.6 MB): Strictly **TUNE-only** Sing Studio (removed `Original` & `Silent` capsules), upgraded **1024-pt Stereo STFT Inter-Channel Coherence Vocal Eliminator** (crushes center & off-center vocals while keeping kick/bass & stereo instruments), strict wrong-language homonym guard, silent-on-entry lookup, **bold Crimson / Violet / 24K Gold shadow-depth UI**, and a **Custom Tune Search** box.',
+    'RhythmX Borderless Pure-TUNE Stage (`v3.1.0`, 4.6 MB): **Zero-border blend-banner Sing Studio** infused with each song’s extracted jewel palette, exact **Song Playing controls** (`WavyScrubber`, `ScallopedRosettePlayButton`, squircle skips & utility dock), **instant AudioTrack buffer flush** (kills the 1s vocal leak on open), and upgraded **10.5 kHz STFT + residual Mid-null + 3-band mono vocal eradication**.',
   sections: [
+    {
+      title: 'What\'s New in v3.1.0',
+      items: [
+        'Stronger 10.5 kHz Vocal Eradication + Instant Buffer Flush: Extended STFT coherence suppression across vocal sibilance (`"s/sh/t/ch"` up to `10.5 kHz`), added residual Mid cancellation inside the full vocal band, fixed Hermitian mirror symmetry, added a cascaded 3-band mono vocal notch (`900 Hz / 2.6 kHz / 6.2 kHz`), kept the `95 Hz` sub-bass kick/808 anchor intact, and flushed ExoPlayer’s AudioTrack PCM buffer immediately on entry so zero buffered singing leaks.',
+        'Exact Song-Playing Controls & Song Bar: Sing Studio now reuses the exact `WavyScrubber`, rotating `ScallopedRosettePlayButton`, `78×56dp` squircle Skip buttons, and rounded-14dp utility dock (`Best Part`, `-0.5s`, `Reset Sync`, `+0.5s`, and detached `Tune` button).',
+        'Borderless Dynamic Blend-Banner Theme: Removed every border on the Sing Studio screen and fused the seamless `DstIn` blended album-art banner with each song’s extracted palette layered over Obsidian Noir, Royal Ruby, Imperial Plum, and Champagne Gold.',
+      ],
+    },
     {
       title: 'What\'s New in v3.0.0',
       items: [
