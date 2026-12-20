@@ -948,4 +948,16 @@ class CoreUtilsTest {
       assertEquals(0.toShort(), out.short)
     }
   }
+
+  @Test
+  fun `uvrAiVocalSeparator 4096-pt center periodic-Hann STFT round-trips near machine precision`() {
+    val segLen = com.rhythmx.app.audio.UvrAiVocalSeparator.SEG_SAMPLES
+    val signal = FloatArray(segLen) { n ->
+      (0.35 * sin(2.0 * PI * 440.0 * n / 44100.0) +
+        0.25 * sin(2.0 * PI * 1850.0 * n / 44100.0) +
+        0.20 * sin(2.0 * PI * 80.0 * n / 44100.0)).toFloat()
+    }
+    val maxErr = com.rhythmx.app.audio.UvrAiVocalSeparator.stftRoundtripMaxError(signal)
+    assertTrue("Expected UVR STFT/iSTFT round-trip maxErr < 1e-4, got $maxErr", maxErr < 1e-4f)
+  }
 }
