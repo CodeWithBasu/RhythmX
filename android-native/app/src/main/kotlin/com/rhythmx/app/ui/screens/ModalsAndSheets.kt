@@ -456,6 +456,36 @@ fun RhythmXModalsHost(
       )
     }
   }
+
+  if (modals.showSongFinderSheet) {
+    ModalBottomSheet(
+      onDismissRequest = vm::closeSongFinder,
+      containerColor = palette.modalSurface,
+      sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+    ) {
+      SongFinderSheetContent(
+        results = modals.songFinderResults,
+        isSearching = modals.isSongFinderSearching,
+        lastQuery = modals.songFinderQuery,
+        accentColor = effectiveAccent,
+        resolveUrl = vm.api::resolveUrl,
+        onSearchQuery = vm::findSongsByHeardLyrics,
+        onPlayMatch = { track ->
+          vm.closeSongFinder()
+          vm.playSong(track, listOf(track) + catalog.songs, openExpanded = true)
+        },
+        onSingMatch = { track ->
+          vm.closeSongFinder()
+          vm.playSong(track, listOf(track) + catalog.songs, openExpanded = false)
+          vm.openKaraokeStudio()
+        },
+        onQueueMatch = { track ->
+          vm.addToQueue(track)
+        },
+        onClose = vm::closeSongFinder,
+      )
+    }
+  }
 }
 
 @Composable
