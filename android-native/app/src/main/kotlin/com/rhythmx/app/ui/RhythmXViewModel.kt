@@ -130,6 +130,8 @@ data class PlaybackSlice(
   val karaokeSourceType: KaraokeSourceType = KaraokeSourceType.SEARCHING,
   val karaokeActiveTrack: SongDto? = null,
   val karaokeCandidates: List<SongDto> = emptyList(),
+  val karaokeSearchResults: List<SongDto> = emptyList(),
+  val karaokeIsManualSearching: Boolean = false,
   val karaokeIsSearching: Boolean = false,
   val karaokeLabel: String = "",
   val karaokeVocalCut: Float = 1.0f,
@@ -1011,22 +1013,22 @@ class RhythmXViewModel(application: Application) : AndroidViewModel(application)
     if (_modals.value.showKaraokeStudio && song.songKey != karaokeOriginalSong?.songKey) {
       karaokeOriginalSong = song
       karaokeUsingExternalStream = false
+      // Silence original vocal track during instrumental lookup so zero singing leaks on skip
+      PlaybackService.audioProcessor.karaokeEnabled = false
+      PlaybackService.audioProcessor.karaokeMuteSong = true
       _playback.update {
         it.copy(
           karaokeActiveTrack = null,
           karaokeCandidates = emptyList(),
-          karaokeIsSearching = it.karaokeMode == KaraokeMode.TUNE,
-          karaokeSourceType = when (it.karaokeMode) {
-            KaraokeMode.TUNE -> KaraokeSourceType.SEARCHING
-            KaraokeMode.GUIDE -> KaraokeSourceType.GUIDE
-            KaraokeMode.MUTE -> KaraokeSourceType.MUTE
-          },
-          karaokeLabel = if (it.karaokeMode == KaraokeMode.TUNE) "Finding studio tuning…" else it.karaokeLabel,
+          karaokeSearchResults = emptyList(),
+          karaokeIsManualSearching = false,
+          karaokeIsSearching = true,
+          karaokeMode = KaraokeMode.TUNE,
+          karaokeSourceType = KaraokeSourceType.SEARCHING,
+          karaokeLabel = "Finding pure tuning…",
         )
       }
-      if (_playback.value.karaokeMode == KaraokeMode.TUNE) {
-        resolveKaraokeForSong(song)
-      }
+      resolveKaraokeForSong(song)
     }
   }
 
@@ -2866,20 +2868,23 @@ class RhythmXViewModel(application: Application) : AndroidViewModel(application)
     }
     karaokeOriginalSong = song
     karaokeUsingExternalStream = false
+    // Hold silent during the ~0.4s lookup so zero singing leaks when tapping Sing
     PlaybackService.audioProcessor.karaokeBassPreserve = _playback.value.karaokeBassPreserve
     PlaybackService.audioProcessor.karaokeVocalCut = 1.0f
-    PlaybackService.audioProcessor.karaokeMuteSong = false
-    PlaybackService.audioProcessor.karaokeEnabled = true
+    PlaybackService.audioProcessor.karaokeEnabled = false
+    PlaybackService.audioProcessor.karaokeMuteSong = true
     PlaybackService.audioProcessor.isVisualizerActive = true
     _playback.update {
       it.copy(
-        karaokeEnabled = true,
+        karaokeEnabled = false,
         karaokeMode = KaraokeMode.TUNE,
         karaokeSourceType = KaraokeSourceType.SEARCHING,
         karaokeActiveTrack = null,
         karaokeCandidates = emptyList(),
+        karaokeSearchResults = emptyList(),
+        karaokeIsManualSearching = false,
         karaokeIsSearching = true,
-        karaokeLabel = "Finding studio tuning…",
+        karaokeLabel = "Finding pure tuning…",
         karaokeVocalCut = 1.0f,
       )
     }
@@ -2911,6 +2916,8 @@ class RhythmXViewModel(application: Application) : AndroidViewModel(application)
         karaokeSourceType = KaraokeSourceType.SEARCHING,
         karaokeActiveTrack = null,
         karaokeCandidates = emptyList(),
+        karaokeSearchResults = emptyList(),
+        karaokeIsManualSearching = false,
         karaokeIsSearching = false,
         karaokeLabel = "",
       )
@@ -2935,10 +2942,10 @@ class RhythmXViewModel(application: Application) : AndroidViewModel(application)
             karaokeSourceType = KaraokeSourceType.DSP_FALLBACK,
             karaokeEnabled = true,
             karaokeVocalCut = 1.0f,
-            karaokeLabel = "Vocal Filter · No studio tune",
+            karaokeLabel = "STFT Tune Isolation",
           )
         }
-        showToast("No studio instrumental found — Vocal Filter active")
+        showToast("No studio instrumental found — STFT Tune Isolation active")
         return@launch
       }
       val preferred = preferredKaraokeTrackBySong[song.songKey]
@@ -3032,6 +3039,22 @@ class RhythmXViewModel(application: Application) : AndroidViewModel(application)
     applyExternalInstrumental(orig, track, announce = true)
   }
 
+  private var karaokeManualSearchJob: Job? = null
+
+  fun searchManualKaraokeTracks(rawQuery: String) {
+    val q = rawQuery.trim()
+    if (q.length < 2) {
+      _playback.update { it.copy(karaokeSearchResults = emptyList(), karaokeIsManualSearching = false) }
+      return
+    }
+    karaokeManualSearchJob?.cancel()
+    _playback.update { it.copy(karaokeIsManualSearching = true) }
+    karaokeManualSearchJob = viewModelScope.launch {
+      val results = runCatching { api.searchCustomKaraokeTracks(q, 10) }.getOrDefault(emptyList())
+      _playback.update { it.copy(karaokeSearchResults = results, karaokeIsManualSearching = false) }
+    }
+  }
+
   fun selectKaraokeDspFallback() {
     val orig = karaokeOriginalSong ?: _playback.value.currentSong
     restoreOriginalStreamIfNeeded(orig)
@@ -3045,10 +3068,10 @@ class RhythmXViewModel(application: Application) : AndroidViewModel(application)
         karaokeActiveTrack = null,
         karaokeEnabled = true,
         karaokeVocalCut = 1.0f,
-        karaokeLabel = "Vocal Filter",
+        karaokeLabel = "STFT Tune Isolation",
       )
     }
-    showToast("Vocal Filter active")
+    showToast("STFT Tune Isolation active")
   }
 
   fun setKaraokeMode(mode: KaraokeMode) {
