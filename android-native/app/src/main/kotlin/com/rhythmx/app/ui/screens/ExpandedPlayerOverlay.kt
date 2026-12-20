@@ -590,24 +590,8 @@ fun ExpandedPlayerOverlay(
               }
             }
 
-            // Action Pills: Sing Studio + Download + Split [Share | Heart Like]
+            // Action Pills: Download + Split [Share | Heart Like]
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-              if (onOpenKaraokeStudio != null) {
-                Box(
-                  modifier = Modifier
-                    .height(40.dp)
-                    .clip(CircleShape)
-                    .background(Brush.horizontalGradient(listOf(Color(0xFFF5C451), Color(0xFFFF2E63))))
-                    .clickable(onClick = onOpenKaraokeStudio)
-                    .padding(horizontal = 12.dp),
-                  contentAlignment = Alignment.Center,
-                ) {
-                  Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Icon(Icons.Rounded.Mic, contentDescription = "Sing Along Studio", tint = Color(0xFF14060A), modifier = Modifier.size(16.dp))
-                    Text("Sing", color = Color(0xFF14060A), fontSize = 12.sp, fontWeight = FontWeight.Black)
-                  }
-                }
-              }
               val dlProgress = catalog.downloadingSongKeys[song.songKey.removePrefix("dl-")]
               val isDownloaded = catalog.downloadedSongs.any {
                 it.songKey == "dl-${song.songKey.removePrefix("dl-")}" || it.songKey == song.songKey
@@ -927,6 +911,33 @@ fun ExpandedPlayerOverlay(
               Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                 Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = stageAccent, modifier = Modifier.size(13.dp))
                 Text("Song DNA", color = stageText, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+              }
+            }
+            if (onOpenKaraokeStudio != null) {
+              Box(
+                modifier = Modifier
+                  .clip(CircleShape)
+                  .background(
+                    Brush.horizontalGradient(
+                      listOf(
+                        Color(0xFFE8C56E).copy(alpha = if (isLightStage) 0.22f else 0.20f),
+                        Color(0xFFE11D48).copy(alpha = if (isLightStage) 0.16f else 0.22f),
+                      ),
+                    ),
+                  )
+                  .border(1.dp, Color(0xFFE8C56E).copy(alpha = 0.65f), CircleShape)
+                  .clickable(onClick = onOpenKaraokeStudio)
+                  .padding(horizontal = 14.dp, vertical = 7.dp),
+              ) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                  Icon(
+                    Icons.Rounded.Mic,
+                    contentDescription = "Sing Studio",
+                    tint = if (isLightStage) Color(0xFF92400E) else Color(0xFFF3D88B),
+                    modifier = Modifier.size(13.dp),
+                  )
+                  Text("Sing", color = stageText, fontSize = 11.sp, fontWeight = FontWeight.ExtraBold)
+                }
               }
             }
           }
