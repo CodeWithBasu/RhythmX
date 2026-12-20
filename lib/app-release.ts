@@ -21,17 +21,25 @@ const BASE_PUBLIC_URL = (process.env.NEXT_PUBLIC_BASE_URL || 'https://rhythm-x.v
   .replace(/\/+$/, '');
 
 export const LATEST_ANDROID_RELEASE: AppReleaseMetadata = {
-  latestVersionCode: 22,
-  latestVersionName: '2.5.0',
+  latestVersionCode: 23,
+  latestVersionName: '2.6.0',
   minRequiredVersionCode: 1,
-  releasedAt: '2026-12-19',
+  releasedAt: '2026-12-20',
   apkSizeLabel: '4.6 MB',
-  apkSha256: '060fe28ac11c192f4cf76622f1df7760e7220f799121ed7920e36bf4ba6ed146',
+  apkSha256: '19bec4510c5e1233408eee3a476282c32b59deae2040aa90a7898d2f1c3ee7f7',
   apkUrl: `${BASE_PUBLIC_URL}/downloads/RhythmX.apk`,
   downloadPageUrl: `${BASE_PUBLIC_URL}/listen`,
   summary:
-    'Echo Design Suite (`v2.5.0`, 4.6 MB): Liquid Glass (`Blur`, `Opacity`, `Vibrancy` + pinned tappable live preview), Nothing OS components (`Dotted Seekbar`, circular mini-player ring), 9:16 Song Share Card (PNG & animated GIF loop), full-screen interactive Wrapped Story with Listening Receipt, Resso-style Music Flow, Account-first Settings, and Automatic Download Limit.',
+    'RhythmX Sing Studio (`v2.6.0`, 4.6 MB): Luxury Karaoke & Sing-Along Studio with real-time bass-preserving vocal reduction (play the tune & sing along!), Champagne Gold → Rose-Crimson lyric highlight wipe, count-in dots, live FFT waveform ribbon, tempo pills (`0.85×/1×/1.1×`), and Stage Echo reverb (`Studio/Hall/Arena`).',
   sections: [
+    {
+      title: 'What\'s New in v2.6.0',
+      items: [
+        'Luxury Sing Studio (Karaoke Mode): Tap the new gold-rose `Sing` pill on Home or inside the Expanded Player to enter a full-screen Obsidian, Champagne Gold & Royal Rose singing studio.',
+        'Real-Time Bass-Preserving Vocal Reducer DSP: Subtracts center-panned vocals live via Mid-Side processing while locking kick drum & bass punch (`Bass Lock ON`), with an instant `TUNE` ↔ `GUIDE` vocal toggle and smooth `0–100%` Vocal Cut slider.',
+        'Live Teleprompter Lyrics & Stage Console: Oversized lyrics with an animated gold-to-rose fill wipe, beat count-in dots, `-0.5s / Sync / +0.5s` timing nudges, `Best Part` chorus jump, tempo pills (`0.85× / 1× / 1.1×`), and Stage Echo reverb (`Dry / Studio / Hall / Arena`).',
+      ],
+    },
     {
       title: 'What\'s New in v2.5.0',
       items: [
