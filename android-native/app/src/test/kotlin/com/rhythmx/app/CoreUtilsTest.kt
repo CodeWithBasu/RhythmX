@@ -24,6 +24,7 @@ import com.rhythmx.app.model.FriendlyErrors
 import com.rhythmx.app.model.EqualPowerCurve
 import com.rhythmx.app.model.HomeCategory
 import com.rhythmx.app.model.HomeMixRotation
+import com.rhythmx.app.model.KaraokeMatcher
 import com.rhythmx.app.model.LyricSearchUtils
 import com.rhythmx.app.model.MetadataCleaner
 import com.rhythmx.app.model.NotificationContentPlanner
@@ -816,5 +817,56 @@ class CoreUtilsTest {
       queued.first().resolvedArtist.equals(seed.resolvedArtist, ignoreCase = true),
     )
     assertEquals("s4", queued.last().songKey)
+  }
+
+  @Test
+  fun `karaokeMatcher selects exact instrumental tracks and rejects negated or unrelated songs`() {
+    val excuses = SongDto(
+      id = "orig-excuses",
+      title = "Excuses AP Dhillon",
+      artist = "Punjab 2 Toronto",
+      url = "https://cdn/excuses.mp3",
+      duration = 180.0,
+    )
+    val excusesQueries = KaraokeMatcher.buildQueries(excuses)
+    assertTrue(excusesQueries.contains("Excuses instrumental"))
+    assertTrue(excusesQueries.contains("Excuses karaoke"))
+
+    val excusesPool = listOf(
+      excuses,
+      SongDto(id = "wrong-neg", title = "No Excuses (Karaoke Version)", artist = "Voice Versa", url = "https://cdn/no.mp4", duration = 252.0),
+      SongDto(id = "wrong-vocal", title = "Excuses", artist = "AP Dhillon", url = "https://cdn/voc.mp4", duration = 177.0),
+      SongDto(id = "good-far", title = "Excuses (Instrumental)", artist = "Anna Grant", url = "https://cdn/ag.mp4", duration = 211.0),
+      SongDto(id = "good-close", title = "Excuses (Instrumental)", artist = "Saint Hills", url = "https://cdn/sh.mp4", duration = 175.0),
+    )
+    val excusesRanked = KaraokeMatcher.rankCandidates(excuses, excusesPool)
+    assertEquals(listOf("good-close", "good-far"), excusesRanked.map { it.id })
+    assertEquals("Studio Instrumental", KaraokeMatcher.describeTrack(excusesRanked.first()))
+
+    val tumHiHo = SongDto(id = "orig-thh", title = "Tum Hi Ho", artist = "Mithoon, Arijit Singh", url = "https://cdn/thh.mp4", duration = 262.0)
+    val thhPool = listOf(
+      SongDto(id = "wrong-bandhu", title = "Tum Hi Ho Bandhu (Karaoke Version)", artist = "Studio", url = "https://cdn/b.mp4", duration = 283.0),
+      SongDto(id = "good-flute", title = "Tum Hi Ho - Flute Instrumental", artist = "Mithoon", url = "https://cdn/f.mp4", duration = 262.0),
+    )
+    val thhRanked = KaraokeMatcher.rankCandidates(tumHiHo, thhPool)
+    assertEquals(listOf("good-flute"), thhRanked.map { it.id })
+    assertEquals("Flute Instrumental", KaraokeMatcher.describeTrack(thhRanked.first()))
+  }
+
+  @Test
+  fun `audioProcessor outputs zero PCM when karaokeMuteSong is enabled`() {
+    val proc = SpectrumAnd8DAudioProcessor()
+    proc.configure(AudioFormat(44100, 2, C.ENCODING_PCM_16BIT))
+    proc.flush()
+    proc.karaokeMuteSong = true
+    val input = ByteBuffer.allocateDirect(400).order(ByteOrder.LITTLE_ENDIAN)
+    for (i in 0 until 200) input.putShort(((i * 97) % 12000).toShort())
+    input.flip()
+    proc.queueInput(input)
+    val out = proc.output.order(ByteOrder.LITTLE_ENDIAN)
+    assertTrue(out.remaining() == 400)
+    while (out.hasRemaining()) {
+      assertEquals(0.toShort(), out.short)
+    }
   }
 }
