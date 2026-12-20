@@ -787,4 +787,34 @@ class CoreUtilsTest {
     assertEquals(12, seenKeys.distinct().size)
     assertTrue(pickedArtists.distinct().size >= 8)
   }
+
+  @Test
+  fun `rhythmBrain prioritizes matching momentum and prevents consecutive duplicate artists`() {
+    val seed = SongDto(id = "s0", title = "Tum Hi Ho", artist = "Arijit Singh", language = "Hindi", mood = "Romance")
+    val pool = listOf(
+      seed,
+      SongDto(id = "s1", title = "Apna Bana Le", artist = "Arijit Singh", language = "Hindi", mood = "Romance"),
+      SongDto(id = "s2", title = "Kesariya", artist = "Pritam", language = "Hindi", mood = "Romance"),
+      SongDto(id = "s3", title = "Raanjhan", artist = "Sachet-Parampara", language = "Hindi", mood = "Romance"),
+      SongDto(id = "s4", title = "Workout Pump", artist = "Gym DJ", language = "English", mood = "Workout"),
+    )
+    val queued = com.rhythmx.app.model.RhythmBrain.buildSmartQueue(
+      seedSong = seed,
+      recentSongs = listOf(seed),
+      pool = pool,
+      likedIds = setOf("s2"),
+      followedArtists = setOf("Pritam"),
+      hourOfDay = 20,
+      limit = 4,
+      seed = 42L,
+    )
+    assertEquals(4, queued.size)
+    assertFalse("Seed song must not repeat", queued.any { it.songKey == seed.songKey })
+    assertEquals("s2", queued.first().songKey)
+    assertFalse(
+      "First smart-queue pick must not repeat seed artist back-to-back",
+      queued.first().resolvedArtist.equals(seed.resolvedArtist, ignoreCase = true),
+    )
+    assertEquals("s4", queued.last().songKey)
+  }
 }
