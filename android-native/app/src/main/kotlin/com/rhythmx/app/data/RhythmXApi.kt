@@ -1279,13 +1279,15 @@ class RhythmXApi(
       return@withContext result
     }
 
-    // Offline/direct fallback stack matching Echo-Music order
+    // Offline/direct fallback stack (LRCLIB -> BetterLyrics -> YouLyPlus -> Unison -> Kugou -> Netease)
     val results = coroutineScope {
       listOf(
         async { runCatching { queryLrcLib(title, artistHint, song.duration) }.getOrNull() },
         async { runCatching { queryBetterLyrics(title, artistHint, song.duration) }.getOrNull() },
         async { runCatching { queryYouLyPlus(title, artistHint, song.duration) }.getOrNull() },
         async { runCatching { queryUnison(title, artistHint, song.duration) }.getOrNull() },
+        async { runCatching { queryKugouLyrics(title, artistHint, song.duration) }.getOrNull() },
+        async { runCatching { queryNeteaseLyrics(title, artistHint, song.duration) }.getOrNull() },
       ).awaitAll().filterNotNull()
     }
 
@@ -1377,6 +1379,79 @@ class RhythmXApi(
       buildLyricResult(best.syncedLyrics, best.plainLyrics, "lrclib")?.let { return it }
     }
     return null
+  }
+
+  /** Clean-room Kugou synced LRC fallback provider for Hindi, Punjabi, English & Asian tracks. */
+  private fun queryKugouLyrics(title: String, artist: String, durationSec: Double): LyricFetchResult? {
+    if (title.isBlank()) return null
+    val keyword = listOf(title, artist).filter { it.isNotBlank() }.joinToString(" ")
+    val durMs = if (durationSec > 5.0) (durationSec * 1000.0).toLong() else 0L
+    val searchUrl = buildString {
+      append("https://krcs.kugou.com/search?ver=1&man=yes&client=mobi&keyword=${encodeParam(keyword)}")
+      if (durMs > 0L) append("&duration=$durMs")
+    }
+    val searchRaw = executeMetadataRaw(
+      Request.Builder().url(searchUrl).header("Accept", "application/json").get().build(),
+    ) ?: return null
+    val candidates = runCatching {
+      json.parseToJsonElement(searchRaw).jsonObject["candidates"]?.jsonArray
+    }.getOrNull() ?: return null
+    val best = candidates.firstOrNull()?.jsonObject ?: return null
+    val id = best["id"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() } ?: return null
+    val accessKey = best["accesskey"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() } ?: return null
+    val dlUrl = "https://krcs.kugou.com/download?ver=1&client=pc&id=${encodeParam(id)}&accesskey=${encodeParam(accessKey)}&fmt=lrc&charset=utf8"
+    val dlRaw = executeMetadataRaw(
+      Request.Builder().url(dlUrl).header("Accept", "application/json").get().build(),
+    ) ?: return null
+    val b64 = runCatching {
+      json.parseToJsonElement(dlRaw).jsonObject["content"]?.jsonPrimitive?.contentOrNull
+    }.getOrNull()?.takeIf { it.isNotBlank() } ?: return null
+    val decodedLrc = runCatching {
+      String(android.util.Base64.decode(b64, android.util.Base64.DEFAULT), Charsets.UTF_8)
+    }.getOrNull()?.takeIf { it.isNotBlank() } ?: return null
+    return buildLyricResult(decodedLrc, null, "kugou")
+  }
+
+  /** Clean-room Netease Cloud Music synced LRC fallback provider. */
+  private fun queryNeteaseLyrics(title: String, artist: String, durationSec: Double): LyricFetchResult? {
+    if (title.isBlank()) return null
+    val query = listOf(title, artist).filter { it.isNotBlank() }.joinToString(" ")
+    val searchUrl = "https://music.163.com/api/search/get?s=${encodeParam(query)}&type=1&limit=5"
+    val searchRaw = executeMetadataRaw(
+      Request.Builder()
+        .url(searchUrl)
+        .header("Accept", "application/json")
+        .header("Referer", "https://music.163.com/")
+        .get()
+        .build(),
+    ) ?: return null
+    val songsArr = runCatching {
+      json.parseToJsonElement(searchRaw).jsonObject["result"]?.jsonObject?.get("songs")?.jsonArray
+    }.getOrNull() ?: return null
+    val targetMs = if (durationSec > 5.0) (durationSec * 1000.0).toLong() else 0L
+    val bestSongId = songsArr
+      .mapNotNull { it.jsonObject }
+      .sortedBy { obj ->
+        val d = obj["duration"]?.jsonPrimitive?.contentOrNull?.toLongOrNull() ?: targetMs
+        if (targetMs > 0L) kotlin.math.abs(d - targetMs) else 0L
+      }
+      .firstOrNull()
+      ?.get("id")?.jsonPrimitive?.contentOrNull
+      ?.takeIf { it.isNotBlank() } ?: return null
+    val lrcUrl = "https://music.163.com/api/song/lyric?id=${encodeParam(bestSongId)}&lv=1&tv=-1"
+    val lrcRaw = executeMetadataRaw(
+      Request.Builder()
+        .url(lrcUrl)
+        .header("Accept", "application/json")
+        .header("Referer", "https://music.163.com/")
+        .get()
+        .build(),
+    ) ?: return null
+    val lrcText = runCatching {
+      json.parseToJsonElement(lrcRaw).jsonObject["lrc"]?.jsonObject?.get("lyric")?.jsonPrimitive?.contentOrNull
+    }.getOrNull()?.takeIf { it.isNotBlank() } ?: return null
+    val hasTimestamps = LRC_TAG_REGEX.containsMatchIn(lrcText)
+    return buildLyricResult(if (hasTimestamps) lrcText else null, if (hasTimestamps) null else lrcText, "netease")
   }
 
   private fun queryBetterLyrics(title: String, artist: String, durationSec: Double): LyricFetchResult? {
