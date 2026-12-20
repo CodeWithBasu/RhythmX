@@ -21,17 +21,25 @@ const BASE_PUBLIC_URL = (process.env.NEXT_PUBLIC_BASE_URL || 'https://rhythm-x.v
   .replace(/\/+$/, '');
 
 export const LATEST_ANDROID_RELEASE: AppReleaseMetadata = {
-  latestVersionCode: 23,
-  latestVersionName: '2.6.0',
+  latestVersionCode: 24,
+  latestVersionName: '2.7.0',
   minRequiredVersionCode: 1,
   releasedAt: '2026-12-20',
   apkSizeLabel: '4.6 MB',
-  apkSha256: '19bec4510c5e1233408eee3a476282c32b59deae2040aa90a7898d2f1c3ee7f7',
+  apkSha256: '5675abb48a922ded6a8fcb36ce9f6d9809435c1fe7e7476b1ce91cadd1a08f2d',
   apkUrl: `${BASE_PUBLIC_URL}/downloads/RhythmX.apk`,
   downloadPageUrl: `${BASE_PUBLIC_URL}/listen`,
   summary:
-    'RhythmX Sing Studio (`v2.6.0`, 4.6 MB): Luxury Karaoke & Sing-Along Studio with real-time bass-preserving vocal reduction (play the tune & sing along!), Champagne Gold → Rose-Crimson lyric highlight wipe, count-in dots, live FFT waveform ribbon, tempo pills (`0.85×/1×/1.1×`), and Stage Echo reverb (`Studio/Hall/Arena`).',
+    'RhythmX Smart Pack (`v2.7.0`, 4.6 MB): Clean-room **Multi-Provider Synced Lyrics** (`Kugou` & `Netease` added alongside LRCLIB/BetterLyrics/YouLyPlus/Unison), **RhythmX Find** lyric-radar song recognition (mic sonar + quick-type across Hindi, Odia, English & Punjabi), and **RhythmX Brain** on-device smart auto-queue engine.',
   sections: [
+    {
+      title: 'What\'s New in v2.7.0',
+      items: [
+        'RhythmX Find (Song Finder Radar): Tap the cyan `Find` pill on Home to capture nearby lyrics with a live RMS sonar ring (or type any remembered line) and jump straight into Play, Sing Studio, or Queue.',
+        'RhythmX Brain (Smart Auto-Queue): Pure on-device queue engine scoring listening momentum (language + mood continuity), liked/followed artist affinity, time-of-day vibe curve, and anti-repetition spacing.',
+        'Multi-Provider Synced Lyrics Boost: Added clean-room Kugou and Netease synced LRC fallbacks to the parallel lyrics stack for broader Hindi, Punjabi, English, and regional coverage — while staying lean at 4.6 MB.',
+      ],
+    },
     {
       title: 'What\'s New in v2.6.0',
       items: [
