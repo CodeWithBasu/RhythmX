@@ -35,7 +35,12 @@ class SpectrumAnd8DAudioProcessor : BaseAudioProcessor() {
 
   @Volatile var is8DEnabled: Boolean = false
   @Volatile var isVisualizerActive: Boolean = false
+  @Volatile var karaokeEnabled: Boolean = false
+  @Volatile var karaokeVocalCut: Float = 0.85f
+    set(value) { field = value.coerceIn(0f, 1f) }
+  @Volatile var karaokeBassPreserve: Boolean = true
   @Volatile var stereoWidth: Float = 1.0f // 1.0 = neutral, 1.35 = Progenitor Stereo Widener
+  private var karaokeBassLp: Float = 0f
   @Volatile var reverbPreset: ProgenitorReverbPreset = ProgenitorReverbPreset.OFF
   @Volatile var reverbRoomSize: Float = 0.58f
     set(value) { field = value.coerceIn(0.10f, 0.96f) }
@@ -205,12 +210,32 @@ class SpectrumAnd8DAudioProcessor : BaseAudioProcessor() {
     val revDry = 1f - (revWet * 0.35f)
     val width = stereoWidth.coerceIn(0.8f, 1.6f)
     val applyWidth = isStereo && kotlin.math.abs(width - 1f) > 0.02f
+    val kCut = if (karaokeEnabled && isStereo) karaokeVocalCut.coerceIn(0f, 1f) else 0f
+    val applyKaraoke = kCut > 0.01f
+    val kBassKeep = karaokeBassPreserve
+    val lpAlpha = (2.0 * PI * 170.0 / sr).let { w -> (w / (1.0 + w)).toFloat() }
+    val kSideGain = 1f + kCut * 0.48f
+    val kDryMidKeep = 1f - kCut * 0.94f
 
     while (inOrdered.remaining() >= channels * bytesPerSample) {
       if (isFloatPcm) {
         if (isStereo) {
           var rawL = inOrdered.float
           var rawR = inOrdered.float
+          if (applyKaraoke) {
+            val mid = (rawL + rawR) * 0.5f
+            val side = (rawL - rawR) * 0.5f
+            val lpNext = karaokeBassLp + lpAlpha * (mid - karaokeBassLp)
+            karaokeBassLp = lpNext
+            val keptMid = if (kBassKeep) {
+              lpNext + (mid - lpNext) * kDryMidKeep
+            } else {
+              mid * kDryMidKeep
+            }
+            val boostedSide = side * kSideGain
+            rawL = tanh((keptMid + boostedSide) * 1.08f)
+            rawR = tanh((keptMid - boostedSide) * 1.08f)
+          }
           if (applyWidth) {
             val mid = (rawL + rawR) * 0.5f
             val side = (rawL - rawR) * 0.5f * width
@@ -276,6 +301,22 @@ class SpectrumAnd8DAudioProcessor : BaseAudioProcessor() {
       } else if (isStereo) {
         var rawL = inOrdered.short.toInt()
         var rawR = inOrdered.short.toInt()
+        if (applyKaraoke) {
+          val flIn = rawL / 32768f
+          val frIn = rawR / 32768f
+          val mid = (flIn + frIn) * 0.5f
+          val side = (flIn - frIn) * 0.5f
+          val lpNext = karaokeBassLp + lpAlpha * (mid - karaokeBassLp)
+          karaokeBassLp = lpNext
+          val keptMid = if (kBassKeep) {
+            lpNext + (mid - lpNext) * kDryMidKeep
+          } else {
+            mid * kDryMidKeep
+          }
+          val boostedSide = side * kSideGain
+          rawL = (tanh((keptMid + boostedSide) * 1.08f) * 32767f).toInt().coerceIn(-32768, 32767)
+          rawR = (tanh((keptMid - boostedSide) * 1.08f) * 32767f).toInt().coerceIn(-32768, 32767)
+        }
         if (applyWidth) {
           val mid = (rawL + rawR) * 0.5f
           val side = (rawL - rawR) * 0.5f * width
@@ -509,6 +550,7 @@ class SpectrumAnd8DAudioProcessor : BaseAudioProcessor() {
     fftRing.fill(0f)
     ringIndex = 0
     samplesSinceFft = 0
+    karaokeBassLp = 0f
     rawTargets.fill(0.02f)
     for (i in 0 until 4) {
       combL[i].fill(0f)
