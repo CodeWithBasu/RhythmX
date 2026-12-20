@@ -369,6 +369,14 @@ class RhythmXApi(
     ranked
   }
 
+  /** Searches JioSaavn directly for user-typed karaoke/instrumental/flute/piano backing tracks. */
+  suspend fun searchCustomKaraokeTracks(query: String, limit: Int = 10): List<SongDto> = withContext(Dispatchers.IO) {
+    if (!BuildConfig.ENABLE_DIRECT_SCRAPER) return@withContext emptyList()
+    val clean = query.trim()
+    if (clean.length < 2) return@withContext emptyList()
+    fetchSaavnDirectFallback(clean, limit.coerceIn(1, 15))
+  }
+
   private fun fetchLyricDirectFallback(rawQuery: String): List<SongDto> = runCatching {
     val ua = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
     val bodyJson = org.json.JSONObject().apply {
