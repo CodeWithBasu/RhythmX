@@ -109,6 +109,9 @@ data class PlaybackSlice(
   val playbackSpeed: Float = 1f,
   val isMuted: Boolean = false,
   val is8DEnabled: Boolean = false,
+  val karaokeEnabled: Boolean = false,
+  val karaokeVocalCut: Float = 0.85f,
+  val karaokeBassPreserve: Boolean = true,
   val sleepRemainingSec: Int = 0,
   val isPlayerExpanded: Boolean = false,
   val playerViewMode: PlayerViewMode = PlayerViewMode.VISUALIZER,
@@ -249,6 +252,7 @@ data class AppModalsSlice(
   val showVoiceAssistantSheet: Boolean = false,
   val shareCardSong: SongDto? = null,
   val showWrappedStory: Boolean = false,
+  val showKaraokeStudio: Boolean = false,
 )
 
 data class AudioSettingsSlice(
@@ -2788,6 +2792,55 @@ class RhythmXViewModel(application: Application) : AndroidViewModel(application)
 
   fun closeWrappedStory() {
     _modals.update { it.copy(showWrappedStory = false) }
+  }
+
+  fun openKaraokeStudio() {
+    if (_playback.value.currentSong == null) {
+      val seed = _catalog.value.songs.firstOrNull() ?: _catalog.value.discoverResults.firstOrNull()
+      if (seed != null) {
+        playSong(seed, _catalog.value.songs.ifEmpty { listOf(seed) }, openExpanded = false)
+      } else {
+        showToast("Pick a song first to open Sing Studio")
+        return
+      }
+    }
+    val cut = _playback.value.karaokeVocalCut.coerceIn(0f, 1f)
+    PlaybackService.audioProcessor.karaokeVocalCut = cut
+    PlaybackService.audioProcessor.karaokeBassPreserve = _playback.value.karaokeBassPreserve
+    PlaybackService.audioProcessor.karaokeEnabled = true
+    PlaybackService.audioProcessor.isVisualizerActive = true
+    _playback.update { it.copy(karaokeEnabled = true) }
+    _modals.update { it.copy(showKaraokeStudio = true) }
+  }
+
+  fun closeKaraokeStudio() {
+    PlaybackService.audioProcessor.karaokeEnabled = false
+    if (!_playback.value.isPlayerExpanded || _playback.value.playerViewMode != PlayerViewMode.VISUALIZER) {
+      PlaybackService.audioProcessor.isVisualizerActive = false
+    }
+    _playback.update { it.copy(karaokeEnabled = false) }
+    _modals.update { it.copy(showKaraokeStudio = false) }
+  }
+
+  fun toggleKaraokeVocalGuide() {
+    val nextEnabled = !_playback.value.karaokeEnabled
+    PlaybackService.audioProcessor.karaokeEnabled = nextEnabled
+    _playback.update { it.copy(karaokeEnabled = nextEnabled) }
+    showToast(if (nextEnabled) "Karaoke Tune ON (vocals reduced)" else "Guide Vocals ON (original mix)")
+  }
+
+  fun setKaraokeVocalCut(cut: Float) {
+    val safe = cut.coerceIn(0f, 1f)
+    val enabled = safe > 0.02f
+    PlaybackService.audioProcessor.karaokeVocalCut = safe
+    PlaybackService.audioProcessor.karaokeEnabled = enabled
+    _playback.update { it.copy(karaokeVocalCut = safe, karaokeEnabled = enabled) }
+  }
+
+  fun setKaraokeBassPreserve(preserve: Boolean) {
+    PlaybackService.audioProcessor.karaokeBassPreserve = preserve
+    _playback.update { it.copy(karaokeBassPreserve = preserve) }
+    showToast(if (preserve) "Bass & kick anchor ON" else "Bass anchor OFF")
   }
 
   fun setReverbRoomSize(room: Float) {
