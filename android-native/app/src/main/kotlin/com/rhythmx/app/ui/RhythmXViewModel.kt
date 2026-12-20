@@ -100,6 +100,12 @@ import java.util.Locale
 import java.util.UUID
 import kotlin.math.abs
 
+enum class KaraokeMode(val label: String) {
+  TUNE("Tune Only"),
+  GUIDE("Guide"),
+  MUTE("No Audio"),
+}
+
 data class PlaybackSlice(
   val currentSong: SongDto? = null,
   val queue: List<SongDto> = emptyList(),
@@ -111,7 +117,8 @@ data class PlaybackSlice(
   val isMuted: Boolean = false,
   val is8DEnabled: Boolean = false,
   val karaokeEnabled: Boolean = false,
-  val karaokeVocalCut: Float = 0.85f,
+  val karaokeMode: KaraokeMode = KaraokeMode.TUNE,
+  val karaokeVocalCut: Float = 1.0f,
   val karaokeBassPreserve: Boolean = true,
   val sleepRemainingSec: Int = 0,
   val isPlayerExpanded: Boolean = false,
@@ -2810,45 +2817,72 @@ class RhythmXViewModel(application: Application) : AndroidViewModel(application)
 
   fun openKaraokeStudio() {
     if (_playback.value.currentSong == null) {
-      val seed = _catalog.value.songs.firstOrNull() ?: _catalog.value.discoverResults.firstOrNull()
-      if (seed != null) {
-        playSong(seed, _catalog.value.songs.ifEmpty { listOf(seed) }, openExpanded = false)
-      } else {
-        showToast("Pick a song first to open Sing Studio")
-        return
-      }
+      showToast("Play or select a song first to open Sing Studio")
+      return
     }
-    val cut = _playback.value.karaokeVocalCut.coerceIn(0f, 1f)
-    PlaybackService.audioProcessor.karaokeVocalCut = cut
+    PlaybackService.audioProcessor.karaokeVocalCut = 1.0f
     PlaybackService.audioProcessor.karaokeBassPreserve = _playback.value.karaokeBassPreserve
+    PlaybackService.audioProcessor.karaokeMuteSong = false
     PlaybackService.audioProcessor.karaokeEnabled = true
     PlaybackService.audioProcessor.isVisualizerActive = true
-    _playback.update { it.copy(karaokeEnabled = true) }
+    _playback.update {
+      it.copy(
+        karaokeEnabled = true,
+        karaokeMode = KaraokeMode.TUNE,
+        karaokeVocalCut = 1.0f,
+      )
+    }
     _modals.update { it.copy(showKaraokeStudio = true) }
   }
 
   fun closeKaraokeStudio() {
     PlaybackService.audioProcessor.karaokeEnabled = false
+    PlaybackService.audioProcessor.karaokeMuteSong = false
     if (!_playback.value.isPlayerExpanded || _playback.value.playerViewMode != PlayerViewMode.VISUALIZER) {
       PlaybackService.audioProcessor.isVisualizerActive = false
     }
-    _playback.update { it.copy(karaokeEnabled = false) }
+    _playback.update { it.copy(karaokeEnabled = false, karaokeMode = KaraokeMode.TUNE) }
     _modals.update { it.copy(showKaraokeStudio = false) }
   }
 
+  fun setKaraokeMode(mode: KaraokeMode) {
+    when (mode) {
+      KaraokeMode.TUNE -> {
+        PlaybackService.audioProcessor.karaokeMuteSong = false
+        PlaybackService.audioProcessor.karaokeEnabled = true
+        PlaybackService.audioProcessor.karaokeVocalCut = 1.0f
+        _playback.update { it.copy(karaokeMode = mode, karaokeEnabled = true, karaokeVocalCut = 1.0f) }
+        showToast("Tune Only — center vocals removed")
+      }
+      KaraokeMode.GUIDE -> {
+        PlaybackService.audioProcessor.karaokeMuteSong = false
+        PlaybackService.audioProcessor.karaokeEnabled = true
+        PlaybackService.audioProcessor.karaokeVocalCut = 0.35f
+        _playback.update { it.copy(karaokeMode = mode, karaokeEnabled = true, karaokeVocalCut = 0.35f) }
+        showToast("Guide Vocals — light voice to follow melody")
+      }
+      KaraokeMode.MUTE -> {
+        PlaybackService.audioProcessor.karaokeEnabled = false
+        PlaybackService.audioProcessor.karaokeMuteSong = true
+        _playback.update { it.copy(karaokeMode = mode, karaokeEnabled = false) }
+        showToast("Song muted — sing freely with synced lyrics")
+      }
+    }
+  }
+
   fun toggleKaraokeVocalGuide() {
-    val nextEnabled = !_playback.value.karaokeEnabled
-    PlaybackService.audioProcessor.karaokeEnabled = nextEnabled
-    _playback.update { it.copy(karaokeEnabled = nextEnabled) }
-    showToast(if (nextEnabled) "Karaoke Tune ON (vocals reduced)" else "Guide Vocals ON (original mix)")
+    val next = if (_playback.value.karaokeMode == KaraokeMode.TUNE) KaraokeMode.GUIDE else KaraokeMode.TUNE
+    setKaraokeMode(next)
   }
 
   fun setKaraokeVocalCut(cut: Float) {
     val safe = cut.coerceIn(0f, 1f)
     val enabled = safe > 0.02f
+    val mode = if (safe >= 0.7f) KaraokeMode.TUNE else KaraokeMode.GUIDE
+    PlaybackService.audioProcessor.karaokeMuteSong = false
     PlaybackService.audioProcessor.karaokeVocalCut = safe
     PlaybackService.audioProcessor.karaokeEnabled = enabled
-    _playback.update { it.copy(karaokeVocalCut = safe, karaokeEnabled = enabled) }
+    _playback.update { it.copy(karaokeVocalCut = safe, karaokeEnabled = enabled, karaokeMode = mode) }
   }
 
   fun setKaraokeBassPreserve(preserve: Boolean) {
