@@ -62,6 +62,7 @@ import com.rhythmx.app.model.PartySyncEngine
 import com.rhythmx.app.model.PartySyncEvent
 import com.rhythmx.app.model.PlayerViewMode
 import com.rhythmx.app.model.RhythmBackupPayload
+import com.rhythmx.app.model.RhythmBrain
 import com.rhythmx.app.model.SongDto
 import com.rhythmx.app.model.TrackInsights
 import com.rhythmx.app.model.TrackRanking
@@ -253,6 +254,10 @@ data class AppModalsSlice(
   val shareCardSong: SongDto? = null,
   val showWrappedStory: Boolean = false,
   val showKaraokeStudio: Boolean = false,
+  val showSongFinderSheet: Boolean = false,
+  val songFinderResults: List<SongDto> = emptyList(),
+  val isSongFinderSearching: Boolean = false,
+  val songFinderQuery: String = "",
 )
 
 data class AudioSettingsSlice(
@@ -1360,12 +1365,21 @@ class RhythmXViewModel(application: Application) : AndroidViewModel(application)
       showToast("No playable tracks found for Mix")
       return
     }
-    val ordered = HomeMixRotation.buildRotatingShelf(pool, System.nanoTime(), "mix:${title.hashCode()}")
+    val hour = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
+    val ordered = RhythmBrain.buildSmartQueue(
+      seedSong = _playback.value.currentSong,
+      recentSongs = _catalog.value.recentSongs,
+      pool = pool,
+      likedIds = _catalog.value.likedIds,
+      followedArtists = _catalog.value.followedArtists,
+      hourOfDay = hour,
+      limit = pool.size.coerceAtMost(30),
+    ).ifEmpty { pool }
     if (_catalog.value.crossfadeSeconds == 0) {
       setCrossfadeSeconds(5)
     }
     playSong(ordered.first(), ordered, openExpanded = false)
-    showToast("Playing Mix (Beta): ${ordered.size} tracks blended ✨")
+    showToast("RhythmX Brain Mix: ${ordered.size} smart-matched tracks ✨")
   }
 
   fun toggleShuffle() {
@@ -2841,6 +2855,37 @@ class RhythmXViewModel(application: Application) : AndroidViewModel(application)
     PlaybackService.audioProcessor.karaokeBassPreserve = preserve
     _playback.update { it.copy(karaokeBassPreserve = preserve) }
     showToast(if (preserve) "Bass & kick anchor ON" else "Bass anchor OFF")
+  }
+
+  fun openSongFinder() {
+    _modals.update {
+      it.copy(
+        showSongFinderSheet = true,
+        songFinderResults = emptyList(),
+        isSongFinderSearching = false,
+        songFinderQuery = "",
+      )
+    }
+  }
+
+  fun closeSongFinder() {
+    _modals.update { it.copy(showSongFinderSheet = false, isSongFinderSearching = false) }
+  }
+
+  fun findSongsByHeardLyrics(rawQuery: String) {
+    val q = rawQuery.trim()
+    if (q.length < 2) {
+      showToast("Speak or type at least 2 words")
+      return
+    }
+    _modals.update { it.copy(isSongFinderSearching = true, songFinderQuery = q) }
+    viewModelScope.launch {
+      val hits = runCatching {
+        api.searchUnlimitedCatalog(query = q, category = "all", limit = 6)
+      }.getOrDefault(emptyList())
+      _modals.update { it.copy(songFinderResults = hits, isSongFinderSearching = false) }
+      if (hits.isEmpty()) showToast("No match found for \"$q\" — try another line")
+    }
   }
 
   fun setReverbRoomSize(room: Float) {
