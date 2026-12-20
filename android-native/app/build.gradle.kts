@@ -95,6 +95,10 @@ android {
   }
 
   packaging {
+    jniLibs {
+      // Compress ONNX Runtime native libs inside direct-distribution APK (~64 MB -> ~20 MB)
+      useLegacyPackaging = true
+    }
     resources {
       excludes += "/META-INF/{AL2.0,LGPL2.1}"
     }
