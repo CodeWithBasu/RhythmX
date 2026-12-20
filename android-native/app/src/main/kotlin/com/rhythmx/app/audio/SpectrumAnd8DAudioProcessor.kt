@@ -36,7 +36,8 @@ class SpectrumAnd8DAudioProcessor : BaseAudioProcessor() {
   @Volatile var is8DEnabled: Boolean = false
   @Volatile var isVisualizerActive: Boolean = false
   @Volatile var karaokeEnabled: Boolean = false
-  @Volatile var karaokeVocalCut: Float = 0.85f
+  @Volatile var karaokeMuteSong: Boolean = false
+  @Volatile var karaokeVocalCut: Float = 1.0f
     set(value) { field = value.coerceIn(0f, 1f) }
   @Volatile var karaokeBassPreserve: Boolean = true
   @Volatile var stereoWidth: Float = 1.0f // 1.0 = neutral, 1.35 = Progenitor Stereo Widener
@@ -210,18 +211,26 @@ class SpectrumAnd8DAudioProcessor : BaseAudioProcessor() {
     val revDry = 1f - (revWet * 0.35f)
     val width = stereoWidth.coerceIn(0.8f, 1.6f)
     val applyWidth = isStereo && kotlin.math.abs(width - 1f) > 0.02f
+    val kMute = karaokeMuteSong
     val kCut = if (karaokeEnabled && isStereo) karaokeVocalCut.coerceIn(0f, 1f) else 0f
     val applyKaraoke = kCut > 0.01f
     val kBassKeep = karaokeBassPreserve
-    val lpAlpha = (2.0 * PI * 170.0 / sr).let { w -> (w / (1.0 + w)).toFloat() }
-    val kSideGain = 1f + kCut * 0.48f
-    val kDryMidKeep = 1f - kCut * 0.94f
+    // Tight 95 Hz sub-bass anchor keeps kick drum & bass guitar punchy while eliminating male & female vocal fundamentals
+    val lpAlpha = (2.0 * PI * 95.0 / sr).let { w -> (w / (1.0 + w)).toFloat() }
+    val kSideGain = 1f + kCut * 0.56f
+    val kDryMidKeep = (1f - kCut).coerceAtLeast(0f)
 
     while (inOrdered.remaining() >= channels * bytesPerSample) {
       if (isFloatPcm) {
         if (isStereo) {
           var rawL = inOrdered.float
           var rawR = inOrdered.float
+          if (kMute) {
+            if (isVisualizerActive) pushFftSample(0f)
+            outBuffer.putFloat(0f)
+            outBuffer.putFloat(0f)
+            continue
+          }
           if (applyKaraoke) {
             val mid = (rawL + rawR) * 0.5f
             val side = (rawL - rawR) * 0.5f
@@ -233,8 +242,8 @@ class SpectrumAnd8DAudioProcessor : BaseAudioProcessor() {
               mid * kDryMidKeep
             }
             val boostedSide = side * kSideGain
-            rawL = tanh((keptMid + boostedSide) * 1.08f)
-            rawR = tanh((keptMid - boostedSide) * 1.08f)
+            rawL = tanh((keptMid + boostedSide) * 1.12f)
+            rawR = tanh((keptMid - boostedSide) * 1.12f)
           }
           if (applyWidth) {
             val mid = (rawL + rawR) * 0.5f
@@ -301,6 +310,12 @@ class SpectrumAnd8DAudioProcessor : BaseAudioProcessor() {
       } else if (isStereo) {
         var rawL = inOrdered.short.toInt()
         var rawR = inOrdered.short.toInt()
+        if (kMute) {
+          if (isVisualizerActive) pushFftSample(0f)
+          outBuffer.putShort(0)
+          outBuffer.putShort(0)
+          continue
+        }
         if (applyKaraoke) {
           val flIn = rawL / 32768f
           val frIn = rawR / 32768f
@@ -314,8 +329,8 @@ class SpectrumAnd8DAudioProcessor : BaseAudioProcessor() {
             mid * kDryMidKeep
           }
           val boostedSide = side * kSideGain
-          rawL = (tanh((keptMid + boostedSide) * 1.08f) * 32767f).toInt().coerceIn(-32768, 32767)
-          rawR = (tanh((keptMid - boostedSide) * 1.08f) * 32767f).toInt().coerceIn(-32768, 32767)
+          rawL = (tanh((keptMid + boostedSide) * 1.12f) * 32767f).toInt().coerceIn(-32768, 32767)
+          rawR = (tanh((keptMid - boostedSide) * 1.12f) * 32767f).toInt().coerceIn(-32768, 32767)
         }
         if (applyWidth) {
           val mid = (rawL + rawR) * 0.5f
