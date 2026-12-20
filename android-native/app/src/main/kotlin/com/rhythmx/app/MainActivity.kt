@@ -396,6 +396,7 @@ private fun RhythmXRootApp(
               },
               onOpenVoiceAssistant = vm::openVoiceAssistantSheet,
               onOpenKaraokeStudio = vm::openKaraokeStudio,
+              onOpenSongFinder = vm::openSongFinder,
             )
           }
 
