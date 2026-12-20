@@ -651,11 +651,11 @@ class SpectrumAnd8DAudioProcessor : BaseAudioProcessor() {
     val hardMidCut = kCut >= 0.90f
     for (k in 0..STFT_HALF) {
       val freq = k * binHz
-      // Tight sub-bass anchor (< 85 Hz) preserves kick & 808 punch; suppresses male chest fundamentals through 10.5 kHz sibilance
+      // Preserve full kick & 808 sub-bass (< 95 Hz Hann mainlobe); suppress vocals from ~130 Hz through 10.5 kHz sibilance
       val bassWeight = if (!preserveBass) {
         1f
       } else {
-        ((freq - 82.0) / 48.0).toFloat().coerceIn(0f, 1f)
+        ((freq - 95.0) / 65.0).toFloat().coerceIn(0f, 1f)
       }
       val highWeight = ((11200.0 - freq) / 2200.0).toFloat().coerceIn(0f, 1f)
       val bandWeight = bassWeight * highWeight
