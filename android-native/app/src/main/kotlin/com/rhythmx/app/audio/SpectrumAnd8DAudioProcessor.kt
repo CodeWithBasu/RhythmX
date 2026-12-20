@@ -42,6 +42,11 @@ class SpectrumAnd8DAudioProcessor : BaseAudioProcessor() {
   @Volatile var karaokeBassPreserve: Boolean = true
   @Volatile var stereoWidth: Float = 1.0f // 1.0 = neutral, 1.35 = Progenitor Stereo Widener
   private var karaokeBassLp: Float = 0f
+  // Direct Form II Transposed biquad state for vocal-band suppression (side reverb/doubles & mono fallback)
+  private var sideNotchZ1: Float = 0f
+  private var sideNotchZ2: Float = 0f
+  private var monoNotchZ1: Float = 0f
+  private var monoNotchZ2: Float = 0f
   @Volatile var reverbPreset: ProgenitorReverbPreset = ProgenitorReverbPreset.OFF
   @Volatile var reverbRoomSize: Float = 0.58f
     set(value) { field = value.coerceIn(0.10f, 0.96f) }
@@ -212,13 +217,35 @@ class SpectrumAnd8DAudioProcessor : BaseAudioProcessor() {
     val width = stereoWidth.coerceIn(0.8f, 1.6f)
     val applyWidth = isStereo && kotlin.math.abs(width - 1f) > 0.02f
     val kMute = karaokeMuteSong
-    val kCut = if (karaokeEnabled && isStereo) karaokeVocalCut.coerceIn(0f, 1f) else 0f
-    val applyKaraoke = kCut > 0.01f
+    val kCut = if (karaokeEnabled) karaokeVocalCut.coerceIn(0f, 1f) else 0f
+    val applyKaraokeStereo = isStereo && kCut > 0.01f
+    val applyKaraokeMono = !isStereo && kCut > 0.01f && !kMute
     val kBassKeep = karaokeBassPreserve
     // Tight 95 Hz sub-bass anchor keeps kick drum & bass guitar punchy while eliminating male & female vocal fundamentals
     val lpAlpha = (2.0 * PI * 95.0 / sr).let { w -> (w / (1.0 + w)).toFloat() }
     val kSideGain = 1f + kCut * 0.56f
     val kDryMidKeep = (1f - kCut).coerceAtLeast(0f)
+    // Peaking cut centered at 1.5 kHz removes wide stereo vocal reverb/doubles and mono lead singing
+    val sideCutDb = -9.5f * kCut
+    val sideA = 10.0.pow((sideCutDb / 40.0)).toFloat()
+    val vocalW0 = 2.0 * PI * min(1500.0, sr * 0.38) / sr
+    val vocalCos = cos(vocalW0).toFloat()
+    val sideAlpha = (sin(vocalW0) / (2.0 * 0.72)).toFloat()
+    val sInvA0 = 1f / (1f + sideAlpha / sideA)
+    val sb0 = (1f + sideAlpha * sideA) * sInvA0
+    val sb1 = (-2f * vocalCos) * sInvA0
+    val sb2 = (1f - sideAlpha * sideA) * sInvA0
+    val sa1 = sb1
+    val sa2 = (1f - sideAlpha / sideA) * sInvA0
+    val monoCutDb = -16f * kCut
+    val monoA = 10.0.pow((monoCutDb / 40.0)).toFloat()
+    val monoAlpha = (sin(vocalW0) / (2.0 * 0.62)).toFloat()
+    val mInvA0 = 1f / (1f + monoAlpha / monoA)
+    val mb0 = (1f + monoAlpha * monoA) * mInvA0
+    val mb1 = (-2f * vocalCos) * mInvA0
+    val mb2 = (1f - monoAlpha * monoA) * mInvA0
+    val ma1 = mb1
+    val ma2 = (1f - monoAlpha / monoA) * mInvA0
 
     while (inOrdered.remaining() >= channels * bytesPerSample) {
       if (isFloatPcm) {
@@ -231,7 +258,7 @@ class SpectrumAnd8DAudioProcessor : BaseAudioProcessor() {
             outBuffer.putFloat(0f)
             continue
           }
-          if (applyKaraoke) {
+          if (applyKaraokeStereo) {
             val mid = (rawL + rawR) * 0.5f
             val side = (rawL - rawR) * 0.5f
             val lpNext = karaokeBassLp + lpAlpha * (mid - karaokeBassLp)
@@ -241,9 +268,12 @@ class SpectrumAnd8DAudioProcessor : BaseAudioProcessor() {
             } else {
               mid * kDryMidKeep
             }
-            val boostedSide = side * kSideGain
-            rawL = tanh((keptMid + boostedSide) * 1.12f)
-            rawR = tanh((keptMid - boostedSide) * 1.12f)
+            val filtSide = sb0 * side + sideNotchZ1
+            sideNotchZ1 = sb1 * side - sa1 * filtSide + sideNotchZ2
+            sideNotchZ2 = sb2 * side - sa2 * filtSide
+            val boostedSide = filtSide * kSideGain
+            rawL = tanh((keptMid + boostedSide) * 1.15f)
+            rawR = tanh((keptMid - boostedSide) * 1.15f)
           }
           if (applyWidth) {
             val mid = (rawL + rawR) * 0.5f
@@ -301,7 +331,15 @@ class SpectrumAnd8DAudioProcessor : BaseAudioProcessor() {
           val analyzeSpectrum = isVisualizerActive
           var acc = 0f
           for (c in 0 until channels) {
-            val s = inOrdered.float
+            var s = inOrdered.float
+            if (kMute) {
+              s = 0f
+            } else if (applyKaraokeMono && c == 0) {
+              val y = mb0 * s + monoNotchZ1
+              monoNotchZ1 = mb1 * s - ma1 * y + monoNotchZ2
+              monoNotchZ2 = mb2 * s - ma2 * y
+              s = y.coerceIn(-1f, 1f)
+            }
             if (analyzeSpectrum) acc += s
             outBuffer.putFloat(s)
           }
@@ -316,7 +354,7 @@ class SpectrumAnd8DAudioProcessor : BaseAudioProcessor() {
           outBuffer.putShort(0)
           continue
         }
-        if (applyKaraoke) {
+        if (applyKaraokeStereo) {
           val flIn = rawL / 32768f
           val frIn = rawR / 32768f
           val mid = (flIn + frIn) * 0.5f
@@ -328,9 +366,12 @@ class SpectrumAnd8DAudioProcessor : BaseAudioProcessor() {
           } else {
             mid * kDryMidKeep
           }
-          val boostedSide = side * kSideGain
-          rawL = (tanh((keptMid + boostedSide) * 1.12f) * 32767f).toInt().coerceIn(-32768, 32767)
-          rawR = (tanh((keptMid - boostedSide) * 1.12f) * 32767f).toInt().coerceIn(-32768, 32767)
+          val filtSide = sb0 * side + sideNotchZ1
+          sideNotchZ1 = sb1 * side - sa1 * filtSide + sideNotchZ2
+          sideNotchZ2 = sb2 * side - sa2 * filtSide
+          val boostedSide = filtSide * kSideGain
+          rawL = (tanh((keptMid + boostedSide) * 1.15f) * 32767f).toInt().coerceIn(-32768, 32767)
+          rawR = (tanh((keptMid - boostedSide) * 1.15f) * 32767f).toInt().coerceIn(-32768, 32767)
         }
         if (applyWidth) {
           val mid = (rawL + rawR) * 0.5f
@@ -397,7 +438,16 @@ class SpectrumAnd8DAudioProcessor : BaseAudioProcessor() {
         val analyzeSpectrum = isVisualizerActive
         var acc = 0f
         for (c in 0 until channels) {
-          val s = inOrdered.short
+          var s = inOrdered.short
+          if (kMute) {
+            s = 0
+          } else if (applyKaraokeMono && c == 0) {
+            val x = s / 32768f
+            val y = mb0 * x + monoNotchZ1
+            monoNotchZ1 = mb1 * x - ma1 * y + monoNotchZ2
+            monoNotchZ2 = mb2 * x - ma2 * y
+            s = (y * 32767f).toInt().coerceIn(-32768, 32767).toShort()
+          }
           if (analyzeSpectrum) acc += s / 32768f
           outBuffer.putShort(s)
         }
@@ -566,6 +616,10 @@ class SpectrumAnd8DAudioProcessor : BaseAudioProcessor() {
     ringIndex = 0
     samplesSinceFft = 0
     karaokeBassLp = 0f
+    sideNotchZ1 = 0f
+    sideNotchZ2 = 0f
+    monoNotchZ1 = 0f
+    monoNotchZ2 = 0f
     rawTargets.fill(0.02f)
     for (i in 0 until 4) {
       combL[i].fill(0f)
