@@ -820,11 +820,12 @@ class CoreUtilsTest {
   }
 
   @Test
-  fun `karaokeMatcher selects exact instrumental tracks and rejects negated or unrelated songs`() {
+  fun `karaokeMatcher selects exact instrumental tracks and rejects wrong-language or negated songs`() {
     val excuses = SongDto(
       id = "orig-excuses",
       title = "Excuses AP Dhillon",
       artist = "Punjab 2 Toronto",
+      language = "Punjabi",
       url = "https://cdn/excuses.mp3",
       duration = 180.0,
     )
@@ -834,23 +835,73 @@ class CoreUtilsTest {
 
     val excusesPool = listOf(
       excuses,
-      SongDto(id = "wrong-neg", title = "No Excuses (Karaoke Version)", artist = "Voice Versa", url = "https://cdn/no.mp4", duration = 252.0),
-      SongDto(id = "wrong-vocal", title = "Excuses", artist = "AP Dhillon", url = "https://cdn/voc.mp4", duration = 177.0),
-      SongDto(id = "good-far", title = "Excuses (Instrumental)", artist = "Anna Grant", url = "https://cdn/ag.mp4", duration = 211.0),
-      SongDto(id = "good-close", title = "Excuses (Instrumental)", artist = "Saint Hills", url = "https://cdn/sh.mp4", duration = 175.0),
+      SongDto(id = "wrong-neg", title = "No Excuses (Karaoke Version)", artist = "Voice Versa", language = "English", url = "https://cdn/no.mp4", duration = 252.0),
+      SongDto(id = "wrong-lang", title = "Excuses (Instrumental)", artist = "Saint Hills", language = "Portuguese", url = "https://cdn/sh.mp4", duration = 175.0),
+      SongDto(id = "wrong-vocal", title = "Excuses", artist = "AP Dhillon", language = "Punjabi", url = "https://cdn/voc.mp4", duration = 177.0),
+      SongDto(id = "good-punjabi", title = "Excuses (Instrumental)", artist = "Desi Keys", language = "Punjabi", url = "https://cdn/dk.mp4", duration = 178.0),
     )
     val excusesRanked = KaraokeMatcher.rankCandidates(excuses, excusesPool)
-    assertEquals(listOf("good-close", "good-far"), excusesRanked.map { it.id })
+    assertEquals(listOf("good-punjabi"), excusesRanked.map { it.id })
     assertEquals("Studio Instrumental", KaraokeMatcher.describeTrack(excusesRanked.first()))
 
-    val tumHiHo = SongDto(id = "orig-thh", title = "Tum Hi Ho", artist = "Mithoon, Arijit Singh", url = "https://cdn/thh.mp4", duration = 262.0)
+    val tumHiHo = SongDto(id = "orig-thh", title = "Tum Hi Ho", artist = "Mithoon, Arijit Singh", language = "Hindi", url = "https://cdn/thh.mp4", duration = 262.0)
     val thhPool = listOf(
-      SongDto(id = "wrong-bandhu", title = "Tum Hi Ho Bandhu (Karaoke Version)", artist = "Studio", url = "https://cdn/b.mp4", duration = 283.0),
-      SongDto(id = "good-flute", title = "Tum Hi Ho - Flute Instrumental", artist = "Mithoon", url = "https://cdn/f.mp4", duration = 262.0),
+      SongDto(id = "wrong-bandhu", title = "Tum Hi Ho Bandhu (Karaoke Version)", artist = "Studio", language = "Hindi", url = "https://cdn/b.mp4", duration = 283.0),
+      SongDto(id = "good-flute", title = "Tum Hi Ho - Flute Instrumental", artist = "Mithoon", language = "Hindi", url = "https://cdn/f.mp4", duration = 262.0),
     )
     val thhRanked = KaraokeMatcher.rankCandidates(tumHiHo, thhPool)
     assertEquals(listOf("good-flute"), thhRanked.map { it.id })
     assertEquals("Flute Instrumental", KaraokeMatcher.describeTrack(thhRanked.first()))
+  }
+
+  @Test
+  fun `stft vocal eliminator crushes center and off-center vocals while preserving bass and stereo instruments`() {
+    fun runRms(freqHz: Double, gainL: Double, gainR: Double, sampleRate: Int = 44100, frames: Int = 8192): Pair<Double, Double> {
+      val proc = SpectrumAnd8DAudioProcessor()
+      proc.configure(AudioFormat(sampleRate, 2, C.ENCODING_PCM_16BIT))
+      proc.flush()
+      proc.karaokeEnabled = true
+      proc.karaokeVocalCut = 1.0f
+      proc.karaokeBassPreserve = true
+      val input = ByteBuffer.allocateDirect(frames * 4).order(ByteOrder.LITTLE_ENDIAN)
+      var inSumSq = 0.0
+      for (n in 0 until frames) {
+        val v = sin(2.0 * PI * freqHz * n / sampleRate)
+        val sL = (v * gainL * 32000.0).toInt().coerceIn(-32768, 32767)
+        val sR = (v * gainR * 32000.0).toInt().coerceIn(-32768, 32767)
+        input.putShort(sL.toShort())
+        input.putShort(sR.toShort())
+        if (n >= 4096) inSumSq += (sL * sL + sR * sR) * 0.5
+      }
+      input.flip()
+      proc.queueInput(input)
+      val out = proc.output.order(ByteOrder.LITTLE_ENDIAN)
+      var outSumSq = 0.0
+      var counted = 0
+      for (n in 0 until frames) {
+        val oL = out.short.toDouble()
+        val oR = out.short.toDouble()
+        if (n >= 4096) {
+          outSumSq += (oL * oL + oR * oR) * 0.5
+          counted++
+        }
+      }
+      val inRms = kotlin.math.sqrt(inSumSq / counted.coerceAtLeast(1))
+      val outRms = kotlin.math.sqrt(outSumSq / counted.coerceAtLeast(1))
+      return inRms to outRms
+    }
+
+    val (cIn, cOut) = runRms(1000.0, 0.5, 0.5)
+    assertTrue("Dead-center 1kHz vocal should drop >20dB, ratio=${cOut / cIn}", cOut / cIn < 0.10)
+
+    val (oIn, oOut) = runRms(1000.0, 0.72, 0.48)
+    assertTrue("Off-center 1kHz vocal should drop >14dB, ratio=${oOut / oIn}", oOut / oIn < 0.20)
+
+    val (sIn, sOut) = runRms(1000.0, 0.5, -0.5)
+    assertTrue("Wide stereo 1kHz instrument should be preserved, ratio=${sOut / sIn}", sOut / sIn > 0.70)
+
+    val (bIn, bOut) = runRms(60.0, 0.5, 0.5)
+    assertTrue("Sub-bass 60Hz kick should be preserved, ratio=${bOut / bIn}", bOut / bIn > 0.75)
   }
 
   @Test
