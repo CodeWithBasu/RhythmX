@@ -447,6 +447,7 @@ fun RhythmXModalsHost(
         onSeekToMs = vm::seekToMs,
         onSelectKaraokeTrack = vm::selectKaraokeTrack,
         onSelectDspFallback = vm::selectKaraokeDspFallback,
+        onRetryAiSeparation = vm::retryAiVocalRemoval,
         onSearchKaraokeTracks = vm::searchManualKaraokeTracks,
         onSetVocalCut = vm::setKaraokeVocalCut,
         onToggleBassPreserve = { vm.setKaraokeBassPreserve(!playback.karaokeBassPreserve) },
