@@ -21,17 +21,25 @@ const BASE_PUBLIC_URL = (process.env.NEXT_PUBLIC_BASE_URL || 'https://rhythm-x.v
   .replace(/\/+$/, '');
 
 export const LATEST_ANDROID_RELEASE: AppReleaseMetadata = {
-  latestVersionCode: 25,
-  latestVersionName: '2.8.0',
+  latestVersionCode: 26,
+  latestVersionName: '2.9.0',
   minRequiredVersionCode: 1,
   releasedAt: '2026-12-20',
   apkSizeLabel: '4.6 MB',
-  apkSha256: '15140053f5739a70e59247e956368017c773a2fe19d7d315927b03a5047f48a8',
+  apkSha256: '87445ef573b1f57d5f1799ec31020ade3f9cfb5176cbb282f34efb7b0cbeb417',
   apkUrl: `${BASE_PUBLIC_URL}/downloads/RhythmX.apk`,
   downloadPageUrl: `${BASE_PUBLIC_URL}/listen`,
   summary:
-    'RhythmX Couture Sing Studio (`v2.8.0`, 4.6 MB): Upgraded vocal suppression (`100%` center-channel cut + tight `95 Hz` Bass Lock), new 3-way **`Tune Only` · `Guide` · `No Audio`** selector (zero song audio in `No Audio` mode), Imperial Obsidian & 24K Champagne Gold redesign, and moved the `Sing` button to the bottom quick-actions bar on the Expanded Player.',
+    'RhythmX Clean-Banner Sing Studio (`v2.9.0`, 4.6 MB): Auto-resolves and seamlessly swaps **real studio instrumental / karaoke backing tracks** (zero singing!) while keeping your song banner & synced lyrics locked, adds a **Tuning Source switcher**, upgrades fallback DSP with a side-channel vocal-reverb notch & mono cut, and redesigns Sing Studio with a minimalist editorial clean-banner look.',
   sections: [
+    {
+      title: 'What\'s New in v2.9.0',
+      items: [
+        'Real Studio Instrumental / Karaoke Auto-Resolver: Entering Sing Studio (`Tune` mode) now searches and seamlessly swaps in the verified studio instrumental or karaoke track (strictly rejecting unrelated/negated titles like "No Excuses" or "Tum Hi Ho Bandhu"), so you hear pure music with zero singing while your original song banner and synced lyrics stay locked. Closing Sing Studio restores the original song automatically.',
+        'Minimalist Clean-Banner Luxury Redesign: Full-bleed album-art banner dissolving seamlessly into Velvet Obsidian (`#08080A`), quiet Warm Ivory & matte Champagne Gold typography, calm `Tune | Original | Silent` hairline selector, `DstIn` alpha-masked floating lyrics (zero harsh black gradient boxes!), and an open-air transport footer.',
+        'Studio Controls & Tuning Switcher Sheet + Stronger Fallback DSP: Tap the eyebrow badge or sliders icon to switch between matched studio instrumentals, nudge lyric timing (`-0.5s / Reset Sync / +0.5s`), adjust speed & stage echo, or use the upgraded Vocal Filter fallback (now with a `1.5 kHz` side-channel vocal-reverb notch and mono vocal-band suppression).',
+      ],
+    },
     {
       title: 'What\'s New in v2.8.0',
       items: [
