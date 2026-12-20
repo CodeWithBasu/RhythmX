@@ -132,6 +132,7 @@ fun KaraokeStudioScreen(
   onSeekToMs: (Long) -> Unit,
   onSelectKaraokeTrack: (SongDto) -> Unit,
   onSelectDspFallback: () -> Unit,
+  onRetryAiSeparation: () -> Unit,
   onSearchKaraokeTracks: (String) -> Unit,
   onSetVocalCut: (Float) -> Unit,
   onToggleBassPreserve: () -> Unit,
@@ -202,9 +203,11 @@ fun KaraokeStudioScreen(
   val secondsToStart = if (hasSynced && activeIdx < 0 && firstLineSec > 0.0) firstLineSec - effectiveSec else -1.0
 
   val tuneStatusLabel = when (playback.karaokeSourceType) {
+    KaraokeSourceType.AI_INSTRUMENTAL -> "TUNE · AI INSTRUMENTAL"
+    KaraokeSourceType.AI_PREPARING -> if (playback.karaokeAiError != null) "AI FAILED · TAP" else "AI PREPARING…"
     KaraokeSourceType.SEARCHING -> "FINDING TUNE…"
     KaraokeSourceType.INSTRUMENTAL -> playback.karaokeLabel.ifBlank { "PURE INSTRUMENTAL" }.uppercase()
-    else -> "TUNE · PURE ISOLATION"
+    else -> "TUNE · STFT FILTER"
   }
 
   Box(modifier = Modifier.fillMaxSize().background(ObsidianNoir)) {
@@ -437,6 +440,90 @@ fun KaraokeStudioScreen(
         contentAlignment = Alignment.Center,
       ) {
         when {
+          playback.karaokeSourceType == KaraokeSourceType.AI_PREPARING -> {
+            val aiErr = playback.karaokeAiError
+            Column(
+              horizontalAlignment = Alignment.CenterHorizontally,
+              verticalArrangement = Arrangement.spacedBy(14.dp),
+              modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(26.dp))
+                .background(Color.Black.copy(alpha = 0.34f))
+                .padding(horizontal = 24.dp, vertical = 28.dp),
+            ) {
+              if (aiErr == null) {
+                CircularProgressIndicator(
+                  color = ChampagneGold,
+                  strokeWidth = 2.6.dp,
+                  modifier = Modifier.size(38.dp),
+                )
+                Text(
+                  text = playback.karaokeAiStage.ifBlank { "Removing vocals with AI…" },
+                  color = Color.White,
+                  fontSize = 15.5.sp,
+                  fontWeight = FontWeight.Bold,
+                  textAlign = TextAlign.Center,
+                )
+                Box(
+                  modifier = Modifier
+                    .fillMaxWidth()
+                    .height(5.dp)
+                    .clip(CircleShape)
+                    .background(Color.White.copy(alpha = 0.14f)),
+                ) {
+                  Box(
+                    modifier = Modifier
+                      .fillMaxWidth(playback.karaokeAiProgress.coerceIn(0.03f, 1f))
+                      .height(5.dp)
+                      .clip(CircleShape)
+                      .background(Brush.horizontalGradient(listOf(blendPrimary, ChampagneGold))),
+                  )
+                }
+                Text(
+                  text = "Creating a 100% pure studio instrumental locked to your synced lyrics. Cached forever after this!",
+                  color = IvorySilk.copy(alpha = 0.60f),
+                  fontSize = 12.sp,
+                  textAlign = TextAlign.Center,
+                  lineHeight = 17.sp,
+                )
+              } else {
+                Icon(Icons.Rounded.GraphicEq, contentDescription = null, tint = ChampagneGold, modifier = Modifier.size(34.dp))
+                Text(
+                  text = "AI Separation Paused",
+                  color = Color.White,
+                  fontSize = 18.sp,
+                  fontWeight = FontWeight.ExtraBold,
+                )
+                Text(
+                  text = aiErr,
+                  color = IvorySilk.copy(alpha = 0.62f),
+                  fontSize = 12.sp,
+                  textAlign = TextAlign.Center,
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                  Box(
+                    modifier = Modifier
+                      .clip(CircleShape)
+                      .background(IvorySilk)
+                      .clickable(onClick = onRetryAiSeparation)
+                      .padding(horizontal = 18.dp, vertical = 10.dp),
+                  ) {
+                    Text("Retry AI Tune", color = ObsidianNoir, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                  }
+                  Box(
+                    modifier = Modifier
+                      .clip(CircleShape)
+                      .background(Color.White.copy(alpha = 0.12f))
+                      .clickable(onClick = onSelectDspFallback)
+                      .padding(horizontal = 16.dp, vertical = 10.dp),
+                  ) {
+                    Text("STFT Filter", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                  }
+                }
+              }
+            }
+          }
+
           lyricsInsights.isLoadingLyrics -> Column(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -745,12 +832,37 @@ fun KaraokeStudioScreen(
         }
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
           Text("TUNING SOURCE", color = ChampagneGold, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.5.sp)
+
+          val aiSelected = playback.karaokeSourceType == KaraokeSourceType.AI_INSTRUMENTAL
+          Row(
+            modifier = Modifier
+              .fillMaxWidth()
+              .clip(RoundedCornerShape(14.dp))
+              .background(if (aiSelected) blendPrimary.copy(alpha = 0.34f) else Color.White.copy(alpha = 0.07f))
+              .clickable {
+                onRetryAiSeparation()
+                showControlsSheet = false
+              }
+              .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+          ) {
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+              Text("AI Instrumental (UVR MDX-Net)", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+              Text("Zero vocals · exact lyric sync · cached offline", color = ChampagneGold.copy(alpha = 0.86f), fontSize = 11.sp)
+            }
+            if (aiSelected) {
+              Spacer(modifier = Modifier.width(8.dp))
+              Icon(Icons.Rounded.Check, contentDescription = "Selected", tint = ChampagneGold, modifier = Modifier.size(18.dp))
+            }
+          }
+
           if (listedTracks.isEmpty() && !playback.karaokeIsSearching) {
             Text(
-              "No studio instrumental matched automatically. Pure STFT Isolation (up to 10.5 kHz) is active — or search above for a karaoke / flute / piano version.",
-              color = IvorySilk.copy(alpha = 0.62f),
-              fontSize = 12.sp,
-              lineHeight = 17.sp,
+              "No studio instrumental cover found on catalog — use AI Instrumental above for the exact song beat with vocals removed.",
+              color = IvorySilk.copy(alpha = 0.56f),
+              fontSize = 11.5.sp,
+              lineHeight = 16.sp,
             )
           } else {
             listedTracks.forEach { cand ->
