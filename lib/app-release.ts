@@ -21,17 +21,25 @@ const BASE_PUBLIC_URL = (process.env.NEXT_PUBLIC_BASE_URL || 'https://rhythm-x.v
   .replace(/\/+$/, '');
 
 export const LATEST_ANDROID_RELEASE: AppReleaseMetadata = {
-  latestVersionCode: 26,
-  latestVersionName: '2.9.0',
+  latestVersionCode: 27,
+  latestVersionName: '3.0.0',
   minRequiredVersionCode: 1,
   releasedAt: '2026-12-20',
   apkSizeLabel: '4.6 MB',
-  apkSha256: '87445ef573b1f57d5f1799ec31020ade3f9cfb5176cbb282f34efb7b0cbeb417',
+  apkSha256: 'f787526f6bf11d41372b41d15af79060360cabc2cb80034c2a5c13df25ba27bf',
   apkUrl: `${BASE_PUBLIC_URL}/downloads/RhythmX.apk`,
   downloadPageUrl: `${BASE_PUBLIC_URL}/listen`,
   summary:
-    'RhythmX Clean-Banner Sing Studio (`v2.9.0`, 4.6 MB): Auto-resolves and seamlessly swaps **real studio instrumental / karaoke backing tracks** (zero singing!) while keeping your song banner & synced lyrics locked, adds a **Tuning Source switcher**, upgrades fallback DSP with a side-channel vocal-reverb notch & mono cut, and redesigns Sing Studio with a minimalist editorial clean-banner look.',
+    'RhythmX Pure TUNE Edition (`v3.0.0`, 4.6 MB): Strictly **TUNE-only** Sing Studio (removed `Original` & `Silent` capsules), upgraded **1024-pt Stereo STFT Inter-Channel Coherence Vocal Eliminator** (crushes center & off-center vocals while keeping kick/bass & stereo instruments), strict wrong-language homonym guard, silent-on-entry lookup, **bold Crimson / Violet / 24K Gold shadow-depth UI**, and a **Custom Tune Search** box.',
   sections: [
+    {
+      title: 'What\'s New in v3.0.0',
+      items: [
+        'Pure TUNE Only (Zero Extra Capsules): Removed both the `Original` and `Silent` pills completely — tapping Sing opens straight into pure tuning mode and holds audio silent during the ~0.4s lookup so zero vocals ever leak on entry or track skip.',
+        '1024-pt Stereo STFT Coherence Vocal Eliminator + Language Guard: Upgraded the real-time fallback DSP to a zero-allocation frequency-domain inter-channel coherence eliminator that suppresses dead-center (>20 dB) and off-center (>14 dB) vocals while preserving `<95 Hz` kick/bass and wide stereo instruments. Also added a strict language-mismatch guard so homonyms (like Portuguese "Excuses (Instrumental)") never hijack Punjabi/Hindi tracks.',
+        'Bold Jewel Shadow-Depth Redesign & Custom Tune Search: Deep Obsidian (`#050307`), Jewel Crimson (`#C81442`), Imperial Violet (`#3F1254`), and Burnished Gold (`#F2C96B`) atmosphere with colossal white watermark banner text, drop-shadow title & 3D floating lyrics (`DstIn` fade), reactive FFT harmonic ribbon, sculpted shadow-layered footer dock, and a manual Tune Search box inside Studio Controls.',
+      ],
+    },
     {
       title: 'What\'s New in v2.9.0',
       items: [
