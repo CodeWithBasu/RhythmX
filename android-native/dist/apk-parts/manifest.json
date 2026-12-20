@@ -1,0 +1,53 @@
+{
+    "versionCode":  29,
+    "versionName":  "3.2.0",
+    "bytes":  31116441,
+    "sha256":  "8ef17f912e86d988f172a6f182590ab06714ff8bee7f41464f9b0f59096ae55a",
+    "parts":  [
+                  {
+                      "name":  "rhythmx.part00",
+                      "bytes":  3500000,
+                      "sha256":  "a3142af920dd5b0d1d0553740c7f3e0509a45d7a6528d8152d6f7c31692e1528"
+                  },
+                  {
+                      "name":  "rhythmx.part01",
+                      "bytes":  3500000,
+                      "sha256":  "7e23b130714ba5619a8c31315adfec5902161f6a3d8b0628915d7b081609ab2a"
+                  },
+                  {
+                      "name":  "rhythmx.part02",
+                      "bytes":  3500000,
+                      "sha256":  "154314275e6acecb991f72819cf135617c2a46936aae44be878938b03e1d12bc"
+                  },
+                  {
+                      "name":  "rhythmx.part03",
+                      "bytes":  3500000,
+                      "sha256":  "cec7491e760c3b85fe8e3451d32811992e95f08e1526f4697ced2271770b6506"
+                  },
+                  {
+                      "name":  "rhythmx.part04",
+                      "bytes":  3500000,
+                      "sha256":  "9a17b0cc907df05f1ea740dffa1e92f1599482bbb61c8a4412564a859bdf038d"
+                  },
+                  {
+                      "name":  "rhythmx.part05",
+                      "bytes":  3500000,
+                      "sha256":  "f56b5f59183e145d7120254d82792da7cd38d3bce362ed808beb81009bc84524"
+                  },
+                  {
+                      "name":  "rhythmx.part06",
+                      "bytes":  3500000,
+                      "sha256":  "47f7679deeb9f234d3e78ebf01e65cd151e6390893a240278118db9096bdb100"
+                  },
+                  {
+                      "name":  "rhythmx.part07",
+                      "bytes":  3500000,
+                      "sha256":  "d5bfda73fc716a3606b5c428097a43108d66976f91dd4318fae1302f87f6f41a"
+                  },
+                  {
+                      "name":  "rhythmx.part08",
+                      "bytes":  3116441,
+                      "sha256":  "bc6c43b4444f1d06cb84eb8b9d5f574bde0d77c2f34a185b4260e15e6c117aa4"
+                  }
+              ]
+}
