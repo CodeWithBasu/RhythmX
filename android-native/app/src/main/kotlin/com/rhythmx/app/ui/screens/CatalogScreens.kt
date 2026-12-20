@@ -538,6 +538,7 @@ fun HomeScreen(
   onOpenFlow: () -> Unit = {},
   onOpenVoiceAssistant: () -> Unit = {},
   onOpenKaraokeStudio: () -> Unit = {},
+  onOpenSongFinder: () -> Unit = {},
   modifier: Modifier = Modifier,
 ) {
   val palette = RhythmTheme
@@ -746,6 +747,29 @@ fun HomeScreen(
                 color = palette.textPrimary,
                 fontSize = 13.sp,
                 fontWeight = FontWeight.ExtraBold,
+              )
+            }
+          }
+
+          Box(
+            modifier = Modifier
+              .clip(RoundedCornerShape(14.dp))
+              .background(
+                Brush.horizontalGradient(
+                  listOf(Color(0xFF06B6D4).copy(alpha = if (palette.isDark) 0.28f else 0.16f), Color(0xFF3B82F6).copy(alpha = if (palette.isDark) 0.26f else 0.14f)),
+                ),
+              )
+              .border(1.dp, Color(0xFF06B6D4).copy(alpha = 0.60f), RoundedCornerShape(14.dp))
+              .clickable(onClick = onOpenSongFinder)
+              .padding(horizontal = 13.dp, vertical = 8.dp),
+          ) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+              Icon(Icons.Rounded.Radio, contentDescription = "Find Song", tint = if (palette.isDark) Color(0xFF67E8F9) else Color(0xFF0284C7), modifier = Modifier.size(14.dp))
+              Text(
+                text = "Find",
+                color = palette.textPrimary,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Bold,
               )
             }
           }
