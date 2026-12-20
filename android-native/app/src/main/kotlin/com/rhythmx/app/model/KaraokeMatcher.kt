@@ -38,6 +38,20 @@ object KaraokeMatcher {
 
   private val NEGATION_WORDS = setOf("no", "not", "without", "never", "anti", "don't", "dont")
 
+  private val KNOWN_VOCAL_LANGUAGES = setOf(
+    "hindi", "punjabi", "odia", "oriya", "tamil", "telugu", "malayalam",
+    "kannada", "bengali", "marathi", "bhojpuri", "gujarati", "assamese",
+    "urdu", "haryanvi", "rajasthani", "english", "portuguese", "spanish",
+    "french", "korean", "japanese", "arabic", "german", "italian", "turkish",
+    "russian", "chinese", "mandarin", "indonesian",
+  )
+
+  private fun normalizeLang(raw: String): String =
+    when (val l = raw.trim().lowercase(Locale.US)) {
+      "oriya" -> "odia"
+      else -> l
+    }
+
   /** Normalizes a song title down to its core searchable words without upload/version junk. */
   fun cleanBaseTitle(song: SongDto): String {
     val cleaned = MetadataCleaner.clean(song.title, song.artist).cleanTitle
@@ -159,6 +173,25 @@ object KaraokeMatcher {
           (candContentTokens.size >= 2 || candContentTokens[0].length >= 5)
         if (!isExactMatch && !isLeadingPrefixMatch) return@mapNotNull null
 
+        // Artist match check (e.g. composer Mithoon / Pritam or "Originally Performed by <artist>")
+        val candHay = "${cand.title} ${cand.artist}".lowercase(Locale.US)
+        val hasArtistMatch = origArtistTokens.isNotEmpty() && origArtistTokens.any { candHay.contains(it) }
+
+        // Reject wrong-language homonym tracks (e.g. Portuguese "Excuses (Instrumental)" for Punjabi "Excuses AP Dhillon")
+        val origLang = normalizeLang(original.language)
+        val candLang = normalizeLang(cand.language)
+        val origKnownLang = origLang in KNOWN_VOCAL_LANGUAGES
+        val candKnownLang = candLang in KNOWN_VOCAL_LANGUAGES
+        if (!hasArtistMatch && origKnownLang && candKnownLang && origLang != candLang) {
+          return@mapNotNull null
+        }
+        // For regional/Indic songs, require artist credit or tight duration alignment if candidate language is unknown
+        val isIndicOrig = origLang in setOf("hindi", "punjabi", "odia", "tamil", "telugu", "malayalam", "kannada", "bengali", "marathi", "bhojpuri", "gujarati", "urdu", "haryanvi", "rajasthani")
+        if (!hasArtistMatch && isIndicOrig && !candKnownLang) {
+          val durDiff = if (origDur >= 30.0 && cand.duration >= 30.0) abs(cand.duration - origDur) else Double.MAX_VALUE
+          if (durDiff > 12.0) return@mapNotNull null
+        }
+
         // For shortened leading-prefix matches, require reasonable duration proximity to avoid wrong tracks
         if (isLeadingPrefixMatch && origDur >= 30.0 && cand.duration >= 30.0 && abs(cand.duration - origDur) > 35.0) {
           return@mapNotNull null
@@ -175,10 +208,11 @@ object KaraokeMatcher {
           score -= 10
         }
 
-        // Artist match bonus (e.g. composer Mithoon / Pritam or "Originally Performed by <artist>")
-        val candHay = "${cand.title} ${cand.artist}".lowercase(Locale.US)
-        if (origArtistTokens.isNotEmpty() && origArtistTokens.any { candHay.contains(it) }) {
-          score += 55
+        if (hasArtistMatch) {
+          score += 65
+        }
+        if (origKnownLang && candLang == origLang) {
+          score += 45
         }
 
         // Duration alignment bonus keeps original synced lyrics tight
