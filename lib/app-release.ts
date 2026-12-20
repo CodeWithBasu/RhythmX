@@ -21,17 +21,25 @@ const BASE_PUBLIC_URL = (process.env.NEXT_PUBLIC_BASE_URL || 'https://rhythm-x.v
   .replace(/\/+$/, '');
 
 export const LATEST_ANDROID_RELEASE: AppReleaseMetadata = {
-  latestVersionCode: 24,
-  latestVersionName: '2.7.0',
+  latestVersionCode: 25,
+  latestVersionName: '2.8.0',
   minRequiredVersionCode: 1,
   releasedAt: '2026-12-20',
   apkSizeLabel: '4.6 MB',
-  apkSha256: '5675abb48a922ded6a8fcb36ce9f6d9809435c1fe7e7476b1ce91cadd1a08f2d',
+  apkSha256: '15140053f5739a70e59247e956368017c773a2fe19d7d315927b03a5047f48a8',
   apkUrl: `${BASE_PUBLIC_URL}/downloads/RhythmX.apk`,
   downloadPageUrl: `${BASE_PUBLIC_URL}/listen`,
   summary:
-    'RhythmX Smart Pack (`v2.7.0`, 4.6 MB): Clean-room **Multi-Provider Synced Lyrics** (`Kugou` & `Netease` added alongside LRCLIB/BetterLyrics/YouLyPlus/Unison), **RhythmX Find** lyric-radar song recognition (mic sonar + quick-type across Hindi, Odia, English & Punjabi), and **RhythmX Brain** on-device smart auto-queue engine.',
+    'RhythmX Couture Sing Studio (`v2.8.0`, 4.6 MB): Upgraded vocal suppression (`100%` center-channel cut + tight `95 Hz` Bass Lock), new 3-way **`Tune Only` · `Guide` · `No Audio`** selector (zero song audio in `No Audio` mode), Imperial Obsidian & 24K Champagne Gold redesign, and moved the `Sing` button to the bottom quick-actions bar on the Expanded Player.',
   sections: [
+    {
+      title: 'What\'s New in v2.8.0',
+      items: [
+        'Stronger Vocal Suppression & 3-Way Sing Mode: Replaced the old toggle with instant `Tune Only` (100% center-channel Mid cut + tight 95 Hz Bass Lock so lead vocals no longer bleed through the bass anchor), `Guide` (soft vocal guide), and `No Audio` (mutes the song completely so you can sing freely to synced lyrics). Opening Sing Studio also never auto-plays a random track.',
+        'Couture Obsidian & 24K Champagne Gold Redesign: Rebuilt Sing Studio with Imperial Obsidian (`#050208`), Deep Wine Glass console deck, 24K Champagne Gold & Ivory Gold accents, Velvet Rose highlights, top/bottom teleprompter vignette fades, 31sp Gold-to-Rose lyric fill wipe, 4-dot count-in bar, and a slim GPU harmonic waveform ribbon.',
+        'Cleaner Expanded Player Layout: Moved the `Sing` pill out of the crowded top `[Download | Share | Like]` row down into the bottom quick-actions bar beside `Song & Artist` and `Song DNA`.',
+      ],
+    },
     {
       title: 'What\'s New in v2.7.0',
       items: [
