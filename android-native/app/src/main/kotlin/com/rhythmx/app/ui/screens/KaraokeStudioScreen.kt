@@ -1,12 +1,5 @@
 package com.rhythmx.app.ui.screens
 
-import android.os.SystemClock
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -27,15 +20,18 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.VolumeOff
-import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Mic
@@ -44,26 +40,30 @@ import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlendMode
@@ -78,12 +78,12 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.rhythmx.app.audio.PlaybackService
 import com.rhythmx.app.audio.ProgenitorReverbPreset
-import com.rhythmx.app.audio.SpectrumAnd8DAudioProcessor
+import com.rhythmx.app.model.KaraokeMatcher
 import com.rhythmx.app.model.SongDto
 import com.rhythmx.app.ui.AudioSettingsSlice
 import com.rhythmx.app.ui.KaraokeMode
+import com.rhythmx.app.ui.KaraokeSourceType
 import com.rhythmx.app.ui.LyricsInsightsSlice
 import com.rhythmx.app.ui.PlaybackSlice
 import com.rhythmx.app.ui.components.RhythmArtwork
@@ -91,25 +91,25 @@ import com.rhythmx.app.ui.components.formatTimeSec
 import com.rhythmx.app.ui.components.nothingMonoStyle
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
-import kotlin.math.PI
-import kotlin.math.cos
-import kotlin.math.sin
+import kotlin.math.abs
 
-// Couture Obsidian & 24K Champagne Gold Palette
-private val StudioObsidian = Color(0xFF050208)
-private val StudioWineCard = Color(0xEA120810)
-private val StudioGold = Color(0xFFE8C56E)
-private val StudioIvoryGold = Color(0xFFFBF0C9)
-private val StudioRose = Color(0xFFE11D48)
-private val StudioPlum = Color(0xFF4C1D3D)
-private val StudioHairline = Color(0x3DE8C56E)
+// Minimalist Quiet-Luxury Clean Banner Palette
+private val VelvetObsidian = Color(0xFF08080A)
+private val SheetObsidian = Color(0xFF111115)
+private val WarmIvory = Color(0xFFFAF6EE)
+private val ChampagneGold = Color(0xFFDFC487)
+private val SoftRoseDot = Color(0xFFE0647A)
+private val HairlineWhite = Color(0x1CFFFFFF)
+private val HairlineGold = Color(0x52DFC487)
 
 /**
- * RhythmX Couture Sing Studio:
- * - 3-way instant audio mode (`Tune Only` 100% center-vocal cut · `Guide` light vocals · `No Audio` silent lyrics)
- * - Soft top/bottom vignette teleprompter with animated Champagne Gold → Velvet Rose lyric fill wipe
- * - Subtle 4-dot count-in indicator, live GPU harmonic waveform ribbon, and refined studio console deck.
+ * RhythmX Minimalist Clean-Banner Sing Studio:
+ * - Full-bleed top album banner dissolving seamlessly into pure Velvet Obsidian
+ * - True studio instrumental/karaoke playback (`Tune`) · clean `Original` guide · pure `Silent` teleprompter
+ * - Seamless `DstIn` alpha-masked floating lyrics (no harsh rectangular gradient boxes)
+ * - Open-air minimalist seekbar & transport deck, with tuning switcher & studio tweaks inside a clean sheet.
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun KaraokeStudioScreen(
   playback: PlaybackSlice,
@@ -123,6 +123,8 @@ fun KaraokeStudioScreen(
   onSkipNext: () -> Unit,
   onSeekToMs: (Long) -> Unit,
   onSetKaraokeMode: (KaraokeMode) -> Unit,
+  onSelectKaraokeTrack: (SongDto) -> Unit,
+  onSelectDspFallback: () -> Unit,
   onSetVocalCut: (Float) -> Unit,
   onToggleBassPreserve: () -> Unit,
   onSetPlaybackSpeed: (Float) -> Unit,
@@ -135,13 +137,7 @@ fun KaraokeStudioScreen(
 ) {
   val song = playback.currentSong
   val listState = rememberLazyListState()
-  val inf = rememberInfiniteTransition(label = "couture_aura")
-  val auraPhase by inf.animateFloat(
-    initialValue = 0f,
-    targetValue = (2f * PI).toFloat(),
-    animationSpec = infiniteRepeatable(tween(9000, easing = LinearEasing), RepeatMode.Restart),
-    label = "couture_aura_phase",
-  )
+  var showControlsSheet by remember { mutableStateOf(false) }
 
   var sampledPosMs by remember { mutableLongStateOf(0L) }
   var sampledDurMs by remember { mutableLongStateOf(0L) }
@@ -163,7 +159,7 @@ fun KaraokeStudioScreen(
 
   LaunchedEffect(activeIdx, hasSynced) {
     if (hasSynced && activeIdx >= 0 && activeIdx < lyrics.size) {
-      listState.animateScrollToItem(index = activeIdx, scrollOffset = -200)
+      listState.animateScrollToItem(index = activeIdx, scrollOffset = -210)
     }
   }
 
@@ -178,179 +174,229 @@ fun KaraokeStudioScreen(
 
   val firstLineSec = lyrics.firstOrNull { it.timeSec >= 0.0 }?.timeSec ?: -1.0
   val secondsToStart = if (hasSynced && activeIdx < 0 && firstLineSec > 0.0) firstLineSec - effectiveSec else -1.0
-  val displayedCutPercent = when (playback.karaokeMode) {
-    KaraokeMode.MUTE -> 100
-    else -> if (playback.karaokeEnabled) (playback.karaokeVocalCut * 100).toInt() else 0
+
+  val eyebrowLabel = when (playback.karaokeSourceType) {
+    KaraokeSourceType.SEARCHING -> "FINDING STUDIO TUNING"
+    KaraokeSourceType.INSTRUMENTAL -> playback.karaokeLabel.ifBlank { "STUDIO INSTRUMENTAL" }.uppercase()
+    KaraokeSourceType.DSP_FALLBACK -> playback.karaokeLabel.ifBlank { "VOCAL FILTER" }.uppercase()
+    KaraokeSourceType.GUIDE -> "ORIGINAL GUIDE"
+    KaraokeSourceType.MUTE -> "SILENT TELEPROMPTER"
+  }
+  val eyebrowDotColor = when (playback.karaokeSourceType) {
+    KaraokeSourceType.INSTRUMENTAL -> ChampagneGold
+    KaraokeSourceType.SEARCHING -> ChampagneGold.copy(alpha = 0.7f)
+    KaraokeSourceType.MUTE -> SoftRoseDot
+    KaraokeSourceType.DSP_FALLBACK -> WarmIvory.copy(alpha = 0.55f)
+    KaraokeSourceType.GUIDE -> WarmIvory.copy(alpha = 0.78f)
   }
 
-  Box(modifier = Modifier.fillMaxSize().background(StudioObsidian)) {
-    // Soft Velvet Obsidian + Champagne Gold Ambient Depth
-    Canvas(modifier = Modifier.fillMaxSize()) {
-      drawRect(
-        brush = Brush.verticalGradient(
-          listOf(Color(0xFF1A0814), Color(0xFF0A030B), StudioObsidian),
-        ),
-      )
-      val c1 = Offset(size.width * (0.22f + 0.12f * cos(auraPhase)), size.height * 0.18f)
-      val c2 = Offset(size.width * (0.82f - 0.10f * sin(auraPhase)), size.height * 0.42f)
-      val c3 = Offset(size.width * 0.50f, size.height * (0.82f + 0.04f * cos(auraPhase)))
-      drawCircle(Brush.radialGradient(listOf(StudioRose.copy(alpha = 0.24f), Color.Transparent), c1, size.width * 0.9f), size.width * 0.9f, c1)
-      drawCircle(Brush.radialGradient(listOf(StudioGold.copy(alpha = 0.16f), Color.Transparent), c2, size.width * 0.8f), size.width * 0.8f, c2)
-      drawCircle(Brush.radialGradient(listOf(StudioPlum.copy(alpha = 0.38f), Color.Transparent), c3, size.width * 0.95f), size.width * 0.95f, c3)
-    }
-
-    if (song != null) {
-      RhythmArtwork(
-        imageUrl = resolveUrl(song.imageUrl),
-        title = song.cleanTitle,
-        artistHint = song.resolvedArtist,
-        accentColor = StudioGold,
-        modifier = Modifier.fillMaxSize().graphicsLayer { alpha = 0.08f },
-      )
-    }
-
-    Column(
-      modifier = Modifier
-        .fillMaxSize()
-        .statusBarsPadding()
-        .navigationBarsPadding()
-        .padding(horizontal = 18.dp),
-      verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-      // Minimal Luxury Header
-      Row(
-        modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
+  Box(modifier = Modifier.fillMaxSize().background(VelvetObsidian)) {
+    Column(modifier = Modifier.fillMaxSize()) {
+      // 1. Clean Seamless Editorial Banner Header
+      Box(
+        modifier = Modifier
+          .fillMaxWidth()
+          .height(252.dp),
       ) {
+        if (song != null) {
+          RhythmArtwork(
+            imageUrl = resolveUrl(song.imageUrl),
+            title = song.cleanTitle,
+            artistHint = song.resolvedArtist,
+            accentColor = ChampagneGold,
+            decodeSizePx = 900,
+            modifier = Modifier.fillMaxSize(),
+          )
+        }
+        // Silky multi-stop dissolve into pure Velvet Obsidian (zero hard horizontal edge)
         Box(
           modifier = Modifier
-            .size(38.dp)
-            .clip(CircleShape)
-            .background(Color.White.copy(alpha = 0.06f))
-            .border(0.75.dp, Color.White.copy(alpha = 0.16f), CircleShape)
-            .clickable(onClick = onDismiss),
-          contentAlignment = Alignment.Center,
-        ) {
-          Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = "Close Sing Studio", tint = StudioIvoryGold)
-        }
+            .fillMaxSize()
+            .background(
+              Brush.verticalGradient(
+                colorStops = arrayOf(
+                  0.00f to VelvetObsidian.copy(alpha = 0.58f),
+                  0.28f to VelvetObsidian.copy(alpha = 0.16f),
+                  0.58f to VelvetObsidian.copy(alpha = 0.62f),
+                  0.84f to VelvetObsidian.copy(alpha = 0.94f),
+                  1.00f to VelvetObsidian,
+                ),
+              ),
+            ),
+        )
 
+        // Minimal floating chrome buttons
         Row(
           modifier = Modifier
-            .clip(CircleShape)
-            .background(Color.Black.copy(alpha = 0.42f))
-            .border(0.8.dp, StudioHairline, CircleShape)
-            .padding(horizontal = 14.dp, vertical = 6.dp),
+            .fillMaxWidth()
+            .statusBarsPadding()
+            .padding(horizontal = 18.dp, vertical = 10.dp),
+          horizontalArrangement = Arrangement.SpaceBetween,
           verticalAlignment = Alignment.CenterVertically,
-          horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-          Icon(Icons.Rounded.Mic, contentDescription = null, tint = StudioGold, modifier = Modifier.size(13.dp))
-          Text("RHYTHMX · SING", color = StudioIvoryGold, fontSize = 10.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 2.sp)
+          Box(
+            modifier = Modifier
+              .size(36.dp)
+              .clip(CircleShape)
+              .background(Color.Black.copy(alpha = 0.34f))
+              .border(0.6.dp, Color.White.copy(alpha = 0.18f), CircleShape)
+              .clickable(onClick = onDismiss),
+            contentAlignment = Alignment.Center,
+          ) {
+            Icon(
+              Icons.Rounded.KeyboardArrowDown,
+              contentDescription = "Close Sing Studio",
+              tint = WarmIvory,
+              modifier = Modifier.size(22.dp),
+            )
+          }
+
+          Box(
+            modifier = Modifier
+              .size(36.dp)
+              .clip(CircleShape)
+              .background(Color.Black.copy(alpha = 0.34f))
+              .border(0.6.dp, Color.White.copy(alpha = 0.18f), CircleShape)
+              .clickable { if (song != null) onShareCard(song) },
+            contentAlignment = Alignment.Center,
+          ) {
+            Icon(
+              Icons.Rounded.Share,
+              contentDescription = "Share Card",
+              tint = WarmIvory,
+              modifier = Modifier.size(16.dp),
+            )
+          }
         }
 
-        Box(
-          modifier = Modifier
-            .size(38.dp)
-            .clip(CircleShape)
-            .background(Color.White.copy(alpha = 0.06f))
-            .border(0.75.dp, Color.White.copy(alpha = 0.16f), CircleShape)
-            .clickable { if (song != null) onShareCard(song) },
-          contentAlignment = Alignment.Center,
-        ) {
-          Icon(Icons.Rounded.Share, contentDescription = "Share Card", tint = StudioIvoryGold, modifier = Modifier.size(17.dp))
+        // Editorial Banner Title + Tappable Tuning Status Eyebrow
+        if (song != null) {
+          Column(
+            modifier = Modifier
+              .align(Alignment.BottomStart)
+              .fillMaxWidth()
+              .padding(horizontal = 24.dp, vertical = 4.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+          ) {
+            Row(
+              modifier = Modifier
+                .clip(CircleShape)
+                .clickable { showControlsSheet = true }
+                .padding(vertical = 2.dp),
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(7.dp),
+            ) {
+              if (playback.karaokeIsSearching) {
+                CircularProgressIndicator(
+                  color = ChampagneGold,
+                  strokeWidth = 1.5.dp,
+                  modifier = Modifier.size(9.dp),
+                )
+              } else {
+                Box(
+                  modifier = Modifier
+                    .size(6.dp)
+                    .clip(CircleShape)
+                    .background(eyebrowDotColor),
+                )
+              }
+              Text(
+                text = eyebrowLabel,
+                color = if (playback.karaokeSourceType == KaraokeSourceType.INSTRUMENTAL) ChampagneGold else WarmIvory.copy(alpha = 0.72f),
+                fontSize = 10.sp,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 1.6.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+              )
+              if (playback.karaokeCandidates.size > 1) {
+                Icon(
+                  Icons.Rounded.KeyboardArrowDown,
+                  contentDescription = "Switch tuning version",
+                  tint = ChampagneGold.copy(alpha = 0.8f),
+                  modifier = Modifier.size(13.dp),
+                )
+              }
+            }
+
+            Text(
+              text = song.cleanTitle,
+              color = WarmIvory,
+              fontSize = 24.sp,
+              fontWeight = FontWeight.ExtraBold,
+              letterSpacing = (-0.4).sp,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+              text = song.resolvedArtist,
+              color = WarmIvory.copy(alpha = 0.62f),
+              fontSize = 13.sp,
+              fontWeight = FontWeight.Medium,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
+            )
+          }
         }
       }
 
-      // 3-Way Audio Mode Segmented Pill: TUNE ONLY | GUIDE | NO AUDIO
+      Spacer(modifier = Modifier.height(14.dp))
+
+      // 2. Quiet Hairline 3-Mode Bar (Tune | Original | Silent)
       Row(
         modifier = Modifier
           .fillMaxWidth()
+          .padding(horizontal = 24.dp)
+          .height(38.dp)
           .clip(CircleShape)
-          .background(Color.White.copy(alpha = 0.06f))
-          .border(0.75.dp, StudioHairline, CircleShape)
-          .padding(4.dp),
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
+          .background(Color.White.copy(alpha = 0.04f))
+          .border(0.6.dp, HairlineWhite, CircleShape)
+          .padding(3.dp),
+        horizontalArrangement = Arrangement.spacedBy(3.dp),
       ) {
-        val options = listOf(
-          Triple(KaraokeMode.TUNE, "Tune Only", Icons.Rounded.GraphicEq),
-          Triple(KaraokeMode.GUIDE, "Guide", Icons.AutoMirrored.Rounded.VolumeUp),
-          Triple(KaraokeMode.MUTE, "No Audio", Icons.AutoMirrored.Rounded.VolumeOff),
+        val modes = listOf(
+          Triple(KaraokeMode.TUNE, "Tune", Icons.Rounded.GraphicEq),
+          Triple(KaraokeMode.GUIDE, "Original", Icons.Rounded.Mic),
+          Triple(KaraokeMode.MUTE, "Silent", Icons.AutoMirrored.Rounded.VolumeOff),
         )
-        options.forEach { (mode, label, icon) ->
+        modes.forEach { (mode, label, icon) ->
           val active = playback.karaokeMode == mode
           Box(
             modifier = Modifier
               .weight(1f)
+              .fillMaxSize()
               .clip(CircleShape)
-              .background(
-                if (active) Brush.horizontalGradient(listOf(StudioGold, Color(0xFFD4A24B)))
-                else Brush.horizontalGradient(listOf(Color.Transparent, Color.Transparent)),
+              .background(if (active) ChampagneGold.copy(alpha = 0.16f) else Color.Transparent)
+              .then(
+                if (active) Modifier.border(0.75.dp, HairlineGold, CircleShape)
+                else Modifier,
               )
-              .clickable { onSetKaraokeMode(mode) }
-              .padding(vertical = 8.dp),
+              .clickable { onSetKaraokeMode(mode) },
             contentAlignment = Alignment.Center,
           ) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-              Icon(icon, contentDescription = null, tint = if (active) Color(0xFF14070B) else StudioIvoryGold.copy(alpha = 0.72f), modifier = Modifier.size(14.dp))
+            Row(
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(5.dp),
+            ) {
+              Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = if (active) ChampagneGold else WarmIvory.copy(alpha = 0.48f),
+                modifier = Modifier.size(13.dp),
+              )
               Text(
-                label,
-                color = if (active) Color(0xFF14070B) else StudioIvoryGold.copy(alpha = 0.78f),
-                fontSize = 11.sp,
-                fontWeight = if (active) FontWeight.Black else FontWeight.SemiBold,
+                text = label,
+                color = if (active) WarmIvory else WarmIvory.copy(alpha = 0.54f),
+                fontSize = 11.5.sp,
+                fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                letterSpacing = 0.2.sp,
               )
             }
           }
         }
       }
 
-      // Elevated Song Plaque + Compact Timing Nudge
-      if (song != null) {
-        Row(
-          modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(20.dp))
-            .background(Color.White.copy(alpha = 0.04f))
-            .border(0.75.dp, Color.White.copy(alpha = 0.09f), RoundedCornerShape(20.dp))
-            .padding(horizontal = 12.dp, vertical = 9.dp),
-          verticalAlignment = Alignment.CenterVertically,
-          horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-          Box(
-            modifier = Modifier
-              .size(44.dp)
-              .clip(RoundedCornerShape(12.dp))
-              .border(0.8.dp, StudioHairline, RoundedCornerShape(12.dp)),
-          ) {
-            RhythmArtwork(
-              imageUrl = resolveUrl(song.imageUrl),
-              title = song.cleanTitle,
-              artistHint = song.resolvedArtist,
-              accentColor = StudioGold,
-              decodeSizePx = 160,
-              modifier = Modifier.fillMaxSize(),
-            )
-          }
-          Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
-            Text(song.cleanTitle, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(song.resolvedArtist, color = StudioGold.copy(alpha = 0.85f), fontSize = 11.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-          }
-          Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            listOf("-0.5" to { onAdjustLyricOffset(-500L) }, "Sync" to onResyncLyrics, "+0.5" to { onAdjustLyricOffset(500L) }).forEach { (lbl, fn) ->
-              Box(
-                modifier = Modifier
-                  .clip(CircleShape)
-                  .background(Color.White.copy(alpha = 0.07f))
-                  .clickable(onClick = fn)
-                  .padding(horizontal = 8.dp, vertical = 5.dp),
-              ) {
-                Text(lbl, color = StudioIvoryGold.copy(alpha = 0.88f), fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
-              }
-            }
-          }
-        }
-      }
-
-      // 4-Dot Champagne Beat Count-In
+      // Subtle 4-dot count-in indicator during intro silence
       if (secondsToStart in 0.0..6.0) {
         val lit = when {
           secondsToStart <= 0.8 -> 4
@@ -359,256 +405,182 @@ fun KaraokeStudioScreen(
           else -> 1
         }
         Row(
-          modifier = Modifier.fillMaxWidth(),
+          modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 12.dp),
           horizontalArrangement = Arrangement.Center,
           verticalAlignment = Alignment.CenterVertically,
         ) {
-          Text("BEGIN IN  ", color = StudioGold, fontSize = 9.sp, fontWeight = FontWeight.Black, letterSpacing = 2.sp)
+          Text(
+            "BEGIN IN  ",
+            color = ChampagneGold.copy(alpha = 0.78f),
+            fontSize = 9.sp,
+            fontWeight = FontWeight.Bold,
+            letterSpacing = 2.sp,
+          )
           for (d in 1..4) {
             Box(
               modifier = Modifier
                 .padding(horizontal = 4.dp)
-                .size(if (d <= lit) 9.dp else 6.dp)
+                .size(if (d <= lit) 7.dp else 5.dp)
                 .clip(CircleShape)
-                .background(if (d <= lit) StudioIvoryGold else Color.White.copy(alpha = 0.18f)),
+                .background(if (d <= lit) ChampagneGold else WarmIvory.copy(alpha = 0.16f)),
             )
           }
         }
       }
 
-      // Cinema Teleprompter Stage with Top/Bottom Fade Masks
+      // 3. Seamless Alpha-Masked Floating Teleprompter Lyrics (zero black rectangle seams)
       Box(
         modifier = Modifier
           .weight(1f)
-          .fillMaxWidth(),
+          .fillMaxWidth()
+          .padding(horizontal = 24.dp),
         contentAlignment = Alignment.Center,
       ) {
         when {
-          lyricsInsights.isLoadingLyrics -> Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            CircularProgressIndicator(color = StudioGold, strokeWidth = 2.dp)
-            Text("Curating synced lyrics…", color = StudioIvoryGold.copy(alpha = 0.72f), fontSize = 13.sp)
+          lyricsInsights.isLoadingLyrics -> Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+          ) {
+            CircularProgressIndicator(color = ChampagneGold, strokeWidth = 1.8.dp, modifier = Modifier.size(28.dp))
+            Text(
+              "Preparing synced lyrics…",
+              color = WarmIvory.copy(alpha = 0.56f),
+              fontSize = 12.5.sp,
+              letterSpacing = 0.3.sp,
+            )
           }
 
           lyrics.isEmpty() -> Column(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(10.dp),
-            modifier = Modifier
-              .fillMaxWidth()
-              .clip(RoundedCornerShape(26.dp))
-              .background(Color.White.copy(alpha = 0.04f))
-              .border(0.75.dp, StudioHairline, RoundedCornerShape(26.dp))
-              .padding(26.dp),
+            modifier = Modifier.padding(horizontal = 16.dp),
           ) {
-            Icon(Icons.Rounded.Mic, contentDescription = null, tint = StudioGold, modifier = Modifier.size(34.dp))
+            Icon(
+              Icons.Rounded.Mic,
+              contentDescription = null,
+              tint = ChampagneGold.copy(alpha = 0.78f),
+              modifier = Modifier.size(28.dp),
+            )
             Text(
-              if (playback.karaokeMode == KaraokeMode.MUTE) "Silent Stage Ready" else "Instrumental Tune Active",
-              color = StudioIvoryGold,
+              text = when (playback.karaokeSourceType) {
+                KaraokeSourceType.INSTRUMENTAL -> "Studio Instrumental Ready"
+                KaraokeSourceType.MUTE -> "Silent Stage Ready"
+                else -> "Ready to Sing"
+              },
+              color = WarmIvory,
               fontSize = 19.sp,
               fontWeight = FontWeight.Bold,
             )
             Text(
-              "No synced lyrics are available for this track yet. Sing freely or switch tracks.",
-              color = Color.White.copy(alpha = 0.62f),
-              fontSize = 12.sp,
+              "No synced lyrics are available for this track yet.",
+              color = WarmIvory.copy(alpha = 0.48f),
+              fontSize = 12.5.sp,
               textAlign = TextAlign.Center,
             )
           }
 
-          else -> Box(modifier = Modifier.fillMaxSize()) {
-            LazyColumn(
-              state = listState,
-              contentPadding = PaddingValues(top = 60.dp, bottom = 92.dp),
-              verticalArrangement = Arrangement.spacedBy(20.dp),
-              modifier = Modifier.fillMaxSize(),
-            ) {
-              itemsIndexed(
-                items = lyrics,
-                key = { idx, line -> "${idx}_${line.timeSec}_${line.text.hashCode()}" },
-              ) { idx, line ->
-                val isCurrent = hasSynced && idx == activeIdx
-                val isPast = hasSynced && activeIdx >= 0 && idx < activeIdx
-                val alpha = when {
-                  !hasSynced -> 0.88f
-                  isCurrent -> 1f
-                  isPast -> 0.20f
-                  idx == activeIdx + 1 -> 0.54f
-                  else -> 0.30f
-                }
-                Box(
-                  modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(14.dp))
-                    .clickable(enabled = hasSynced && line.timeSec >= 0.0) {
-                      val ms = ((line.timeSec * 1000.0).toLong() - lyricsInsights.lyricOffsetMs).coerceAtLeast(0L)
-                      onSeekToMs(ms)
-                    }
-                    .padding(horizontal = 8.dp, vertical = 4.dp),
-                ) {
-                  if (isCurrent) {
-                    Text(
-                      text = line.text,
-                      color = Color.White,
-                      fontSize = 31.sp,
-                      lineHeight = 39.sp,
-                      fontWeight = FontWeight.Black,
-                      textAlign = TextAlign.Center,
-                      modifier = Modifier
-                        .fillMaxWidth()
-                        .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
-                        .drawWithContent {
-                          drawContent()
-                          val wipeW = (size.width * lineFill).coerceIn(0f, size.width)
-                          drawRect(
-                            brush = Brush.horizontalGradient(listOf(StudioIvoryGold, StudioGold, StudioRose)),
-                            size = Size(wipeW, size.height),
-                            blendMode = BlendMode.SrcAtop,
-                          )
-                        },
-                    )
-                  } else {
-                    Text(
-                      text = line.text,
-                      color = Color.White.copy(alpha = alpha),
-                      fontSize = if (hasSynced && idx == activeIdx + 1) 21.sp else 18.sp,
-                      lineHeight = 27.sp,
-                      fontWeight = if (hasSynced && idx == activeIdx + 1) FontWeight.Bold else FontWeight.Medium,
-                      textAlign = TextAlign.Center,
-                      modifier = Modifier.fillMaxWidth(),
-                    )
+          else -> LazyColumn(
+            state = listState,
+            contentPadding = PaddingValues(top = 68.dp, bottom = 92.dp),
+            verticalArrangement = Arrangement.spacedBy(24.dp),
+            modifier = Modifier
+              .fillMaxSize()
+              .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
+              .drawWithContent {
+                drawContent()
+                drawRect(
+                  brush = Brush.verticalGradient(
+                    colorStops = arrayOf(
+                      0.00f to Color.Transparent,
+                      0.14f to Color.Black,
+                      0.84f to Color.Black,
+                      1.00f to Color.Transparent,
+                    ),
+                  ),
+                  blendMode = BlendMode.DstIn,
+                )
+              },
+          ) {
+            itemsIndexed(
+              items = lyrics,
+              key = { idx, line -> "${idx}_${line.timeSec}_${line.text.hashCode()}" },
+            ) { idx, line ->
+              val isCurrent = hasSynced && idx == activeIdx
+              val isPast = hasSynced && activeIdx >= 0 && idx < activeIdx
+              val alpha = when {
+                !hasSynced -> 0.86f
+                isCurrent -> 1f
+                isPast -> 0.16f
+                idx == activeIdx + 1 -> 0.50f
+                else -> 0.24f
+              }
+              Box(
+                modifier = Modifier
+                  .fillMaxWidth()
+                  .clip(RoundedCornerShape(12.dp))
+                  .clickable(enabled = hasSynced && line.timeSec >= 0.0) {
+                    val ms = ((line.timeSec * 1000.0).toLong() - lyricsInsights.lyricOffsetMs).coerceAtLeast(0L)
+                    onSeekToMs(ms)
                   }
+                  .padding(horizontal = 4.dp, vertical = 2.dp),
+              ) {
+                if (isCurrent) {
+                  Text(
+                    text = line.text,
+                    color = WarmIvory,
+                    fontSize = 28.sp,
+                    lineHeight = 36.sp,
+                    fontWeight = FontWeight.Bold,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier
+                      .fillMaxWidth()
+                      .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
+                      .drawWithContent {
+                        drawContent()
+                        val wipeW = (size.width * lineFill).coerceIn(0f, size.width)
+                        drawRect(
+                          brush = Brush.horizontalGradient(listOf(ChampagneGold, Color(0xFFF3DFAA))),
+                          size = Size(wipeW, size.height),
+                          blendMode = BlendMode.SrcAtop,
+                        )
+                      },
+                  )
+                } else {
+                  Text(
+                    text = line.text,
+                    color = WarmIvory.copy(alpha = alpha),
+                    fontSize = if (hasSynced && idx == activeIdx + 1) 19.sp else 17.sp,
+                    lineHeight = 25.sp,
+                    fontWeight = if (hasSynced && idx == activeIdx + 1) FontWeight.SemiBold else FontWeight.Medium,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth(),
+                  )
                 }
               }
             }
-
-            // Soft vignette fades top & bottom for cinema legibility
-            Box(
-              modifier = Modifier
-                .fillMaxWidth()
-                .height(38.dp)
-                .align(Alignment.TopCenter)
-                .background(Brush.verticalGradient(listOf(StudioObsidian.copy(alpha = 0.72f), Color.Transparent))),
-            )
-            Box(
-              modifier = Modifier
-                .fillMaxWidth()
-                .height(42.dp)
-                .align(Alignment.BottomCenter)
-                .background(Brush.verticalGradient(listOf(Color.Transparent, StudioObsidian.copy(alpha = 0.76f)))),
-            )
           }
         }
       }
 
-      // Slim Gold Harmonic Ribbon
-      CoutureWaveformRibbon(
-        isPlaying = playback.isPlaying && playback.karaokeMode != KaraokeMode.MUTE,
-        modifier = Modifier.fillMaxWidth().height(26.dp),
-      )
-
-      // Luxury Obsidian Studio Console Deck
+      // 4. Open-Air Minimalist Transport Footer (no heavy bordered card)
       Column(
         modifier = Modifier
           .fillMaxWidth()
-          .padding(bottom = 10.dp)
-          .clip(RoundedCornerShape(30.dp))
-          .background(StudioWineCard)
-          .border(0.85.dp, Brush.linearGradient(listOf(StudioGold.copy(alpha = 0.6f), StudioRose.copy(alpha = 0.35f))), RoundedCornerShape(30.dp))
-          .padding(horizontal = 18.dp, vertical = 14.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+          .navigationBarsPadding()
+          .padding(horizontal = 26.dp)
+          .padding(top = 6.dp, bottom = 18.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
       ) {
-        Row(
-          modifier = Modifier.fillMaxWidth(),
-          horizontalArrangement = Arrangement.SpaceBetween,
-          verticalAlignment = Alignment.CenterVertically,
-        ) {
-          Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(
-              if (playback.karaokeMode == KaraokeMode.MUTE) "SONG MUTED" else "VOCAL CUT",
-              color = StudioGold,
-              fontSize = 10.sp,
-              fontWeight = FontWeight.Black,
-              letterSpacing = 1.6.sp,
-            )
-            Surface(shape = CircleShape, color = Color.White.copy(alpha = 0.08f)) {
-              Text("$displayedCutPercent%", style = nothingMonoStyle(10.sp, StudioIvoryGold), modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp))
-            }
-          }
-          Surface(
-            shape = CircleShape,
-            color = if (playback.karaokeBassPreserve) StudioGold.copy(alpha = 0.16f) else Color.White.copy(alpha = 0.05f),
-            border = BorderStroke(0.75.dp, if (playback.karaokeBassPreserve) StudioGold.copy(alpha = 0.8f) else Color.White.copy(alpha = 0.18f)),
-            modifier = Modifier.clip(CircleShape).clickable(onClick = onToggleBassPreserve),
-          ) {
-            Text(
-              if (playback.karaokeBassPreserve) "Bass Lock ON" else "Bass Lock OFF",
-              color = if (playback.karaokeBassPreserve) StudioIvoryGold else Color.White.copy(alpha = 0.6f),
-              fontSize = 10.sp,
-              fontWeight = FontWeight.Bold,
-              modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-            )
-          }
-        }
-
-        Slider(
-          value = if (playback.karaokeMode == KaraokeMode.MUTE) 1f else if (playback.karaokeEnabled) playback.karaokeVocalCut else 0f,
-          onValueChange = onSetVocalCut,
-          valueRange = 0f..1f,
-          colors = SliderDefaults.colors(
-            thumbColor = StudioIvoryGold,
-            activeTrackColor = StudioGold,
-            inactiveTrackColor = Color.White.copy(alpha = 0.14f),
-          ),
-          modifier = Modifier.height(20.dp),
-        )
-
-        Row(
-          modifier = Modifier.fillMaxWidth(),
-          horizontalArrangement = Arrangement.SpaceBetween,
-          verticalAlignment = Alignment.CenterVertically,
-        ) {
-          Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-            listOf(0.85f to "0.85×", 1.0f to "1×", 1.1f to "1.1×").forEach { (spd, lbl) ->
-              val sel = kotlin.math.abs(playback.playbackSpeed - spd) < 0.04f
-              Box(
-                modifier = Modifier
-                  .clip(CircleShape)
-                  .background(if (sel) StudioIvoryGold else Color.White.copy(alpha = 0.07f))
-                  .clickable { onSetPlaybackSpeed(spd) }
-                  .padding(horizontal = 9.dp, vertical = 5.dp),
-              ) {
-                Text(lbl, color = if (sel) Color(0xFF14070B) else Color.White.copy(alpha = 0.8f), fontSize = 10.sp, fontWeight = FontWeight.Bold)
-              }
-            }
-          }
-          Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            listOf(
-              ProgenitorReverbPreset.OFF.name to "Dry",
-              ProgenitorReverbPreset.STUDIO.name to "Studio",
-              ProgenitorReverbPreset.HALL.name to "Hall",
-              ProgenitorReverbPreset.ARENA.name to "Arena",
-            ).forEach { (preset, lbl) ->
-              val sel = audioSettings.reverbPreset == preset
-              Box(
-                modifier = Modifier
-                  .clip(CircleShape)
-                  .background(if (sel) StudioRose else Color.White.copy(alpha = 0.07f))
-                  .clickable { onSetReverbPreset(preset) }
-                  .padding(horizontal = 8.dp, vertical = 5.dp),
-              ) {
-                Text(lbl, color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold)
-              }
-            }
-          }
-        }
-
-        // Ultra-Thin Champagne Progress Track
         val progress = if (sampledDurMs > 0L) (sampledPosMs.toFloat() / sampledDurMs.toFloat()).coerceIn(0f, 1f) else 0f
         var dragRatio by remember { mutableFloatStateOf(-1f) }
         val shown = if (dragRatio >= 0f) dragRatio else progress
+
         Box(
           modifier = Modifier
             .fillMaxWidth()
-            .height(18.dp)
+            .height(22.dp)
             .pointerInput(sampledDurMs) {
               detectTapGestures { offset ->
                 if (sampledDurMs > 0L) {
@@ -635,64 +607,88 @@ fun KaraokeStudioScreen(
           Canvas(modifier = Modifier.fillMaxWidth().height(10.dp)) {
             val cy = size.height / 2f
             val tx = shown * size.width
-            drawLine(Color.White.copy(alpha = 0.16f), Offset(0f, cy), Offset(size.width, cy), 2.5.dp.toPx(), StrokeCap.Round)
+            drawLine(WarmIvory.copy(alpha = 0.14f), Offset(0f, cy), Offset(size.width, cy), 2.dp.toPx(), StrokeCap.Round)
             drawLine(
-              Brush.horizontalGradient(listOf(StudioIvoryGold, StudioGold, StudioRose)),
+              Brush.horizontalGradient(listOf(ChampagneGold, WarmIvory)),
               Offset(0f, cy),
               Offset(tx, cy),
-              2.5.dp.toPx(),
+              2.dp.toPx(),
               StrokeCap.Round,
             )
-            drawCircle(StudioIvoryGold, radius = 5.dp.toPx(), center = Offset(tx, cy))
+            drawCircle(WarmIvory, radius = 4.2.dp.toPx(), center = Offset(tx, cy))
           }
         }
 
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-          Text(formatTimeSec(sampledPosMs / 1000L), style = nothingMonoStyle(10.sp, StudioIvoryGold.copy(alpha = 0.7f)))
-          Text(
-            if (playback.karaokeMode == KaraokeMode.MUTE) "Silent teleprompter" else "Stereo vocal isolation",
-            color = Color.White.copy(alpha = 0.42f),
-            fontSize = 9.sp,
-          )
-          Text(formatTimeSec(sampledDurMs / 1000L), style = nothingMonoStyle(10.sp, StudioIvoryGold.copy(alpha = 0.7f)))
-        }
-
-        // Sculpted Transport Row
         Row(
           modifier = Modifier.fillMaxWidth(),
-          horizontalArrangement = Arrangement.SpaceEvenly,
+          horizontalArrangement = Arrangement.SpaceBetween,
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          Text(formatTimeSec(sampledPosMs / 1000L), style = nothingMonoStyle(10.sp, WarmIvory.copy(alpha = 0.46f)))
+          if (lyricsInsights.lyricOffsetMs != 0L) {
+            val sign = if (lyricsInsights.lyricOffsetMs > 0L) "+" else ""
+            Text(
+              "Sync $sign${lyricsInsights.lyricOffsetMs / 1000.0}s",
+              style = nothingMonoStyle(9.5.sp, ChampagneGold.copy(alpha = 0.85f)),
+            )
+          }
+          Text(formatTimeSec(sampledDurMs / 1000L), style = nothingMonoStyle(10.sp, WarmIvory.copy(alpha = 0.46f)))
+        }
+
+        Spacer(modifier = Modifier.height(4.dp))
+
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.SpaceBetween,
           verticalAlignment = Alignment.CenterVertically,
         ) {
           IconButton(onClick = onJumpToBestPart) {
-            Icon(Icons.Rounded.AutoAwesome, contentDescription = "Best Part", tint = StudioGold, modifier = Modifier.size(22.dp))
+            Icon(
+              Icons.Rounded.AutoAwesome,
+              contentDescription = "Jump to chorus",
+              tint = ChampagneGold.copy(alpha = 0.86f),
+              modifier = Modifier.size(21.dp),
+            )
           }
           IconButton(onClick = onSkipPrevious) {
-            Icon(Icons.Rounded.SkipPrevious, contentDescription = "Previous", tint = StudioIvoryGold, modifier = Modifier.size(30.dp))
+            Icon(
+              Icons.Rounded.SkipPrevious,
+              contentDescription = "Previous",
+              tint = WarmIvory,
+              modifier = Modifier.size(29.dp),
+            )
           }
           Box(
             modifier = Modifier
               .size(64.dp)
               .clip(CircleShape)
-              .background(Brush.linearGradient(listOf(StudioIvoryGold, StudioGold)))
-              .border(1.5.dp, StudioRose.copy(alpha = 0.55f), CircleShape)
+              .border(1.dp, ChampagneGold.copy(alpha = 0.35f), CircleShape)
+              .padding(3.dp)
+              .clip(CircleShape)
+              .background(WarmIvory)
               .clickable(onClick = onTogglePlayPause),
             contentAlignment = Alignment.Center,
           ) {
             Icon(
               imageVector = if (playback.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
               contentDescription = if (playback.isPlaying) "Pause" else "Play",
-              tint = Color(0xFF14070B),
-              modifier = Modifier.size(34.dp),
+              tint = VelvetObsidian,
+              modifier = Modifier.size(31.dp),
             )
           }
           IconButton(onClick = onSkipNext) {
-            Icon(Icons.Rounded.SkipNext, contentDescription = "Next", tint = StudioIvoryGold, modifier = Modifier.size(30.dp))
-          }
-          IconButton(onClick = { onSetKaraokeMode(if (playback.karaokeMode == KaraokeMode.MUTE) KaraokeMode.TUNE else KaraokeMode.MUTE) }) {
             Icon(
-              imageVector = if (playback.karaokeMode == KaraokeMode.MUTE) Icons.AutoMirrored.Rounded.VolumeOff else Icons.AutoMirrored.Rounded.VolumeUp,
-              contentDescription = "Toggle Song Audio",
-              tint = if (playback.karaokeMode == KaraokeMode.MUTE) StudioRose else StudioIvoryGold.copy(alpha = 0.85f),
+              Icons.Rounded.SkipNext,
+              contentDescription = "Next",
+              tint = WarmIvory,
+              modifier = Modifier.size(29.dp),
+            )
+          }
+          IconButton(onClick = { showControlsSheet = true }) {
+            Icon(
+              Icons.Rounded.Tune,
+              contentDescription = "Studio controls & tuning tracks",
+              tint = WarmIvory.copy(alpha = 0.84f),
               modifier = Modifier.size(21.dp),
             )
           }
@@ -700,56 +696,254 @@ fun KaraokeStudioScreen(
       }
     }
   }
-}
 
-@Composable
-private fun CoutureWaveformRibbon(
-  isPlaying: Boolean,
-  modifier: Modifier = Modifier,
-) {
-  val barsCount = 34
-  val display = remember { FloatArray(barsCount) { 0.08f } }
-  val fftScratch = remember { FloatArray(SpectrumAnd8DAudioProcessor.BAND_COUNT) }
-  var frameTick by remember { mutableLongStateOf(0L) }
+  if (showControlsSheet) {
+    ModalBottomSheet(
+      onDismissRequest = { showControlsSheet = false },
+      containerColor = SheetObsidian,
+      sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+    ) {
+      Column(
+        modifier = Modifier
+          .fillMaxWidth()
+          .verticalScroll(rememberScrollState())
+          .navigationBarsPadding()
+          .padding(horizontal = 22.dp)
+          .padding(bottom = 26.dp),
+        verticalArrangement = Arrangement.spacedBy(18.dp),
+      ) {
+        Text(
+          "Studio Controls",
+          color = WarmIvory,
+          fontSize = 18.sp,
+          fontWeight = FontWeight.Bold,
+          letterSpacing = (-0.2).sp,
+        )
 
-  LaunchedEffect(isPlaying) {
-    while (true) {
-      withFrameNanos {
-        val hasAudio = if (isPlaying) {
-          PlaybackService.audioProcessor.readTargetBandsAt(SystemClock.elapsedRealtimeNanos(), fftScratch)
-        } else {
-          false
-        }
-        for (i in 0 until barsCount) {
-          val target = if (hasAudio) {
-            val src = (i * 2).coerceIn(0, SpectrumAnd8DAudioProcessor.BAND_COUNT - 1)
-            fftScratch[src].coerceIn(0.06f, 1f)
+        // Tuning Version Switcher
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+          Text(
+            "TUNING SOURCE",
+            color = ChampagneGold,
+            fontSize = 10.sp,
+            fontWeight = FontWeight.Bold,
+            letterSpacing = 1.6.sp,
+          )
+
+          if (playback.karaokeIsSearching) {
+            Row(
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(10.dp),
+              modifier = Modifier.padding(vertical = 6.dp),
+            ) {
+              CircularProgressIndicator(color = ChampagneGold, strokeWidth = 1.6.dp, modifier = Modifier.size(16.dp))
+              Text("Searching studio instrumentals…", color = WarmIvory.copy(alpha = 0.65f), fontSize = 12.5.sp)
+            }
+          } else if (playback.karaokeCandidates.isEmpty()) {
+            Text(
+              "No studio instrumental found for this song. Using Vocal Filter fallback — or switch to Silent mode.",
+              color = WarmIvory.copy(alpha = 0.56f),
+              fontSize = 12.sp,
+              lineHeight = 17.sp,
+            )
           } else {
-            0.05f
+            playback.karaokeCandidates.forEach { cand ->
+              val isSelected = playback.karaokeSourceType == KaraokeSourceType.INSTRUMENTAL &&
+                playback.karaokeActiveTrack?.songKey == cand.songKey
+              Row(
+                modifier = Modifier
+                  .fillMaxWidth()
+                  .clip(RoundedCornerShape(14.dp))
+                  .background(if (isSelected) ChampagneGold.copy(alpha = 0.14f) else Color.White.copy(alpha = 0.04f))
+                  .border(
+                    width = if (isSelected) 0.8.dp else 0.5.dp,
+                    color = if (isSelected) HairlineGold else HairlineWhite,
+                    shape = RoundedCornerShape(14.dp),
+                  )
+                  .clickable {
+                    onSelectKaraokeTrack(cand)
+                    showControlsSheet = false
+                  }
+                  .padding(horizontal = 14.dp, vertical = 11.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+              ) {
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                  Text(
+                    KaraokeMatcher.describeTrack(cand),
+                    color = WarmIvory,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                  )
+                  val durLabel = if (cand.duration > 0.0) " · ${formatTimeSec(cand.duration.toLong())}" else ""
+                  Text(
+                    "${cand.resolvedArtist}$durLabel",
+                    color = WarmIvory.copy(alpha = 0.52f),
+                    fontSize = 11.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                  )
+                }
+                if (isSelected) {
+                  Spacer(modifier = Modifier.width(8.dp))
+                  Icon(Icons.Rounded.Check, contentDescription = "Selected", tint = ChampagneGold, modifier = Modifier.size(18.dp))
+                }
+              }
+            }
           }
-          display[i] = display[i] + (target - display[i]) * if (target > display[i]) 0.42f else 0.14f
-        }
-        frameTick++
-      }
-    }
-  }
 
-  Canvas(modifier = modifier) {
-    @Suppress("UNUSED_EXPRESSION") frameTick
-    val w = size.width
-    val h = size.height
-    val barW = (w / barsCount) * 0.46f
-    val gap = (w - barsCount * barW) / (barsCount - 1).coerceAtLeast(1)
-    val brush = Brush.horizontalGradient(listOf(StudioRose.copy(alpha = 0.65f), StudioGold, StudioIvoryGold, StudioGold, StudioRose.copy(alpha = 0.65f)))
-    for (i in 0 until barsCount) {
-      val bh = (h * display[i]).coerceAtLeast(2.5.dp.toPx())
-      val x = i * (barW + gap)
-      drawRoundRect(
-        brush = brush,
-        topLeft = Offset(x, (h - bh) / 2f),
-        size = Size(barW, bh),
-        cornerRadius = CornerRadius(barW / 2f, barW / 2f),
-      )
+          val dspSelected = playback.karaokeSourceType == KaraokeSourceType.DSP_FALLBACK
+          Row(
+            modifier = Modifier
+              .fillMaxWidth()
+              .clip(RoundedCornerShape(14.dp))
+              .background(if (dspSelected) ChampagneGold.copy(alpha = 0.14f) else Color.White.copy(alpha = 0.04f))
+              .border(
+                width = if (dspSelected) 0.8.dp else 0.5.dp,
+                color = if (dspSelected) HairlineGold else HairlineWhite,
+                shape = RoundedCornerShape(14.dp),
+              )
+              .clickable { onSelectDspFallback() }
+              .padding(horizontal = 14.dp, vertical = 11.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+          ) {
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+              Text("Vocal Filter (Original Audio)", color = WarmIvory, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+              Text("Removes center vocals + reverb band in real time", color = WarmIvory.copy(alpha = 0.50f), fontSize = 11.sp)
+            }
+            if (dspSelected) {
+              Icon(Icons.Rounded.Check, contentDescription = "Selected", tint = ChampagneGold, modifier = Modifier.size(18.dp))
+            }
+          }
+        }
+
+        if (playback.karaokeSourceType == KaraokeSourceType.DSP_FALLBACK) {
+          Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              horizontalArrangement = Arrangement.SpaceBetween,
+              verticalAlignment = Alignment.CenterVertically,
+            ) {
+              Text(
+                "VOCAL CUT · ${(playback.karaokeVocalCut * 100).toInt()}%",
+                color = ChampagneGold,
+                fontSize = 10.sp,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 1.5.sp,
+              )
+              Surface(
+                shape = CircleShape,
+                color = if (playback.karaokeBassPreserve) ChampagneGold.copy(alpha = 0.16f) else Color.White.copy(alpha = 0.05f),
+                border = BorderStroke(0.6.dp, if (playback.karaokeBassPreserve) HairlineGold else HairlineWhite),
+                modifier = Modifier.clip(CircleShape).clickable(onClick = onToggleBassPreserve),
+              ) {
+                Text(
+                  if (playback.karaokeBassPreserve) "Bass Lock ON" else "Bass Lock OFF",
+                  color = WarmIvory,
+                  fontSize = 10.sp,
+                  fontWeight = FontWeight.SemiBold,
+                  modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                )
+              }
+            }
+            Slider(
+              value = playback.karaokeVocalCut,
+              onValueChange = onSetVocalCut,
+              valueRange = 0f..1f,
+              colors = SliderDefaults.colors(
+                thumbColor = WarmIvory,
+                activeTrackColor = ChampagneGold,
+                inactiveTrackColor = Color.White.copy(alpha = 0.14f),
+              ),
+            )
+          }
+        }
+
+        HorizontalDivider(color = HairlineWhite, thickness = 0.6.dp)
+
+        // Lyric Sync Alignment
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+          Text(
+            "LYRIC TIMING",
+            color = ChampagneGold,
+            fontSize = 10.sp,
+            fontWeight = FontWeight.Bold,
+            letterSpacing = 1.6.sp,
+          )
+          Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf(
+              "-0.5s" to { onAdjustLyricOffset(-500L) },
+              "Reset Sync" to onResyncLyrics,
+              "+0.5s" to { onAdjustLyricOffset(500L) },
+            ).forEach { (label, fn) ->
+              Box(
+                modifier = Modifier
+                  .weight(1f)
+                  .clip(CircleShape)
+                  .background(Color.White.copy(alpha = 0.06f))
+                  .border(0.5.dp, HairlineWhite, CircleShape)
+                  .clickable(onClick = fn)
+                  .padding(vertical = 9.dp),
+                contentAlignment = Alignment.Center,
+              ) {
+                Text(label, color = WarmIvory, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+              }
+            }
+          }
+        }
+
+        // Tempo & Stage Echo
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+          Text(
+            "TEMPO & STAGE ECHO",
+            color = ChampagneGold,
+            fontSize = 10.sp,
+            fontWeight = FontWeight.Bold,
+            letterSpacing = 1.6.sp,
+          )
+          Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf(0.85f to "0.85×", 1.0f to "1×", 1.1f to "1.1×").forEach { (spd, lbl) ->
+              val sel = abs(playback.playbackSpeed - spd) < 0.04f
+              Box(
+                modifier = Modifier
+                  .weight(1f)
+                  .clip(CircleShape)
+                  .background(if (sel) WarmIvory else Color.White.copy(alpha = 0.06f))
+                  .clickable { onSetPlaybackSpeed(spd) }
+                  .padding(vertical = 8.dp),
+                contentAlignment = Alignment.Center,
+              ) {
+                Text(lbl, color = if (sel) VelvetObsidian else WarmIvory, fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
+              }
+            }
+          }
+          Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            listOf(
+              ProgenitorReverbPreset.OFF.name to "Dry",
+              ProgenitorReverbPreset.STUDIO.name to "Studio",
+              ProgenitorReverbPreset.HALL.name to "Hall",
+              ProgenitorReverbPreset.ARENA.name to "Arena",
+            ).forEach { (preset, lbl) ->
+              val sel = audioSettings.reverbPreset == preset
+              Box(
+                modifier = Modifier
+                  .weight(1f)
+                  .clip(CircleShape)
+                  .background(if (sel) ChampagneGold.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.06f))
+                  .then(if (sel) Modifier.border(0.75.dp, HairlineGold, CircleShape) else Modifier)
+                  .clickable { onSetReverbPreset(preset) }
+                  .padding(vertical = 8.dp),
+                contentAlignment = Alignment.Center,
+              ) {
+                Text(lbl, color = if (sel) WarmIvory else WarmIvory.copy(alpha = 0.72f), fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
+              }
+            }
+          }
+        }
+      }
     }
   }
 }
