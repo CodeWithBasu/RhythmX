@@ -57,6 +57,7 @@ import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Lyrics
+import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.People
@@ -164,6 +165,7 @@ fun ExpandedPlayerOverlay(
   onDownloadSong: (SongDto) -> Unit,
   onShareSong: (Activity, SongDto) -> Unit,
   onOpenShareCard: ((SongDto) -> Unit)? = null,
+  onOpenKaraokeStudio: (() -> Unit)? = null,
   onPlaySongFromUpNext: (SongDto, List<SongDto>) -> Unit,
   onOpenQueue: () -> Unit,
   onOpenSleep: () -> Unit,
@@ -588,8 +590,24 @@ fun ExpandedPlayerOverlay(
               }
             }
 
-            // Action Pills: Download + Split [Share | Heart Like]
+            // Action Pills: Sing Studio + Download + Split [Share | Heart Like]
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+              if (onOpenKaraokeStudio != null) {
+                Box(
+                  modifier = Modifier
+                    .height(40.dp)
+                    .clip(CircleShape)
+                    .background(Brush.horizontalGradient(listOf(Color(0xFFF5C451), Color(0xFFFF2E63))))
+                    .clickable(onClick = onOpenKaraokeStudio)
+                    .padding(horizontal = 12.dp),
+                  contentAlignment = Alignment.Center,
+                ) {
+                  Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Icon(Icons.Rounded.Mic, contentDescription = "Sing Along Studio", tint = Color(0xFF14060A), modifier = Modifier.size(16.dp))
+                    Text("Sing", color = Color(0xFF14060A), fontSize = 12.sp, fontWeight = FontWeight.Black)
+                  }
+                }
+              }
               val dlProgress = catalog.downloadingSongKeys[song.songKey.removePrefix("dl-")]
               val isDownloaded = catalog.downloadedSongs.any {
                 it.songKey == "dl-${song.songKey.removePrefix("dl-")}" || it.songKey == song.songKey
