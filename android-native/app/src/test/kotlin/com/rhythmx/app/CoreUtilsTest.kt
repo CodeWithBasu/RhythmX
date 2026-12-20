@@ -892,16 +892,44 @@ class CoreUtilsTest {
     }
 
     val (cIn, cOut) = runRms(1000.0, 0.5, 0.5)
-    assertTrue("Dead-center 1kHz vocal should drop >20dB, ratio=${cOut / cIn}", cOut / cIn < 0.10)
+    assertTrue("Dead-center 1kHz vocal should drop >30dB, ratio=${cOut / cIn}", cOut / cIn < 0.03)
+
+    val (sibIn, sibOut) = runRms(7000.0, 0.5, 0.5)
+    assertTrue("Dead-center 7kHz vocal sibilance should drop >26dB, ratio=${sibOut / sibIn}", sibOut / sibIn < 0.05)
 
     val (oIn, oOut) = runRms(1000.0, 0.72, 0.48)
-    assertTrue("Off-center 1kHz vocal should drop >14dB, ratio=${oOut / oIn}", oOut / oIn < 0.20)
+    assertTrue("Off-center 1kHz vocal should drop >18dB, ratio=${oOut / oIn}", oOut / oIn < 0.12)
 
     val (sIn, sOut) = runRms(1000.0, 0.5, -0.5)
     assertTrue("Wide stereo 1kHz instrument should be preserved, ratio=${sOut / sIn}", sOut / sIn > 0.70)
 
     val (bIn, bOut) = runRms(60.0, 0.5, 0.5)
     assertTrue("Sub-bass 60Hz kick should be preserved, ratio=${bOut / bIn}", bOut / bIn > 0.75)
+
+    // Verify cascaded 3-band mono vocal notch suppresses 1.5kHz mono singing cleanly
+    val monoProc = SpectrumAnd8DAudioProcessor()
+    monoProc.configure(AudioFormat(44100, 1, C.ENCODING_PCM_16BIT))
+    monoProc.flush()
+    monoProc.karaokeEnabled = true
+    monoProc.karaokeVocalCut = 1.0f
+    val mFrames = 4096
+    val mInBuf = ByteBuffer.allocateDirect(mFrames * 2).order(ByteOrder.LITTLE_ENDIAN)
+    var mInSq = 0.0
+    for (n in 0 until mFrames) {
+      val s = (sin(2.0 * PI * 1500.0 * n / 44100.0) * 16000.0).toInt().coerceIn(-32768, 32767)
+      mInBuf.putShort(s.toShort())
+      if (n >= 2048) mInSq += s * s
+    }
+    mInBuf.flip()
+    monoProc.queueInput(mInBuf)
+    val mOut = monoProc.output.order(ByteOrder.LITTLE_ENDIAN)
+    var mOutSq = 0.0
+    for (n in 0 until mFrames) {
+      val s = mOut.short.toDouble()
+      if (n >= 2048) mOutSq += s * s
+    }
+    val monoRatio = kotlin.math.sqrt(mOutSq / mInSq)
+    assertTrue("Mono 1.5kHz vocal should drop >12dB, ratio=$monoRatio", monoRatio < 0.25)
   }
 
   @Test
