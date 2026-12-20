@@ -537,6 +537,7 @@ fun HomeScreen(
   onOpenAuth: () -> Unit,
   onOpenFlow: () -> Unit = {},
   onOpenVoiceAssistant: () -> Unit = {},
+  onOpenKaraokeStudio: () -> Unit = {},
   modifier: Modifier = Modifier,
 ) {
   val palette = RhythmTheme
@@ -722,6 +723,29 @@ fun HomeScreen(
                 color = palette.textPrimary,
                 fontSize = 13.sp,
                 fontWeight = FontWeight.Bold,
+              )
+            }
+          }
+
+          Box(
+            modifier = Modifier
+              .clip(RoundedCornerShape(14.dp))
+              .background(
+                Brush.horizontalGradient(
+                  listOf(Color(0xFFF5C451).copy(alpha = if (palette.isDark) 0.30f else 0.22f), Color(0xFFFF2E63).copy(alpha = if (palette.isDark) 0.32f else 0.20f)),
+                ),
+              )
+              .border(1.dp, Brush.horizontalGradient(listOf(Color(0xFFF5C451), Color(0xFFFF2E63))), RoundedCornerShape(14.dp))
+              .clickable(onClick = onOpenKaraokeStudio)
+              .padding(horizontal = 13.dp, vertical = 8.dp),
+          ) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+              Icon(Icons.Rounded.Mic, contentDescription = "Sing Along Studio", tint = if (palette.isDark) Color(0xFFFFE082) else Color(0xFFD97706), modifier = Modifier.size(14.dp))
+              Text(
+                text = "Sing",
+                color = palette.textPrimary,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.ExtraBold,
               )
             }
           }
