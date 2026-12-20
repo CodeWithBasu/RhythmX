@@ -425,6 +425,7 @@ fun RhythmXModalsHost(
   if (modals.showKaraokeStudio) {
     val audioSettings by vm.audioSettings.collectAsState()
     val lyricsInsights by vm.lyricsInsights.collectAsState()
+    val karaokeThemeColors by vm.dynamicTheme.collectAsState()
     Dialog(
       onDismissRequest = vm::closeKaraokeStudio,
       properties = DialogProperties(
@@ -436,6 +437,7 @@ fun RhythmXModalsHost(
         playback = playback,
         audioSettings = audioSettings,
         lyricsInsights = lyricsInsights,
+        themeColors = karaokeThemeColors,
         positionMsFlow = vm.positionMs,
         durationMsFlow = vm.durationMs,
         resolveUrl = vm.api::resolveUrl,
