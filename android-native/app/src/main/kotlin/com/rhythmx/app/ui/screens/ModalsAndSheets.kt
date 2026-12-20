@@ -421,6 +421,41 @@ fun RhythmXModalsHost(
       )
     }
   }
+
+  if (modals.showKaraokeStudio) {
+    val audioSettings by vm.audioSettings.collectAsState()
+    val lyricsInsights by vm.lyricsInsights.collectAsState()
+    Dialog(
+      onDismissRequest = vm::closeKaraokeStudio,
+      properties = DialogProperties(
+        usePlatformDefaultWidth = false,
+        decorFitsSystemWindows = false,
+      ),
+    ) {
+      KaraokeStudioScreen(
+        playback = playback,
+        audioSettings = audioSettings,
+        lyricsInsights = lyricsInsights,
+        positionMsFlow = vm.positionMs,
+        durationMsFlow = vm.durationMs,
+        resolveUrl = vm.api::resolveUrl,
+        onTogglePlayPause = vm::togglePlayPause,
+        onSkipPrevious = vm::skipPrevious,
+        onSkipNext = vm::skipNext,
+        onSeekToMs = vm::seekToMs,
+        onToggleVocalGuide = vm::toggleKaraokeVocalGuide,
+        onSetVocalCut = vm::setKaraokeVocalCut,
+        onToggleBassPreserve = { vm.setKaraokeBassPreserve(!playback.karaokeBassPreserve) },
+        onSetPlaybackSpeed = vm::setPlaybackSpeed,
+        onSetReverbPreset = vm::setReverbPreset,
+        onAdjustLyricOffset = vm::adjustLyricOffset,
+        onResyncLyrics = { vm.resyncLyrics(true) },
+        onJumpToBestPart = vm::jumpToBestPart,
+        onShareCard = vm::openSongShareCard,
+        onDismiss = vm::closeKaraokeStudio,
+      )
+    }
+  }
 }
 
 @Composable
