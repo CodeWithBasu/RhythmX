@@ -27,6 +27,7 @@ import com.rhythmx.app.BuildConfig
 import com.rhythmx.app.audio.PlaybackService
 import com.rhythmx.app.audio.ProgenitorReverbPreset
 import com.rhythmx.app.audio.RhythmEqPresets
+import com.rhythmx.app.audio.UvrAiVocalSeparator
 import com.rhythmx.app.data.AuthManager
 import com.rhythmx.app.data.AuthUserSnapshot
 import com.rhythmx.app.data.PreferencesStore
@@ -109,6 +110,8 @@ enum class KaraokeMode(val label: String) {
 
 enum class KaraokeSourceType {
   SEARCHING,
+  AI_PREPARING,
+  AI_INSTRUMENTAL,
   INSTRUMENTAL,
   DSP_FALLBACK,
   GUIDE,
@@ -134,6 +137,9 @@ data class PlaybackSlice(
   val karaokeIsManualSearching: Boolean = false,
   val karaokeIsSearching: Boolean = false,
   val karaokeLabel: String = "",
+  val karaokeAiProgress: Float = 0f,
+  val karaokeAiStage: String = "",
+  val karaokeAiError: String? = null,
   val karaokeVocalCut: Float = 1.0f,
   val karaokeBassPreserve: Boolean = true,
   val sleepRemainingSec: Int = 0,
@@ -1011,11 +1017,13 @@ class RhythmXViewModel(application: Application) : AndroidViewModel(application)
     loadLyricsForSong(song)
     loadInsightsForSong(song)
     if (_modals.value.showKaraokeStudio && song.songKey != karaokeOriginalSong?.songKey) {
+      karaokeAiJob?.cancel()
       karaokeOriginalSong = song
       karaokeUsingExternalStream = false
-      // Silence original vocal track during instrumental lookup so zero singing leaks on skip
+      karaokeResumePosMs = 0L
       PlaybackService.audioProcessor.karaokeEnabled = false
-      PlaybackService.audioProcessor.karaokeMuteSong = true
+      PlaybackService.audioProcessor.karaokeMuteSong = false
+      controller?.pause()
       _playback.update {
         it.copy(
           karaokeActiveTrack = null,
@@ -1023,12 +1031,16 @@ class RhythmXViewModel(application: Application) : AndroidViewModel(application)
           karaokeSearchResults = emptyList(),
           karaokeIsManualSearching = false,
           karaokeIsSearching = true,
+          karaokeAiProgress = 0f,
+          karaokeAiStage = "Preparing AI Instrumental…",
+          karaokeAiError = null,
           karaokeMode = KaraokeMode.TUNE,
-          karaokeSourceType = KaraokeSourceType.SEARCHING,
-          karaokeLabel = "Finding pure tuning…",
+          karaokeSourceType = KaraokeSourceType.AI_PREPARING,
+          karaokeLabel = "AI PREPARING…",
         )
       }
-      resolveKaraokeForSong(song)
+      startAiVocalRemovalForSong(song, forceRebuild = false)
+      loadStudioAlternativesAsync(song)
     }
   }
 
@@ -1036,8 +1048,10 @@ class RhythmXViewModel(application: Application) : AndroidViewModel(application)
   private var lyricsJob: Job? = null
   private var insightsJob: Job? = null
   private var karaokeJob: Job? = null
+  private var karaokeAiJob: Job? = null
   private var karaokeOriginalSong: SongDto? = null
   private var karaokeUsingExternalStream: Boolean = false
+  private var karaokeResumePosMs: Long = 0L
   private val preferredKaraokeTrackBySong = mutableMapOf<String, SongDto>()
 
   private fun updateDynamicThemeForSong(song: SongDto) {
@@ -2868,34 +2882,60 @@ class RhythmXViewModel(application: Application) : AndroidViewModel(application)
     }
     karaokeOriginalSong = song
     karaokeUsingExternalStream = false
-    // Hold silent during the ~0.4s lookup so zero singing leaks when tapping Sing
+    karaokeResumePosMs = (controller?.currentPosition ?: _positionMs.value).coerceAtLeast(0L)
+    // Disable skipSilenceEnabled while Sing Studio is open so intros never fast-forward ahead of lyrics
+    PlaybackService.setSkipSilenceOverride(disable = true, fallbackPref = prefs.skipSilenceEnabled)
     PlaybackService.audioProcessor.karaokeBassPreserve = _playback.value.karaokeBassPreserve
     PlaybackService.audioProcessor.karaokeVocalCut = 1.0f
     PlaybackService.audioProcessor.karaokeEnabled = false
-    PlaybackService.audioProcessor.karaokeMuteSong = true
+    PlaybackService.audioProcessor.karaokeMuteSong = false
     PlaybackService.audioProcessor.isVisualizerActive = true
+
+    val cached = UvrAiVocalSeparator.getCachedInstrumental(getApplication(), song.songKey)
+    _modals.update { it.copy(showKaraokeStudio = true) }
+    if (cached != null) {
+      applyAiInstrumentalFile(song, cached.absolutePath, karaokeResumePosMs, announce = false)
+      loadStudioAlternativesAsync(song)
+      return
+    }
+
+    // Pause cleanly while separating so zero vocals leak and lyrics never run ahead
+    controller?.pause()
     flushAudioSinkNow()
     _playback.update {
       it.copy(
         karaokeEnabled = false,
         karaokeMode = KaraokeMode.TUNE,
-        karaokeSourceType = KaraokeSourceType.SEARCHING,
+        karaokeSourceType = KaraokeSourceType.AI_PREPARING,
         karaokeActiveTrack = null,
         karaokeCandidates = emptyList(),
         karaokeSearchResults = emptyList(),
         karaokeIsManualSearching = false,
         karaokeIsSearching = true,
-        karaokeLabel = "Finding pure tuning…",
+        karaokeAiProgress = 0.01f,
+        karaokeAiStage = "Starting AI Vocal Remover…",
+        karaokeAiError = null,
+        karaokeLabel = "AI PREPARING…",
         karaokeVocalCut = 1.0f,
       )
     }
-    _modals.update { it.copy(showKaraokeStudio = true) }
-    resolveKaraokeForSong(song)
+    startAiVocalRemovalForSong(song, forceRebuild = false)
+    loadStudioAlternativesAsync(song)
+  }
+
+  fun retryAiVocalRemoval() {
+    val orig = karaokeOriginalSong ?: _playback.value.currentSong ?: return
+    controller?.pause()
+    karaokeResumePosMs = (controller?.currentPosition ?: _positionMs.value).coerceAtLeast(0L)
+    startAiVocalRemovalForSong(orig, forceRebuild = true)
   }
 
   fun closeKaraokeStudio() {
     karaokeJob?.cancel()
     karaokeJob = null
+    karaokeAiJob?.cancel()
+    karaokeAiJob = null
+    PlaybackService.setSkipSilenceOverride(disable = false, fallbackPref = prefs.skipSilenceEnabled)
     val orig = karaokeOriginalSong
     if (karaokeUsingExternalStream && orig != null) {
       val mc = controller
@@ -2921,48 +2961,125 @@ class RhythmXViewModel(application: Application) : AndroidViewModel(application)
         karaokeSearchResults = emptyList(),
         karaokeIsManualSearching = false,
         karaokeIsSearching = false,
+        karaokeAiProgress = 0f,
+        karaokeAiStage = "",
+        karaokeAiError = null,
         karaokeLabel = "",
       )
     }
     _modals.update { it.copy(showKaraokeStudio = false) }
   }
 
-  private fun resolveKaraokeForSong(song: SongDto) {
+  private fun startAiVocalRemovalForSong(song: SongDto, forceRebuild: Boolean) {
+    karaokeAiJob?.cancel()
+    val offlineCopy = _catalog.value.downloadedSongs.firstOrNull {
+      it.id == "dl-${song.songKey}" || it.songKey == song.songKey
+    }
+    val sourceUri = when {
+      offlineCopy != null && offlineCopy.url.isNotBlank() -> offlineCopy.url
+      song.isLocal || song.id.startsWith("dl-") -> song.url
+      else -> api.resolveStreamUrl(song)
+    }
+    if (sourceUri.isBlank()) {
+      _playback.update {
+        it.copy(
+          karaokeIsSearching = false,
+          karaokeSourceType = KaraokeSourceType.AI_PREPARING,
+          karaokeAiError = "Audio stream URL unavailable for AI separation.",
+          karaokeAiStage = "",
+        )
+      }
+      return
+    }
+    _playback.update {
+      it.copy(
+        karaokeIsSearching = true,
+        karaokeSourceType = KaraokeSourceType.AI_PREPARING,
+        karaokeAiProgress = 0.01f,
+        karaokeAiStage = "Preparing AI Vocal Remover…",
+        karaokeAiError = null,
+        karaokeLabel = "AI PREPARING…",
+      )
+    }
+    karaokeAiJob = viewModelScope.launch {
+      runCatching {
+        UvrAiVocalSeparator.separateToInstrumentalWav(
+          context = getApplication(),
+          songKey = song.songKey,
+          sourceUrlOrPath = sourceUri,
+          httpClient = api.httpClient,
+          forceRebuild = forceRebuild,
+          onProgress = { stage, prog ->
+            if (_modals.value.showKaraokeStudio && karaokeOriginalSong?.songKey == song.songKey) {
+              _playback.update {
+                it.copy(
+                  karaokeAiStage = stage,
+                  karaokeAiProgress = prog.coerceIn(0f, 1f),
+                  karaokeLabel = stage.uppercase(),
+                )
+              }
+            }
+          },
+        )
+      }.onSuccess { wavFile ->
+        if (!_modals.value.showKaraokeStudio || karaokeOriginalSong?.songKey != song.songKey) return@onSuccess
+        applyAiInstrumentalFile(song, wavFile.absolutePath, karaokeResumePosMs, announce = true)
+      }.onFailure { err ->
+        if (!_modals.value.showKaraokeStudio || karaokeOriginalSong?.songKey != song.songKey) return@onFailure
+        if (err is kotlinx.coroutines.CancellationException) return@onFailure
+        _playback.update {
+          it.copy(
+            karaokeIsSearching = false,
+            karaokeSourceType = KaraokeSourceType.AI_PREPARING,
+            karaokeAiError = err.message ?: "Could not separate vocals on this device.",
+            karaokeAiStage = "",
+            karaokeLabel = "RETRY AI TUNE",
+          )
+        }
+        showToast("AI Vocal Remover error — tap Retry or pick another tune")
+      }
+    }
+  }
+
+  private fun applyAiInstrumentalFile(original: SongDto, wavPath: String, startPosMs: Long, announce: Boolean) {
+    val fileSong = original.copy(url = Uri.fromFile(java.io.File(wavPath)).toString(), isLocal = true)
+    val swapped = swapStreamKeepingDisplay(original, fileSong, startPosMs, autoPlay = true)
+    if (!swapped) return
+    karaokeUsingExternalStream = true
+    PlaybackService.audioProcessor.karaokeMuteSong = false
+    PlaybackService.audioProcessor.karaokeEnabled = false
+    PlaybackService.audioProcessor.karaokeVocalCut = 0f
+    _playback.update {
+      it.copy(
+        karaokeMode = KaraokeMode.TUNE,
+        karaokeSourceType = KaraokeSourceType.AI_INSTRUMENTAL,
+        karaokeActiveTrack = null,
+        karaokeEnabled = false,
+        karaokeVocalCut = 0f,
+        karaokeIsSearching = false,
+        karaokeAiProgress = 1f,
+        karaokeAiStage = "",
+        karaokeAiError = null,
+        karaokeLabel = "AI INSTRUMENTAL · ZERO VOCALS",
+      )
+    }
+    if (announce) {
+      showToast("Pure AI Instrumental ready — sing along!")
+    }
+  }
+
+  private fun loadStudioAlternativesAsync(song: SongDto) {
     karaokeJob?.cancel()
     karaokeJob = viewModelScope.launch {
       val candidates = runCatching { api.fetchKaraokeTracks(song) }.getOrDefault(emptyList())
       if (!_modals.value.showKaraokeStudio || karaokeOriginalSong?.songKey != song.songKey) return@launch
-      if (candidates.isEmpty()) {
-        PlaybackService.audioProcessor.karaokeMuteSong = false
-        PlaybackService.audioProcessor.karaokeEnabled = true
-        PlaybackService.audioProcessor.karaokeVocalCut = 1.0f
-        flushAudioSinkNow()
-        _playback.update {
-          it.copy(
-            karaokeCandidates = emptyList(),
-            karaokeIsSearching = false,
-            karaokeActiveTrack = null,
-            karaokeSourceType = KaraokeSourceType.DSP_FALLBACK,
-            karaokeEnabled = true,
-            karaokeVocalCut = 1.0f,
-            karaokeLabel = "STFT Tune Isolation",
-          )
-        }
-        showToast("No studio instrumental found — STFT Tune Isolation active")
-        return@launch
-      }
-      val preferred = preferredKaraokeTrackBySong[song.songKey]
-      val chosen = candidates.firstOrNull { it.songKey == preferred?.songKey } ?: candidates.first()
-      _playback.update {
-        it.copy(
-          karaokeCandidates = candidates,
-          karaokeIsSearching = false,
-        )
-      }
-      if (_playback.value.karaokeMode == KaraokeMode.TUNE) {
-        applyExternalInstrumental(song, chosen, announce = true)
-      }
+      _playback.update { it.copy(karaokeCandidates = candidates) }
     }
+  }
+
+  private fun resolveKaraokeForSong(song: SongDto) {
+    startAiVocalRemovalForSong(song, forceRebuild = false)
+    loadStudioAlternativesAsync(song)
   }
 
   private fun applyExternalInstrumental(original: SongDto, track: SongDto, announce: Boolean) {
@@ -3029,6 +3146,7 @@ class RhythmXViewModel(application: Application) : AndroidViewModel(application)
     val maxMs = if (streamSong.duration > 5.0) (streamSong.duration * 1000.0 - 800.0).toLong().coerceAtLeast(0L) else Long.MAX_VALUE
     val clampedPos = targetPosMs.coerceIn(0L, maxMs)
     mc.replaceMediaItem(idx, swapped)
+    mc.prepare()
     mc.seekTo(idx, clampedPos)
     mc.setPlaybackSpeed(_playback.value.playbackSpeed)
     mc.volume = if (_playback.value.isMuted) 0f else 1f
@@ -3683,7 +3801,7 @@ class RhythmXViewModel(application: Application) : AndroidViewModel(application)
     offsetMs: Long = 0L,
   ): Int {
     if (!isSynced || lines.isEmpty()) return -1
-    val posSec = ((posMs + offsetMs).coerceAtLeast(0L) + 250L) / 1000.0
+    val posSec = (posMs + offsetMs).coerceAtLeast(0L) / 1000.0
     var active = -1
     for (i in lines.indices) {
       if (lines[i].timeSec <= posSec) active = i else break
