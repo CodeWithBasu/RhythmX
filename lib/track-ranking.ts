@@ -18,19 +18,19 @@ export interface RankableTrack {
 }
 
 const EXPLICIT_VARIANT_QUERY_REGEX =
-  /\b(remix|rmx|relight|rework|flip|bootleg|club mix|lofi|lo-fi|slowed|reverb|sped up|nightcore|8d|cover|karaoke|instrumental|acoustic|unplugged|live|reprise|mashup|female version|male version|female|vocals|a cappella|version|edit)\b/i;
+  /\b(remix|rmx|relight|rework|flip|bootleg|club mix|lofi|lo-fi|slow|slowed|reverb|sped up|nightcore|8d|bass boosted|cover|karaoke|instrumental|acoustic|unplugged|live|reprise|mashup|jhankar|trap|drill|phonk|dj|female version|male version|female|male|sad version|dialogue|vocals|a cappella|version|edit|status|ringtone)\b/i;
 
 const SPAM_DERIVATIVE_REGEX =
-  /\b(cover|cover of|relight|slowed|reverb|reverbs?|reverb[ed]*|lofi|lo-fi|sped up|nightcore|8d|karaoke|instrumental|mashup|female version|male version|female reply|reply version|edit audio|ringtone|bgm|tribute|parody|chipmunk)\b/i;
+  /\b(cover|cover of|relight|slowed|slow(?:ed)?\s*(?:\+|and|&)\s*reverb|reverb|reverbs?|reverb[ed]*|lofi|lo-fi|sped up|nightcore|8d|bass boosted|karaoke|instrumental|mashup|jhankar|trap mix|drill mix|phonk|dj\s+mix|dj\s+remix|dj\s+version|female version|male version|female reply|reply version|sad version|dialogue|edit audio|whatsapp status|status video|ringtone|bgm|tribute|parody|chipmunk|sped|8d audio|full album|nonstop|jukebox)\b/i;
 
 const OFFICIAL_ALT_VERSION_REGEX =
-  /\b(remix|rmx|club mix|acoustic|unplugged|live|reprise|radio edit|extended mix|vocals|a cappella|different version|kannada version|tamil version|telugu version|malayalam version|hindi version|english version)\b/i;
+  /\b(remix|rmx|club mix|rework|flip|bootleg|acoustic|unplugged|live|reprise|radio edit|extended mix|extended version|vocals|a cappella|different version|version|kannada version|tamil version|telugu version|malayalam version|hindi version|english version|punjabi version|odia version|oriya version|bengali version|bhojpuri version|duet version|solo version|film version|movie version|album version|club version)\b/i;
 
 const SOUNDTRACK_SUFFIX_REGEX =
   /\s*[\[(](?:from\s+["'“”]?[^)\]]+["'“”]?|original motion picture soundtrack|ost|motion picture|title track|featured in[^)\]]*)[\])]/gi;
 
 const SUSPICIOUS_REUPLOADER_REGEX =
-  /\b(slow hindi|tuneit|lofi|reverb|slowvii|luckymuzzic|sirchox|alone lofi|echo vibe|also holic|dj remix|ringtone)\b/i;
+  /\b(slow hindi|tuneit|lofi|lo-fi|reverb|slowvii|luckymuzzic|sirchox|alone lofi|echo vibe|also holic|dj remix|dj\s+[a-z]+|ringtone|karaoke|covers?|mashup|status|8d\s+audio|nightcore|sped\s+up)\b/i;
 
 export function decodeHtmlText(input: string): string {
   return String(input || '')
@@ -110,7 +110,7 @@ export function scoreTrackRelevance<T extends RankableTrack>(track: T, rawQuery:
   let score = 0;
 
   if (!track.isExternal) {
-    score += 140;
+    score += 25;
   }
 
   if (derivLevel === 'original') {
@@ -219,6 +219,8 @@ export function rankAndDeduplicateTracks<T extends RankableTrack>(
   });
 
   const hasOriginal = scored.some((item) => item.level === 'original' && item.score > 150);
+  const hasQuery = rawQuery.trim().length > 0;
+  const queryTokens = normalizeSearchTokens(rawQuery);
 
   const deduped: T[] = [];
   const seenUrls = new Set<string>();
@@ -226,13 +228,16 @@ export function rankAndDeduplicateTracks<T extends RankableTrack>(
   const seenVariantKeys = new Set<string>();
 
   for (const item of scored) {
-    // Drop unsolicited spam derivatives (slowed+reverb, covers, female versions, mashups)
-    // once genuine original studio versions are present.
-    if (!wantsVariant && hasOriginal && item.level === 'derivative') {
+    // Keep strictly original studio tracks across Hindi, English, Punjabi, Odia unless user explicitly asks for a variant
+    if (!wantsVariant && hasOriginal && item.level !== 'original') {
       continue;
     }
     // Also drop derivatives during default browse feeds
-    if (!rawQuery.trim() && item.level === 'derivative') {
+    if (!hasQuery && item.level === 'derivative') {
+      continue;
+    }
+    // Drop irrelevant filler tracks that match neither title, artist, nor lyric when user typed a real query
+    if (hasQuery && queryTokens.length > 0 && hasOriginal && item.score < 120) {
       continue;
     }
 
