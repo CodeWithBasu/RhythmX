@@ -67,7 +67,10 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AddCircle
 import androidx.compose.material.icons.rounded.Album
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.ArrowDownward
+import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.Bolt
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Clear
 import androidx.compose.material.icons.rounded.Close
@@ -78,10 +81,12 @@ import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.FolderOpen
+import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
+import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.Lyrics
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.MoreVert
@@ -90,6 +95,7 @@ import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.People
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Radio
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
@@ -101,15 +107,18 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -671,128 +680,74 @@ fun HomeScreen(
         }
       }
 
-      // 11 Mood Category Pills Strip + Flow Discovery Pill
+      // Echo-style sleek translucent quick-action & mood chips
       item(key = "home-mood-strip") {
         Row(
           modifier = Modifier
             .fillMaxWidth()
             .horizontalScroll(rememberScrollState())
-            .padding(horizontal = 18.dp, vertical = 8.dp),
+            .padding(horizontal = 16.dp, vertical = 8.dp),
           horizontalArrangement = Arrangement.spacedBy(8.dp),
+          verticalAlignment = Alignment.CenterVertically,
         ) {
-          val flowAccent = if (palette.isDefaultCrimsonDark) themeColors.accent else palette.accent
-          Box(
-            modifier = Modifier
-              .clip(RoundedCornerShape(14.dp))
-              .background(
-                Brush.horizontalGradient(
-                  listOf(flowAccent.copy(alpha = if (palette.isDark) 0.28f else 0.16f), palette.accent.copy(alpha = if (palette.isDark) 0.28f else 0.14f)),
-                ),
-              )
-              .border(1.dp, flowAccent.copy(alpha = 0.55f), RoundedCornerShape(14.dp))
-              .clickable(onClick = onOpenFlow)
-              .padding(horizontal = 14.dp, vertical = 8.dp),
+          val tileShape = RoundedCornerShape(10.dp)
+          val flowTint = if (palette.isDefaultCrimsonDark) themeColors.accent else palette.accent
+
+          @Composable
+          fun EchoHomeTile(
+            label: String,
+            icon: ImageVector,
+            iconTint: Color,
+            onClick: () -> Unit,
           ) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-              Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = flowAccent, modifier = Modifier.size(14.dp))
+            Row(
+              modifier = Modifier
+                .height(38.dp)
+                .clip(tileShape)
+                .background(palette.rowSurface)
+                .border(0.75.dp, palette.chipBorder, tileShape)
+                .clickable(onClick = onClick)
+                .padding(horizontal = 13.dp),
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+              Icon(icon, contentDescription = label, tint = iconTint, modifier = Modifier.size(16.dp))
               Text(
-                text = "Flow",
+                text = label,
                 color = palette.textPrimary,
                 fontSize = 13.sp,
-                fontWeight = FontWeight.Bold,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
               )
             }
           }
 
-          Box(
-            modifier = Modifier
-              .clip(RoundedCornerShape(14.dp))
-              .background(
-                Brush.horizontalGradient(
-                  listOf(Color(0xFF9333EA).copy(alpha = if (palette.isDark) 0.28f else 0.14f), palette.accent.copy(alpha = if (palette.isDark) 0.24f else 0.12f)),
-                ),
-              )
-              .border(1.dp, Color(0xFFA855F7).copy(alpha = 0.55f), RoundedCornerShape(14.dp))
-              .clickable(onClick = onOpenVoiceAssistant)
-              .padding(horizontal = 13.dp, vertical = 8.dp),
-          ) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-              Icon(Icons.Rounded.Mic, contentDescription = "Voice DJ", tint = if (palette.isDark) palette.accentSoft else Color(0xFF7E22CE), modifier = Modifier.size(14.dp))
-              Text(
-                text = "Voice DJ",
-                color = palette.textPrimary,
-                fontSize = 13.sp,
-                fontWeight = FontWeight.Bold,
-              )
-            }
-          }
-
-          Box(
-            modifier = Modifier
-              .clip(RoundedCornerShape(14.dp))
-              .background(
-                Brush.horizontalGradient(
-                  listOf(Color(0xFF06B6D4).copy(alpha = if (palette.isDark) 0.28f else 0.16f), Color(0xFF3B82F6).copy(alpha = if (palette.isDark) 0.26f else 0.14f)),
-                ),
-              )
-              .border(1.dp, Color(0xFF06B6D4).copy(alpha = 0.60f), RoundedCornerShape(14.dp))
-              .clickable(onClick = onOpenSongFinder)
-              .padding(horizontal = 13.dp, vertical = 8.dp),
-          ) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-              Icon(Icons.Rounded.Radio, contentDescription = "Find Song", tint = if (palette.isDark) Color(0xFF67E8F9) else Color(0xFF0284C7), modifier = Modifier.size(14.dp))
-              Text(
-                text = "Find",
-                color = palette.textPrimary,
-                fontSize = 13.sp,
-                fontWeight = FontWeight.Bold,
-              )
-            }
-          }
-
-          Box(
-            modifier = Modifier
-              .clip(RoundedCornerShape(14.dp))
-              .background(palette.inactiveButtonFill)
-              .border(1.dp, palette.chipBorder, RoundedCornerShape(14.dp))
-              .clickable(onClick = onShuffleHomeMix)
-              .padding(horizontal = 13.dp, vertical = 8.dp),
-          ) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-              Icon(Icons.Rounded.Shuffle, contentDescription = null, tint = palette.accent, modifier = Modifier.size(14.dp))
-              Text(
-                text = "Fresh Mix",
-                color = palette.textPrimary,
-                fontSize = 13.sp,
-                fontWeight = FontWeight.SemiBold,
-              )
-            }
-          }
+          EchoHomeTile(label = "Flow", icon = Icons.Rounded.AutoAwesome, iconTint = flowTint, onClick = onOpenFlow)
+          EchoHomeTile(label = "Voice DJ", icon = Icons.Rounded.Mic, iconTint = palette.textPrimary.copy(alpha = 0.85f), onClick = onOpenVoiceAssistant)
+          EchoHomeTile(label = "Find", icon = Icons.Rounded.Radio, iconTint = palette.textPrimary.copy(alpha = 0.85f), onClick = onOpenSongFinder)
+          EchoHomeTile(label = "Fresh Mix", icon = Icons.Rounded.Shuffle, iconTint = flowTint, onClick = onShuffleHomeMix)
 
           HomeCategory.entries.forEach { cat ->
             val selected = cat == activeCategory
-            val bg = if (selected) {
-              Brush.horizontalGradient(listOf(palette.accentStrong, palette.accent))
-            } else {
-              Brush.horizontalGradient(listOf(palette.inactiveButtonFill, palette.inactiveButtonFill))
-            }
             Box(
               modifier = Modifier
-                .clip(RoundedCornerShape(14.dp))
-                .background(bg)
+                .height(38.dp)
+                .clip(tileShape)
+                .background(if (selected) palette.textPrimary else palette.rowSurface)
                 .border(
-                  width = 1.dp,
-                  color = if (selected) palette.accent.copy(alpha = 0.6f) else palette.chipBorder,
-                  shape = RoundedCornerShape(14.dp),
+                  width = 0.75.dp,
+                  color = if (selected) palette.textPrimary else palette.chipBorder,
+                  shape = tileShape,
                 )
                 .clickable { onSelectCategory(cat) }
-                .padding(horizontal = 15.dp, vertical = 8.dp),
+                .padding(horizontal = 14.dp),
+              contentAlignment = Alignment.Center,
             ) {
               Text(
                 text = cat.label,
-                color = if (selected) palette.onAccent else palette.textPrimary.copy(alpha = 0.85f),
+                color = if (selected) palette.surface else palette.textPrimary.copy(alpha = 0.88f),
                 fontSize = 13.sp,
-                fontWeight = FontWeight.SemiBold,
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
               )
             }
           }
@@ -1092,13 +1047,189 @@ private data class DiscoverBentoCategory(
 )
 
 private val DISCOVER_CATEGORY_CARDS = listOf(
-  DiscoverBentoCategory("Trending Charts", "Global & viral right now", "trending", "", 0xFFE11D48, 0xFF9F1239),
-  DiscoverBentoCategory("India & 90s Hindi", "Evergreen & Bollywood", "hindi90s", "", 0xFFF59E0B, 0xFFB45309),
-  DiscoverBentoCategory("Punjabi Bangers", "High-energy bass drops", "punjabi", "", 0xFF3B82F6, 0xFF1D4ED8),
-  DiscoverBentoCategory("Odia Classics", "Regional favorites", "odia", "", 0xFF10B981, 0xFF047857),
-  DiscoverBentoCategory("International Hits", "Billboard & Pop radar", "english", "", 0xFF8B5CF6, 0xFF6D28D9),
-  DiscoverBentoCategory("Lo-Fi & Chill", "Focus & late-night vibe", "instrumental", "", 0xFF06B6D4, 0xFF0E7490),
+  DiscoverBentoCategory("Chill", "Unwind & ambient", "instrumental", "chill lofi", 0xFF6366F1, 0xFF312E81),
+  DiscoverBentoCategory("Commute", "Drive & cruise", "trending", "roadtrip hits", 0xFFD97706, 0xFF451A03),
+  DiscoverBentoCategory("Energize", "High-energy beats", "punjabi", "workout punjabi", 0xFFA16207, 0xFF3F3F46),
+  DiscoverBentoCategory("Feel good", "Uplifting moods", "english", "feel good pop", 0xFF16A34A, 0xFF14532D),
+  DiscoverBentoCategory("Focus", "Clean concentration", "instrumental", "focus piano", 0xFF06B6D4, 0xFF164E63),
+  DiscoverBentoCategory("Gaming", "Bass & phonk", "english", "gaming electronic", 0xFF52525B, 0xFF18181B),
+  DiscoverBentoCategory("Party", "Club & dance hits", "punjabi", "party dance hindi", 0xFF7C3AED, 0xFF2E1065),
+  DiscoverBentoCategory("Romance", "Love & melodies", "hindi90s", "romantic hindi", 0xFFE11D48, 0xFF4C0519),
 )
+
+private val CHART_REGION_OPTIONS = listOf(
+  "trending" to "India",
+  "english" to "Global",
+  "hindi90s" to "Hindi",
+  "punjabi" to "Punjabi",
+  "odia" to "Odia",
+  "instrumental" to "Instrumental",
+)
+
+private enum class SearchFilterTab(val label: String) {
+  ALL("All"),
+  SONGS("Songs"),
+  ARTISTS("Artists"),
+}
+
+private fun formatSongDuration(seconds: Double): String {
+  val total = seconds.toInt().coerceAtLeast(0)
+  if (total <= 0) return ""
+  val m = total / 60
+  val s = total % 60
+  return "%d:%02d".format(m, s)
+}
+
+@Composable
+private fun EchoTrackRow(
+  song: SongDto,
+  isActive: Boolean,
+  isPlaying: Boolean,
+  isLiked: Boolean,
+  isSavedExternal: Boolean = false,
+  isSavingExternal: Boolean = false,
+  artSizeDp: Int = 48,
+  titleSizeSp: Float = 14.5f,
+  accentColor: Color,
+  artUrl: String?,
+  onPlay: () -> Unit,
+  onToggleLike: () -> Unit,
+  onSaveToLibrary: (() -> Unit)? = null,
+  onAddToQueue: (() -> Unit)? = null,
+  onOpenArtist: ((String) -> Unit)? = null,
+  onEdit: (() -> Unit)? = null,
+  onDelete: (() -> Unit)? = null,
+) {
+  val palette = RhythmTheme
+  var menuOpen by remember { mutableStateOf(false) }
+  val dur = remember(song.duration) { formatSongDuration(song.duration) }
+  val subtitle = remember(song.resolvedArtist, dur) {
+    if (dur.isNotBlank()) "${song.resolvedArtist} • $dur" else song.resolvedArtist
+  }
+
+  Row(
+    modifier = Modifier
+      .fillMaxWidth()
+      .background(if (isActive) palette.textPrimary.copy(alpha = 0.08f) else Color.Transparent)
+      .clickable(onClick = onPlay)
+      .padding(horizontal = 16.dp, vertical = 7.dp),
+    verticalAlignment = Alignment.CenterVertically,
+  ) {
+    Box(
+      modifier = Modifier
+        .size(artSizeDp.dp)
+        .clip(RoundedCornerShape(8.dp)),
+    ) {
+      RhythmArtwork(
+        imageUrl = artUrl,
+        title = song.cleanTitle,
+        accentColor = accentColor,
+        decodeSizePx = 192,
+        modifier = Modifier.fillMaxSize(),
+      )
+      if (isActive && isPlaying) {
+        Box(
+          modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Black.copy(alpha = 0.42f)),
+          contentAlignment = Alignment.Center,
+        ) {
+          PulsingEqBars(color = accentColor, active = true)
+        }
+      }
+    }
+
+    Spacer(Modifier.width(12.dp))
+
+    Column(modifier = Modifier.weight(1f)) {
+      Text(
+        text = song.cleanTitle,
+        color = if (isActive) accentColor else palette.textPrimary,
+        fontSize = titleSizeSp.sp,
+        fontWeight = FontWeight.SemiBold,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+      )
+      Spacer(Modifier.height(2.dp))
+      Text(
+        text = if (!song.matchedLyric.isNullOrBlank()) "\"${song.matchedLyric}\"" else subtitle,
+        color = if (!song.matchedLyric.isNullOrBlank()) accentColor.copy(alpha = 0.88f) else palette.textSecondary,
+        fontSize = 12.5.sp,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+      )
+    }
+
+    if (onSaveToLibrary != null && isSavingExternal) {
+      Text("...", color = palette.textSecondary, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 8.dp))
+    }
+
+    Box {
+      IconButton(
+        onClick = { menuOpen = true },
+        modifier = Modifier.size(36.dp),
+      ) {
+        Icon(
+          imageVector = Icons.Rounded.MoreVert,
+          contentDescription = "More options",
+          tint = palette.textSecondary,
+          modifier = Modifier.size(20.dp),
+        )
+      }
+      DropdownMenu(
+        expanded = menuOpen,
+        onDismissRequest = { menuOpen = false },
+      ) {
+        DropdownMenuItem(
+          text = { Text("Play") },
+          leadingIcon = { Icon(Icons.Rounded.PlayArrow, null) },
+          onClick = { menuOpen = false; onPlay() },
+        )
+        if (onSaveToLibrary != null && !isSavedExternal) {
+          DropdownMenuItem(
+            text = { Text("Save to Library") },
+            leadingIcon = { Icon(Icons.Rounded.Add, null) },
+            onClick = { menuOpen = false; onSaveToLibrary() },
+          )
+        } else {
+          DropdownMenuItem(
+            text = { Text(if (isLiked) "Unlike" else "Like") },
+            leadingIcon = { Icon(if (isLiked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder, null) },
+            onClick = { menuOpen = false; onToggleLike() },
+          )
+        }
+        if (onAddToQueue != null) {
+          DropdownMenuItem(
+            text = { Text("Add to queue") },
+            leadingIcon = { Icon(Icons.AutoMirrored.Rounded.QueueMusic, null) },
+            onClick = { menuOpen = false; onAddToQueue() },
+          )
+        }
+        if (onOpenArtist != null && song.resolvedArtist.isNotBlank()) {
+          DropdownMenuItem(
+            text = { Text("View artist") },
+            leadingIcon = { Icon(Icons.Rounded.Person, null) },
+            onClick = { menuOpen = false; onOpenArtist(song.resolvedArtist) },
+          )
+        }
+        if (onEdit != null) {
+          DropdownMenuItem(
+            text = { Text("Edit") },
+            leadingIcon = { Icon(Icons.Rounded.Edit, null) },
+            onClick = { menuOpen = false; onEdit() },
+          )
+        }
+        if (onDelete != null) {
+          DropdownMenuItem(
+            text = { Text("Delete") },
+            leadingIcon = { Icon(Icons.Rounded.Delete, null) },
+            onClick = { menuOpen = false; onDelete() },
+          )
+        }
+      }
+    }
+  }
+}
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -1129,492 +1260,651 @@ fun SearchScreen(
   onClearSearches: () -> Unit,
   onOpenVoiceAssistant: () -> Unit = {},
   onStartMix: () -> Unit = {},
+  onOpenSongFinder: () -> Unit = {},
 ) {
   val palette = RhythmTheme
   var query by rememberSaveable { mutableStateOf("") }
+  var showChartsView by rememberSaveable { mutableStateOf(false) }
+  var selectedTab by rememberSaveable { mutableStateOf(SearchFilterTab.ALL) }
+  var chartDropdownOpen by remember { mutableStateOf(false) }
 
   LaunchedEffect(query, discoverCategory) {
     if (query.isBlank() && discoverResults.isNotEmpty() && discoverCategory == "trending") return@LaunchedEffect
     onQueryUnlimited(query, discoverCategory)
   }
 
-  val suggestionChips = remember(allSongs) {
-    val buckets = linkedMapOf<String, Int>()
-    allSongs.forEach { s ->
-      if (s.language.isNotBlank() && !s.language.equals("Unknown", true)) {
-        buckets[s.language] = (buckets[s.language] ?: 0) + 1
-      }
-      if (!s.mood.isNullOrBlank()) {
-        buckets[s.mood] = (buckets[s.mood] ?: 0) + 1
-      }
-    }
-    buckets.entries.sortedByDescending { it.value }.take(8)
-  }
-
-  val topArtists = remember(allSongs) {
-    allSongs.groupBy { it.resolvedArtist }
-      .entries
-      .sortedByDescending { it.value.size }
-      .take(8)
-      .map { it.key to it.value.size }
-  }
-
-  val filtered = remember(allSongs, query) {
-    val q = query.trim().lowercase()
+  // Strict original-only ranking combining local library + worldwide results so Top result is always the true original
+  val originalResults = remember(allSongs, discoverResults, query) {
+    val q = query.trim()
     if (q.isBlank()) {
-      allSongs.take(15)
+      emptyList()
     } else {
-      allSongs.filter { s ->
-        s.cleanTitle.lowercase().contains(q) ||
-          s.resolvedArtist.lowercase().contains(q) ||
-          s.language.lowercase().contains(q) ||
-          (s.mood?.lowercase()?.contains(q) == true)
+      val ql = q.lowercase()
+      val localHits = allSongs.filter { s ->
+        s.cleanTitle.lowercase().contains(ql) ||
+          s.resolvedArtist.lowercase().contains(ql) ||
+          s.language.lowercase().contains(ql) ||
+          (s.mood?.lowercase()?.contains(ql) == true)
       }
+      val pooled = (discoverResults + localHits).distinctBy { it.songKey }
+      com.rhythmx.app.model.TrackRanking.rankAndDeduplicate(pooled, q, limit = 24)
     }
   }
-
-  val localDedupeKeys = remember(filtered) {
-    filtered.map { "${it.cleanTitle.lowercase()}::${it.resolvedArtist.lowercase()}" }.toSet()
+  val topSong = originalResults.firstOrNull()
+  val remainingSongs = remember(originalResults) {
+    if (originalResults.size > 1) originalResults.drop(1) else emptyList()
   }
-  val externalMatches = remember(discoverResults, localDedupeKeys) {
-    discoverResults.filter { "${it.cleanTitle.lowercase()}::${it.resolvedArtist.lowercase()}" !in localDedupeKeys }
+
+  val topArtists = remember(allSongs, discoverResults) {
+    (allSongs + discoverResults)
+      .distinctBy { it.songKey }
+      .groupBy { it.resolvedArtist }
+      .entries
+      .filter { it.key.isNotBlank() && !it.key.equals("Unknown Artist", true) }
+      .sortedByDescending { it.value.size }
+      .take(12)
+      .map { it.key to it.value }
+  }
+
+  val chartSongs = remember(discoverResults, allSongs, discoverCategory) {
+    val source = if (discoverResults.isNotEmpty()) discoverResults else allSongs
+    com.rhythmx.app.model.TrackRanking.rankAndDeduplicate(source, "", limit = 20)
   }
 
   RhythmBackdrop {
-    LazyColumn(
-      modifier = Modifier.fillMaxSize().statusBarsPadding(),
-      contentPadding = PaddingValues(top = 66.dp, bottom = 176.dp),
-    ) {
-      item(key = "search-header") {
-        Row(
-          modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 10.dp),
-          horizontalArrangement = Arrangement.SpaceBetween,
-          verticalAlignment = Alignment.CenterVertically,
-        ) {
-          Column(modifier = Modifier.weight(1f)) {
-            Text("Discover & Search", color = palette.textPrimary, fontSize = 26.sp, fontWeight = FontWeight.Bold)
-            Text("Find tracks by title, artist, language, or mood", color = palette.textSecondary, fontSize = 12.sp)
+    if (showChartsView && query.isBlank()) {
+      // Echo Music Charts sub-page (region pill, Top Songs 4-row ranked grid, Languages, Top Artists)
+      LazyColumn(
+        modifier = Modifier.fillMaxSize().statusBarsPadding(),
+        contentPadding = PaddingValues(top = 12.dp, bottom = 180.dp),
+      ) {
+        item(key = "charts-topbar") {
+          Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+          ) {
+            IconButton(onClick = { showChartsView = false }) {
+              Icon(Icons.AutoMirrored.Rounded.KeyboardArrowLeft, contentDescription = "Back", tint = palette.textPrimary, modifier = Modifier.size(28.dp))
+            }
+            Text("Charts", color = palette.textPrimary, fontSize = 24.sp, fontWeight = FontWeight.Bold)
           }
-          if (allSongs.isNotEmpty()) {
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-              Row(
-                modifier = Modifier
-                  .clip(CircleShape)
-                  .background(Brush.horizontalGradient(listOf(palette.accentStrong, palette.accent)))
-                  .clickable(onClick = onStartMix)
-                  .padding(horizontal = 11.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-              ) {
-                Icon(Icons.Rounded.Bolt, contentDescription = "Instant Mix", tint = palette.onAccent, modifier = Modifier.size(14.dp))
-                Text("Mix", color = palette.onAccent, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-              }
-              Row(
-                modifier = Modifier
-                  .clip(CircleShape)
-                  .background(palette.inactiveButtonFill)
-                  .border(1.dp, palette.chipBorder, CircleShape)
-                  .clickable { onPlaySong(allSongs.random(), allSongs) }
-                  .padding(horizontal = 11.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(5.dp),
-              ) {
-                Icon(Icons.Rounded.Shuffle, contentDescription = null, tint = palette.accent, modifier = Modifier.size(14.dp))
-                Text("Surprise", color = palette.textPrimary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+        }
+
+        item(key = "charts-region-pill") {
+          val activeLabel = CHART_REGION_OPTIONS.firstOrNull { it.first == discoverCategory }?.second ?: "India"
+          Box(modifier = Modifier.padding(horizontal = 18.dp, vertical = 6.dp)) {
+            Row(
+              modifier = Modifier
+                .clip(RoundedCornerShape(10.dp))
+                .background(palette.rowSurface)
+                .border(0.75.dp, palette.chipBorder, RoundedCornerShape(10.dp))
+                .clickable { chartDropdownOpen = true }
+                .padding(horizontal = 14.dp, vertical = 8.dp),
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+              Text(activeLabel, color = palette.textPrimary, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+              Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = null, tint = palette.textPrimary, modifier = Modifier.size(18.dp))
+            }
+            DropdownMenu(expanded = chartDropdownOpen, onDismissRequest = { chartDropdownOpen = false }) {
+              CHART_REGION_OPTIONS.forEach { (id, label) ->
+                DropdownMenuItem(
+                  text = { Text(label) },
+                  onClick = {
+                    chartDropdownOpen = false
+                    onQueryUnlimited("", id)
+                  },
+                )
               }
             }
           }
+        }
+
+        item(key = "charts-top-songs-header") {
+          val activeLabel = CHART_REGION_OPTIONS.firstOrNull { it.first == discoverCategory }?.second ?: "India"
+          Row(
+            modifier = Modifier.fillMaxWidth().padding(start = 18.dp, end = 16.dp, top = 16.dp, bottom = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+          ) {
+            Text(
+              "Top Songs $activeLabel",
+              color = palette.textPrimary,
+              fontSize = 20.sp,
+              fontWeight = FontWeight.Bold,
+            )
+            if (chartSongs.isNotEmpty()) {
+              Box(
+                modifier = Modifier
+                  .size(36.dp)
+                  .clip(CircleShape)
+                  .background(palette.rowSurface)
+                  .border(0.75.dp, palette.chipBorder, CircleShape)
+                  .clickable { onPlaySong(chartSongs.first(), chartSongs) },
+                contentAlignment = Alignment.Center,
+              ) {
+                Icon(Icons.Rounded.PlayArrow, contentDescription = "Play chart", tint = palette.textPrimary, modifier = Modifier.size(20.dp))
+              }
+            }
+          }
+        }
+
+        item(key = "charts-top-songs-columns") {
+          Row(
+            modifier = Modifier
+              .fillMaxWidth()
+              .horizontalScroll(rememberScrollState())
+              .padding(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+          ) {
+            chartSongs.take(16).chunked(4).forEachIndexed { colIdx, col ->
+              Column(
+                modifier = Modifier.width(282.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+              ) {
+                col.forEachIndexed { rowIdx, song ->
+                  val rank = colIdx * 4 + rowIdx + 1
+                  Row(
+                    modifier = Modifier
+                      .fillMaxWidth()
+                      .clip(RoundedCornerShape(10.dp))
+                      .clickable { onPlaySong(song, chartSongs) }
+                      .padding(vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                  ) {
+                    Text(
+                      "$rank",
+                      color = palette.textSecondary,
+                      fontSize = 14.sp,
+                      fontWeight = FontWeight.Bold,
+                      textAlign = TextAlign.Center,
+                      modifier = Modifier.width(24.dp),
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    RhythmArtwork(
+                      imageUrl = resolveUrl(song.imageUrl).takeIf { it.isNotBlank() },
+                      title = song.cleanTitle,
+                      accentColor = palette.accent,
+                      decodeSizePx = 160,
+                      modifier = Modifier.size(48.dp).clip(RoundedCornerShape(8.dp)),
+                    )
+                    Spacer(Modifier.width(12.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                      Text(song.cleanTitle, color = palette.textPrimary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                      Text(song.resolvedArtist, color = palette.textSecondary, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+
+        item(key = "charts-languages") {
+          Column(modifier = Modifier.fillMaxWidth().padding(top = 24.dp)) {
+            Text(
+              "Languages",
+              color = palette.textPrimary,
+              fontSize = 20.sp,
+              fontWeight = FontWeight.Bold,
+              modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp),
+            )
+            Row(
+              modifier = Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp),
+              horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+              listOf(
+                Triple("punjabi", "PUNJABI", 0xFFEA580C),
+                Triple("hindi90s", "HINDI", 0xFFE11D48),
+                Triple("odia", "ODIA", 0xFF059669),
+                Triple("english", "ENGLISH", 0xFF2563EB),
+                Triple("instrumental", "CHILL", 0xFF7C3AED),
+              ).forEach { (catId, label, hex) ->
+                Box(
+                  modifier = Modifier
+                    .size(width = 136.dp, height = 136.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(
+                      Brush.linearGradient(
+                        listOf(Color(hex).copy(alpha = 0.85f), Color(0xFF141418)),
+                      ),
+                    )
+                    .border(0.75.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(14.dp))
+                    .clickable { onQueryUnlimited("", catId) }
+                    .padding(14.dp),
+                ) {
+                  Text("WEEKLY TOP", color = Color.White.copy(alpha = 0.72f), fontSize = 10.sp, fontWeight = FontWeight.Bold, modifier = Modifier.align(Alignment.TopStart))
+                  Text(label, color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Black, modifier = Modifier.align(Alignment.BottomStart))
+                }
+              }
+            }
+          }
+        }
+
+        if (topArtists.isNotEmpty()) {
+          item(key = "charts-artists") {
+            Column(modifier = Modifier.fillMaxWidth().padding(top = 24.dp)) {
+              Text(
+                "Top artists",
+                color = palette.textPrimary,
+                fontSize = 20.sp,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp),
+              )
+              Row(
+                modifier = Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
+              ) {
+                topArtists.chunked(4).forEachIndexed { colIdx, col ->
+                  Column(modifier = Modifier.width(260.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    col.forEachIndexed { rowIdx, (artistName, tracks) ->
+                      val rank = colIdx * 4 + rowIdx + 1
+                      val art = tracks.firstOrNull { !it.imageUrl.isNullOrBlank() }?.imageUrl
+                      Row(
+                        modifier = Modifier
+                          .fillMaxWidth()
+                          .clip(RoundedCornerShape(10.dp))
+                          .clickable { onOpenArtist(artistName, null, art) }
+                          .padding(vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                      ) {
+                        Text("$rank", color = palette.textSecondary, fontSize = 14.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center, modifier = Modifier.width(24.dp))
+                        Spacer(Modifier.width(8.dp))
+                        RhythmArtwork(
+                          imageUrl = resolveUrl(art).takeIf { it.isNotBlank() },
+                          title = artistName,
+                          accentColor = palette.accent,
+                          decodeSizePx = 140,
+                          modifier = Modifier.size(46.dp).clip(CircleShape),
+                        )
+                        Spacer(Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                          Text(artistName, color = palette.textPrimary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                          Text("${tracks.size} tracks", color = palette.textSecondary, fontSize = 12.sp)
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+      return@RhythmBackdrop
+    }
+
+    LazyColumn(
+      modifier = Modifier.fillMaxSize().statusBarsPadding(),
+      contentPadding = PaddingValues(top = 12.dp, bottom = 180.dp),
+    ) {
+      if (query.isBlank()) {
+        // Explore Landing (Echo Music Search tab aesthetic)
+        item(key = "search-header") {
+          Text(
+            text = "Search",
+            color = palette.textPrimary,
+            fontSize = 28.sp,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp),
+          )
         }
       }
 
       item(key = "search-input") {
         OutlinedTextField(
           value = query,
-          onValueChange = { query = it },
-          placeholder = { Text("Search songs, artists, or any lyric line...", color = palette.textSecondary) },
-          leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, tint = palette.textSecondary) },
+          onValueChange = {
+            query = it
+            if (it.isBlank()) selectedTab = SearchFilterTab.ALL
+          },
+          placeholder = {
+            Text(
+              "Artists, Songs, Lyrics & More",
+              color = palette.textSecondary,
+              fontSize = 15.sp,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
+            )
+          },
+          leadingIcon = {
+            if (query.isNotEmpty()) {
+              IconButton(onClick = { query = ""; selectedTab = SearchFilterTab.ALL }) {
+                Icon(Icons.AutoMirrored.Rounded.KeyboardArrowLeft, contentDescription = "Clear", tint = palette.textPrimary)
+              }
+            } else {
+              Icon(Icons.Rounded.Search, contentDescription = null, tint = palette.textSecondary)
+            }
+          },
           trailingIcon = {
             Row(verticalAlignment = Alignment.CenterVertically) {
               if (query.isNotEmpty()) {
-                IconButton(onClick = { query = "" }) {
+                IconButton(onClick = { query = ""; selectedTab = SearchFilterTab.ALL }) {
                   Icon(Icons.Rounded.Clear, contentDescription = "Clear", tint = palette.textPrimary)
                 }
-              }
-              IconButton(onClick = onOpenVoiceAssistant) {
-                Icon(Icons.Rounded.Mic, contentDescription = "Voice Search", tint = palette.accent)
+              } else {
+                IconButton(onClick = onOpenVoiceAssistant) {
+                  Icon(Icons.Rounded.Mic, contentDescription = "Voice Search", tint = palette.textPrimary.copy(alpha = 0.85f))
+                }
+                IconButton(onClick = onOpenSongFinder) {
+                  Icon(Icons.Rounded.Public, contentDescription = "Find Song", tint = palette.accent)
+                }
               }
             }
           },
           singleLine = true,
           shape = CircleShape,
           colors = OutlinedTextFieldDefaults.colors(
-            focusedBorderColor = palette.accent,
-            unfocusedBorderColor = palette.chipBorder,
+            focusedBorderColor = Color.Transparent,
+            unfocusedBorderColor = Color.Transparent,
             focusedContainerColor = palette.searchFieldBg,
             unfocusedContainerColor = palette.searchFieldBg,
             focusedTextColor = palette.textPrimary,
             unfocusedTextColor = palette.textPrimary,
           ),
-          modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 6.dp),
+          modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 6.dp),
         )
       }
 
       if (query.isBlank()) {
-        item(key = "discover-bento-grid") {
-          Column(
+        // Full-width Crimson Charts banner
+        item(key = "charts-banner") {
+          Box(
             modifier = Modifier
               .fillMaxWidth()
-              .padding(horizontal = 18.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+              .padding(horizontal = 16.dp, vertical = 10.dp)
+              .height(104.dp)
+              .clip(RoundedCornerShape(16.dp))
+              .background(
+                Brush.linearGradient(
+                  listOf(Color(0xFFE11D48), Color(0xFF9F1239), Color(0xFF27111A)),
+                ),
+              )
+              .clickable { showChartsView = true }
+              .padding(18.dp),
           ) {
-            Text("BROWSE MOODS & CHARTS", color = palette.textSecondary, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.7.sp)
+            Icon(
+              imageVector = Icons.Rounded.GraphicEq,
+              contentDescription = null,
+              tint = Color.White.copy(alpha = 0.16f),
+              modifier = Modifier.size(96.dp).align(Alignment.CenterEnd).offset(x = 12.dp),
+            )
+            Text(
+              text = "Charts",
+              color = Color.White,
+              fontSize = 19.sp,
+              fontWeight = FontWeight.Bold,
+              modifier = Modifier.align(Alignment.BottomStart),
+            )
+          }
+        }
+
+        // Moods & moments 2-column tinted gradient grid
+        item(key = "moods-and-moments") {
+          Column(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+          ) {
+            Text(
+              "Moods & moments",
+              color = palette.textPrimary,
+              fontSize = 20.sp,
+              fontWeight = FontWeight.Bold,
+              modifier = Modifier.padding(top = 6.dp, bottom = 2.dp),
+            )
             DISCOVER_CATEGORY_CARDS.chunked(2).forEach { pair ->
-              Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+              Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 pair.forEach { card ->
-                  val selected = card.worldCategoryId != null && discoverCategory == card.worldCategoryId
                   Box(
                     modifier = Modifier
                       .weight(1f)
-                      .clip(RoundedCornerShape(18.dp))
+                      .height(84.dp)
+                      .clip(RoundedCornerShape(14.dp))
                       .background(
                         Brush.linearGradient(
                           listOf(
-                            Color(card.startHex).copy(alpha = if (palette.isDark) 0.34f else 0.16f),
-                            Color(card.endHex).copy(alpha = if (palette.isDark) 0.56f else 0.08f),
+                            Color(card.startHex).copy(alpha = if (palette.isDark) 0.78f else 0.28f),
+                            Color(card.endHex).copy(alpha = if (palette.isDark) 0.90f else 0.14f),
                           ),
                         ),
                       )
-                      .border(
-                        width = if (selected) 1.4.dp else 1.dp,
-                        color = if (selected) palette.accent else palette.rowBorder,
-                        shape = RoundedCornerShape(18.dp),
-                      )
-                      .clickable {
-                        if (card.worldCategoryId != null) {
-                          onQueryUnlimited("", card.worldCategoryId)
-                        } else {
-                          query = card.searchQuery
-                        }
-                      }
-                      .padding(horizontal = 13.dp, vertical = 11.dp),
+                      .clickable { query = card.searchQuery }
+                      .padding(14.dp),
                   ) {
-                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                      Text(card.title, color = palette.textPrimary, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                      Text(card.subtitle, color = palette.textSecondary, fontSize = 10.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
+                    Text(
+                      card.title,
+                      color = if (palette.isDark) Color.White else palette.textPrimary,
+                      fontSize = 16.sp,
+                      fontWeight = FontWeight.Bold,
+                      maxLines = 1,
+                      overflow = TextOverflow.Ellipsis,
+                      modifier = Modifier.align(Alignment.BottomStart),
+                    )
                   }
                 }
               }
             }
           }
         }
-      }
 
-      if (suggestionChips.isNotEmpty()) {
-        item(key = "search-chips") {
-          FlowRow(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-          ) {
-            suggestionChips.forEach { (label, count) ->
-              val active = query.trim().equals(label, true)
-              val bg = if (active) {
-                Brush.horizontalGradient(listOf(palette.accentStrong, palette.accent))
-              } else {
-                Brush.horizontalGradient(listOf(palette.inactiveButtonFill, palette.inactiveButtonFill))
+        if (recentSearches.isNotEmpty()) {
+          item(key = "recent-searches") {
+            Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
+              Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text("Recent searches", color = palette.textPrimary, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                Text(
+                  text = "Clear all",
+                  color = palette.textSecondary,
+                  fontSize = 12.sp,
+                  modifier = Modifier.clickable(onClick = onClearSearches),
+                )
               }
-              Row(
-                modifier = Modifier
-                  .clip(CircleShape)
-                  .background(bg)
-                  .border(1.dp, if (active) palette.accent else palette.chipBorder, CircleShape)
-                  .clickable {
-                    if (active) query = "" else { query = label; onRecordSearch(label) }
+              Spacer(Modifier.height(10.dp))
+              FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                recentSearches.forEach { term ->
+                  Row(
+                    modifier = Modifier
+                      .clip(RoundedCornerShape(10.dp))
+                      .background(palette.rowSurface)
+                      .border(0.75.dp, palette.chipBorder, RoundedCornerShape(10.dp))
+                      .clickable { query = term }
+                      .padding(start = 12.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                  ) {
+                    Text(term, color = palette.textPrimary, fontSize = 13.sp)
+                    Icon(
+                      Icons.Rounded.Clear,
+                      contentDescription = "Remove",
+                      tint = palette.textSecondary,
+                      modifier = Modifier.size(15.dp).clickable { onRemoveSearch(term) },
+                    )
                   }
-                  .padding(horizontal = 12.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-              ) {
-                Text(label, color = if (active) palette.onAccent else palette.textPrimary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                Text(count.toString(), color = if (active) palette.onAccent.copy(alpha = 0.78f) else palette.textSecondary, fontSize = 10.sp)
-              }
-            }
-          }
-        }
-      }
-
-      if (query.isBlank() && recentSearches.isNotEmpty()) {
-        item(key = "recent-searches") {
-          Column(modifier = Modifier.padding(horizontal = 18.dp, vertical = 8.dp)) {
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-              Text("RECENT SEARCHES", color = palette.textSecondary, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-              Text(
-                text = "Clear all",
-                color = palette.textMuted,
-                fontSize = 12.sp,
-                modifier = Modifier.clickable(onClick = onClearSearches),
-              )
-            }
-            Spacer(Modifier.height(8.dp))
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-              recentSearches.forEach { term ->
-                Row(
-                  modifier = Modifier
-                    .clip(CircleShape)
-                    .background(palette.inactiveButtonFill)
-                    .border(1.dp, palette.chipBorder, CircleShape)
-                    .clickable { query = term }
-                    .padding(start = 12.dp, end = 6.dp, top = 5.dp, bottom = 5.dp),
-                  verticalAlignment = Alignment.CenterVertically,
-                  horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                  Text(term, color = palette.textPrimary, fontSize = 12.sp)
-                  Icon(
-                    Icons.Rounded.Clear,
-                    contentDescription = "Remove",
-                    tint = palette.textSecondary,
-                    modifier = Modifier.size(15.dp).clickable { onRemoveSearch(term) },
-                  )
                 }
               }
             }
           }
         }
-      }
-
-      if (query.isBlank() && topArtists.isNotEmpty()) {
-        item(key = "top-artists") {
-          Column(modifier = Modifier.padding(horizontal = 18.dp, vertical = 8.dp)) {
-            Text("SUGGESTED ARTISTS", color = palette.textSecondary, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-            Spacer(Modifier.height(8.dp))
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-              topArtists.forEach { (artist, count) ->
-                Row(
-                  modifier = Modifier
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(palette.rowSurface)
-                    .border(1.dp, palette.rowBorder, RoundedCornerShape(16.dp))
-                    .clickable {
-                      onRecordSearch(artist)
-                      onOpenArtist(artist, null, null)
-                    }
-                    .padding(horizontal = 12.dp, vertical = 7.dp),
-                  horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                  Text(artist, color = palette.textPrimary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                  Text("$count", color = palette.textSecondary, fontSize = 11.sp)
-                }
-              }
-            }
-          }
-        }
-      }
-
-      if (query.trim().length >= 2 && (artistSearchResults.isNotEmpty() || isSearchingArtists)) {
-        item(key = "artist-search-header") {
-          Row(
-            modifier = Modifier.fillMaxWidth().padding(start = 18.dp, end = 18.dp, top = 12.dp, bottom = 6.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-          ) {
-            Text(
-              text = "ARTISTS",
-              color = palette.textSecondary,
-              fontSize = 12.sp,
-              fontWeight = FontWeight.Bold,
-              letterSpacing = 0.8.sp,
-            )
-            if (isSearchingArtists) {
-              Text("Matching...", color = palette.textMuted, fontSize = 11.sp)
-            }
-          }
-        }
-
-        items(artistSearchResults.distinctBy { "${it.id}-${it.name}" }, key = { a -> "art-${a.id}-${a.name}" }, contentType = { "artist-row" }) { artist ->
+      } else {
+        // Active Search Results (Echo Music exact Top result + original-only Songs layout)
+        item(key = "search-filter-chips") {
           Row(
             modifier = Modifier
               .fillMaxWidth()
-              .padding(horizontal = 18.dp, vertical = 5.dp)
-              .clip(RoundedCornerShape(18.dp))
-              .background(palette.accent.copy(alpha = if (palette.isDark) 0.10f else 0.08f))
-              .border(0.75.dp, palette.accent.copy(alpha = 0.28f), RoundedCornerShape(18.dp))
-              .clickable {
-                onRecordSearch(artist.name)
-                onOpenArtist(artist.name, artist.id, artist.imageUrl)
-              }
-              .padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+              .horizontalScroll(rememberScrollState())
+              .padding(horizontal = 16.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
           ) {
-            RhythmArtwork(
-              imageUrl = artist.imageUrl?.takeIf { it.isNotBlank() },
-              title = artist.name,
-              accentColor = palette.accent,
-              decodeSizePx = 220,
-              modifier = Modifier
-                .size(52.dp)
-                .clip(CircleShape)
-                .border(1.dp, palette.accent.copy(alpha = 0.45f), CircleShape),
+            SearchFilterTab.entries.forEach { tab ->
+              val active = selectedTab == tab
+              Row(
+                modifier = Modifier
+                  .height(36.dp)
+                  .clip(RoundedCornerShape(10.dp))
+                  .background(if (active) palette.textPrimary else palette.rowSurface)
+                  .border(
+                    0.75.dp,
+                    if (active) palette.textPrimary else palette.chipBorder,
+                    RoundedCornerShape(10.dp),
+                  )
+                  .clickable { selectedTab = tab }
+                  .padding(horizontal = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+              ) {
+                if (active) {
+                  Icon(Icons.Rounded.Check, contentDescription = null, tint = palette.surface, modifier = Modifier.size(15.dp))
+                }
+                Text(
+                  tab.label,
+                  color = if (active) palette.surface else palette.textPrimary,
+                  fontSize = 13.sp,
+                  fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
+                )
+              }
+            }
+          }
+        }
+
+        if (isDiscoverLoading && originalResults.isEmpty()) {
+          item(key = "search-loading") {
+            LinearProgressIndicator(
+              color = palette.accent,
+              trackColor = palette.rowSurface,
+              modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).height(2.dp).clip(CircleShape),
             )
-            Column(modifier = Modifier.weight(1f)) {
-              Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                Text(artist.name, color = palette.textPrimary, fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-                if (artist.isVerified) {
-                  Icon(Icons.Rounded.Verified, contentDescription = "Verified", tint = palette.accent, modifier = Modifier.size(15.dp))
-                }
-              }
-              val meta = buildList {
-                val fol = formatCompactCount(artist.followerCount)
-                if (fol.isNotBlank()) add("$fol followers")
-                val lst = formatCompactCount(artist.monthlyListeners)
-                if (lst.isNotBlank()) add("$lst listeners")
-                if (isEmpty()) add(artist.subtitle.ifBlank { "Artist" })
-              }.joinToString(" · ")
-              Text(meta, color = palette.textSecondary, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-            Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = "Open artist", tint = palette.accent)
-          }
-        }
-      }
-
-      if (query.isBlank()) {
-        item(key = "world-mix-header") {
-          Column(modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-              Icon(Icons.Rounded.Radio, contentDescription = null, tint = palette.accentSoft, modifier = Modifier.size(16.dp))
-              Text("Unlimited Worldwide Catalog", color = palette.textPrimary, fontSize = 17.sp, fontWeight = FontWeight.Bold)
-            }
-            Spacer(Modifier.height(8.dp))
-            Row(
-              modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-              horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-              WORLD_DISCOVER_CATEGORIES.forEach { (catId, label) ->
-                val selected = discoverCategory == catId
-                Box(
-                  modifier = Modifier
-                    .clip(CircleShape)
-                    .background(if (selected) palette.accentStrong else palette.inactiveButtonFill)
-                    .border(1.dp, if (selected) palette.accent else palette.chipBorder, CircleShape)
-                    .clickable { onQueryUnlimited("", catId) }
-                    .padding(horizontal = 14.dp, vertical = 7.dp),
-                ) {
-                  Text(label, color = if (selected) palette.onAccent else palette.textPrimary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                }
-              }
-            }
           }
         }
 
-        if (isDiscoverLoading && discoverResults.isEmpty()) {
-          item(key = "world-loading") {
+        if (selectedTab == SearchFilterTab.ALL && topSong != null) {
+          item(key = "top-result-header") {
             Text(
-              "Loading worldwide tracks...",
-              color = palette.textSecondary,
-              fontSize = 12.sp,
-              modifier = Modifier.padding(horizontal = 18.dp, vertical = 8.dp),
+              "Top result",
+              color = palette.textPrimary,
+              fontSize = 20.sp,
+              fontWeight = FontWeight.Bold,
+              modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 6.dp),
+            )
+          }
+          item(key = "top-result-row") {
+            EchoTrackRow(
+              song = topSong,
+              isActive = currentSongKey == topSong.songKey,
+              isPlaying = isPlaying,
+              isLiked = topSong.songKey in likedIds,
+              isSavedExternal = topSong.isExternal && isDiscoverSongSaved(topSong, savedUrlSet, savedTitleSet),
+              isSavingExternal = topSong.songKey in savingExternalKeys,
+              artSizeDp = 56,
+              titleSizeSp = 15.5f,
+              accentColor = palette.accent,
+              artUrl = resolveUrl(topSong.imageUrl).takeIf { it.isNotBlank() },
+              onPlay = {
+                onRecordSearch(query)
+                onPlaySong(topSong, originalResults)
+              },
+              onToggleLike = { onToggleLike(topSong) },
+              onSaveToLibrary = if (topSong.isExternal) ({ onSaveExternalTrack(topSong) }) else null,
+              onOpenArtist = { name -> onOpenArtist(name, null, null) },
             )
           }
         }
 
-        items(discoverResults.distinctBy { it.songKey }, key = { "wd-${it.songKey}" }, contentType = { "song-row" }) { song ->
-          TrackPillRowCard(
-            song = song,
-            isActive = currentSongKey == song.songKey,
-            isPlaying = isPlaying,
-            isLiked = false,
-            likeCount = 0,
-            canManage = false,
-            showLikePill = false,
-            isSavedExternal = isDiscoverSongSaved(song, savedUrlSet, savedTitleSet),
-            isSavingExternal = song.songKey in savingExternalKeys,
-            accentColor = palette.accent,
-            artUrl = resolveUrl(song.imageUrl).takeIf { it.isNotBlank() },
-            onPlay = { onPlaySong(song, discoverResults) },
-            onToggleLike = {},
-            onSaveToLibrary = { onSaveExternalTrack(song) },
-          )
-        }
-      }
-
-      val hasLyricWorldHits = query.isNotBlank() && externalMatches.any { !it.matchedLyric.isNullOrBlank() }
-
-      if (hasLyricWorldHits) {
-        renderWorldwideSearchSection(
-          headerText = "Top Lyric & Worldwide Matches (${externalMatches.size})",
-          topPaddingDp = 14,
-          searchingLabel = "Searching lyrics...",
-          isDiscoverLoading = isDiscoverLoading,
-          externalMatches = externalMatches,
-          currentSongKey = currentSongKey,
-          isPlaying = isPlaying,
-          savedUrlSet = savedUrlSet,
-          savedTitleSet = savedTitleSet,
-          savingExternalKeys = savingExternalKeys,
-          accentColor = palette.accent,
-          resolveUrl = resolveUrl,
-          onPlaySong = { song ->
-            onRecordSearch(query)
-            onPlaySong(song, externalMatches)
-          },
-          onSaveExternalTrack = onSaveExternalTrack,
-        )
-      }
-
-      if (query.isBlank() || filtered.isNotEmpty() || !hasLyricWorldHits) {
-        item(key = "search-list-title") {
-          val totalMatches = if (query.isBlank()) filtered.size else filtered.size + externalMatches.size
-          Text(
-            text = if (query.isBlank()) "Suggested from Library" else "Library Matches (${filtered.size}) • Worldwide ($totalMatches)",
-            color = palette.textPrimary,
-            fontSize = 16.sp,
-            fontWeight = FontWeight.Bold,
-            modifier = Modifier.padding(start = 18.dp, end = 18.dp, top = 14.dp, bottom = 6.dp),
-          )
+        val songsToList = if (selectedTab == SearchFilterTab.SONGS) originalResults else remainingSongs
+        if (selectedTab != SearchFilterTab.ARTISTS && songsToList.isNotEmpty()) {
+          item(key = "songs-section-header") {
+            Text(
+              "Songs",
+              color = palette.textPrimary,
+              fontSize = 20.sp,
+              fontWeight = FontWeight.Bold,
+              modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 4.dp),
+            )
+          }
+          items(songsToList.distinctBy { it.songKey }, key = { "sr-${it.songKey}" }, contentType = { "echo-song-row" }) { song ->
+            EchoTrackRow(
+              song = song,
+              isActive = currentSongKey == song.songKey,
+              isPlaying = isPlaying,
+              isLiked = song.songKey in likedIds,
+              isSavedExternal = song.isExternal && isDiscoverSongSaved(song, savedUrlSet, savedTitleSet),
+              isSavingExternal = song.songKey in savingExternalKeys,
+              accentColor = palette.accent,
+              artUrl = resolveUrl(song.imageUrl).takeIf { it.isNotBlank() },
+              onPlay = {
+                onRecordSearch(query)
+                onPlaySong(song, originalResults)
+              },
+              onToggleLike = { onToggleLike(song) },
+              onSaveToLibrary = if (song.isExternal) ({ onSaveExternalTrack(song) }) else null,
+              onOpenArtist = { name -> onOpenArtist(name, null, null) },
+            )
+          }
         }
 
-        items(filtered.distinctBy { it.songKey }, key = { "sr-${it.songKey}" }, contentType = { "song-row" }) { song ->
-          val key = song.songKey
-          TrackPillRowCard(
-            song = song,
-            isActive = currentSongKey == key,
-            isPlaying = isPlaying,
-            isLiked = key in likedIds,
-            likeCount = likeCounts[key] ?: song.likesCount,
-            canManage = false,
-            showLikePill = !song.isExternal,
-            accentColor = palette.accent,
-            artUrl = resolveUrl(song.imageUrl).takeIf { it.isNotBlank() },
-            onPlay = {
-              if (query.isNotBlank()) onRecordSearch(query)
-              onPlaySong(song, filtered)
-            },
-            onToggleLike = { onToggleLike(song) },
-          )
+        if (selectedTab != SearchFilterTab.SONGS && query.trim().length >= 2 && (artistSearchResults.isNotEmpty() || isSearchingArtists)) {
+          item(key = "artist-search-header") {
+            Row(
+              modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 18.dp, bottom = 6.dp),
+              horizontalArrangement = Arrangement.SpaceBetween,
+              verticalAlignment = Alignment.CenterVertically,
+            ) {
+              Text("Artists", color = palette.textPrimary, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+              if (isSearchingArtists) {
+                Text("Matching...", color = palette.textMuted, fontSize = 11.sp)
+              }
+            }
+          }
+          items(artistSearchResults.distinctBy { "${it.id}-${it.name}" }, key = { a -> "art-${a.id}-${a.name}" }, contentType = { "artist-row" }) { artist ->
+            Row(
+              modifier = Modifier
+                .fillMaxWidth()
+                .clickable {
+                  onRecordSearch(artist.name)
+                  onOpenArtist(artist.name, artist.id, artist.imageUrl)
+                }
+                .padding(horizontal = 16.dp, vertical = 8.dp),
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+              RhythmArtwork(
+                imageUrl = artist.imageUrl?.takeIf { it.isNotBlank() },
+                title = artist.name,
+                accentColor = palette.accent,
+                decodeSizePx = 192,
+                modifier = Modifier.size(50.dp).clip(CircleShape),
+              )
+              Column(modifier = Modifier.weight(1f)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                  Text(artist.name, color = palette.textPrimary, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                  if (artist.isVerified) {
+                    Icon(Icons.Rounded.Verified, contentDescription = "Verified", tint = palette.accent, modifier = Modifier.size(15.dp))
+                  }
+                }
+                val meta = buildList {
+                  val fol = formatCompactCount(artist.followerCount)
+                  if (fol.isNotBlank()) add("$fol followers")
+                  if (isEmpty()) add(artist.subtitle.ifBlank { "Artist" })
+                }.joinToString(" • ")
+                Text(meta, color = palette.textSecondary, fontSize = 12.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+              }
+              Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = "Open artist", tint = palette.textSecondary)
+            }
+          }
         }
-      }
 
-      if (query.isNotBlank() && !hasLyricWorldHits && (externalMatches.isNotEmpty() || isDiscoverLoading)) {
-        renderWorldwideSearchSection(
-          headerText = "Unlimited Worldwide Results (${externalMatches.size})",
-          topPaddingDp = 16,
-          searchingLabel = "Searching songs & lyrics...",
-          isDiscoverLoading = isDiscoverLoading,
-          externalMatches = externalMatches,
-          currentSongKey = currentSongKey,
-          isPlaying = isPlaying,
-          savedUrlSet = savedUrlSet,
-          savedTitleSet = savedTitleSet,
-          savingExternalKeys = savingExternalKeys,
-          accentColor = palette.accent,
-          resolveUrl = resolveUrl,
-          onPlaySong = { song ->
-            onRecordSearch(query)
-            onPlaySong(song, externalMatches)
-          },
-          onSaveExternalTrack = onSaveExternalTrack,
-        )
+        if (!isDiscoverLoading && !isSearchingArtists && originalResults.isEmpty() && artistSearchResults.isEmpty() && query.trim().length >= 2) {
+          item(key = "search-empty") {
+            Text(
+              "No original tracks found for \"$query\".",
+              color = palette.textSecondary,
+              fontSize = 14.sp,
+              modifier = Modifier.padding(horizontal = 18.dp, vertical = 28.dp),
+            )
+          }
+        }
       }
     }
   }
@@ -1677,7 +1967,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.renderWorldwideSearch
 
 // ---- Library Screen with 4-Card Bento Grid & Offline Drop Box (1:1 with L4128-4360) ----
 
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
 fun LibraryScreen(
   songs: List<SongDto>,
@@ -1704,6 +1994,9 @@ fun LibraryScreen(
   onAddToQueue: (SongDto) -> Unit,
   onEditSong: (SongDto) -> Unit,
   onDeleteSong: (SongDto) -> Unit,
+  onOpenParty: () -> Unit = {},
+  onOpenSettings: () -> Unit = {},
+  onStartMix: () -> Unit = {},
 ) {
   val picker = rememberLauncherForActivityResult(
     contract = ActivityResultContracts.OpenMultipleDocuments(),
@@ -1717,299 +2010,291 @@ fun LibraryScreen(
   val allPersonal = remember(localSongs, uploads, likedList, recentSongs) {
     (localSongs + uploads + likedList + recentSongs).distinctBy { it.songKey }
   }
-  val displayed = remember(activeFilter, allPersonal, likedList, uploads, recentSongs, localSongs, songs) {
-    when (activeFilter) {
-      LibraryFilter.ALL -> allPersonal.ifEmpty { songs.take(8) }
+  var sortByTitle by rememberSaveable { mutableStateOf(false) }
+  var sortAscending by rememberSaveable { mutableStateOf(false) }
+  var showAddSheet by remember { mutableStateOf(false) }
+
+  val displayed = remember(activeFilter, allPersonal, likedList, uploads, recentSongs, localSongs, songs, sortByTitle, sortAscending) {
+    val base = when (activeFilter) {
+      LibraryFilter.ALL -> allPersonal.ifEmpty { songs.take(12) }
       LibraryFilter.LIKED -> likedList
       LibraryFilter.UPLOADS -> uploads
       LibraryFilter.RECENT -> recentSongs
       LibraryFilter.LOCAL -> localSongs
     }
+    val ordered = if (sortByTitle) base.sortedBy { it.cleanTitle.lowercase() } else base
+    if (sortAscending) ordered.reversed() else ordered
   }
 
   val palette = RhythmTheme
   RhythmBackdrop {
-    LazyColumn(
-      modifier = Modifier.fillMaxSize().statusBarsPadding(),
-      contentPadding = PaddingValues(top = 66.dp, bottom = 176.dp),
-    ) {
-      item(key = "lib-header") {
-        Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-          Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+    Box(modifier = Modifier.fillMaxSize()) {
+      LazyColumn(
+        modifier = Modifier.fillMaxSize().statusBarsPadding(),
+        contentPadding = PaddingValues(top = 12.dp, bottom = 196.dp),
+      ) {
+        // Echo Music Library header
+        item(key = "lib-header") {
+          Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+          ) {
+            Text("Library", color = palette.textPrimary, fontSize = 28.sp, fontWeight = FontWeight.Bold)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+              IconButton(onClick = { onSelectFilter(LibraryFilter.RECENT) }) {
+                Icon(Icons.Rounded.History, contentDescription = "History", tint = palette.textPrimary, modifier = Modifier.size(22.dp))
+              }
+              IconButton(onClick = onOpenParty) {
+                Icon(Icons.Rounded.People, contentDescription = "Listen Together", tint = palette.textPrimary, modifier = Modifier.size(22.dp))
+              }
+              Box(
+                modifier = Modifier
+                  .size(38.dp)
+                  .clip(CircleShape)
+                  .border(1.25.dp, palette.accent.copy(alpha = 0.75f), CircleShape)
+                  .clickable(onClick = onOpenSettings),
+                contentAlignment = Alignment.Center,
+              ) {
+                Icon(Icons.Rounded.Settings, contentDescription = "Settings", tint = palette.textPrimary, modifier = Modifier.size(20.dp))
+              }
+            }
+          }
+        }
+
+        // Top horizontal category pills
+        item(key = "lib-filters") {
+          Row(
+            modifier = Modifier
+              .fillMaxWidth()
+              .horizontalScroll(rememberScrollState())
+              .padding(horizontal = 16.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+          ) {
+            LibraryFilter.entries.forEach { filter ->
+              val active = filter == activeFilter
+              Box(
+                modifier = Modifier
+                  .height(36.dp)
+                  .clip(RoundedCornerShape(10.dp))
+                  .background(if (active) palette.textPrimary else palette.rowSurface)
+                  .border(0.75.dp, if (active) palette.textPrimary else palette.chipBorder, RoundedCornerShape(10.dp))
+                  .clickable { onSelectFilter(filter) }
+                  .padding(horizontal = 15.dp),
+                contentAlignment = Alignment.Center,
+              ) {
+                Text(
+                  filter.label,
+                  color = if (active) palette.surface else palette.textPrimary,
+                  fontSize = 13.sp,
+                  fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
+                )
+              }
+            }
+          }
+        }
+
+        // 2x3 Echo-style translucent rounded quick-access pill grid
+        item(key = "lib-quick-pills") {
+          @Composable
+          fun QuickAccessPill(
+            label: String,
+            icon: ImageVector,
+            selected: Boolean = false,
+            onClick: () -> Unit,
+            modifier: Modifier = Modifier,
+          ) {
+            Row(
+              modifier = modifier
+                .height(46.dp)
+                .clip(RoundedCornerShape(23.dp))
+                .background(if (selected) palette.accent.copy(alpha = 0.22f) else palette.rowSurface)
+                .border(
+                  0.75.dp,
+                  if (selected) palette.accent.copy(alpha = 0.65f) else palette.chipBorder,
+                  RoundedCornerShape(23.dp),
+                )
+                .clickable(onClick = onClick)
+                .padding(horizontal = 16.dp),
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+              Icon(icon, contentDescription = null, tint = if (selected) palette.accent else palette.textPrimary.copy(alpha = 0.9f), modifier = Modifier.size(18.dp))
+              Text(label, color = palette.textPrimary, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+          }
+
+          Column(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+          ) {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+              QuickAccessPill("Liked (${likedList.size})", Icons.Rounded.Favorite, activeFilter == LibraryFilter.LIKED, { onSelectFilter(LibraryFilter.LIKED) }, Modifier.weight(1f))
+              QuickAccessPill("Downloaded ($downloadedCount)", Icons.Rounded.Download, false, onOpenDownloads, Modifier.weight(1f))
+            }
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+              QuickAccessPill("Uploads (${uploads.size})", Icons.Rounded.Storage, activeFilter == LibraryFilter.UPLOADS, { onSelectFilter(LibraryFilter.UPLOADS) }, Modifier.weight(1f))
+              QuickAccessPill("Recent (${recentSongs.size})", Icons.Rounded.History, activeFilter == LibraryFilter.RECENT, { onSelectFilter(LibraryFilter.RECENT) }, Modifier.weight(1f))
+            }
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+              QuickAccessPill("Local (${localSongs.size})", Icons.Rounded.FolderOpen, activeFilter == LibraryFilter.LOCAL, {
+                if (localSongs.isEmpty()) picker.launch(arrayOf("audio/*")) else onSelectFilter(LibraryFilter.LOCAL)
+              }, Modifier.weight(1f))
+              QuickAccessPill("Fresh Mix", Icons.Rounded.Shuffle, false, {
+                val pool = allPersonal.ifEmpty { songs }
+                if (pool.isNotEmpty()) onStartMix()
+              }, Modifier.weight(1f))
+            }
+          }
+        }
+
+        // Sort row matching Echo Music
+        item(key = "lib-sort-row") {
+          Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+          ) {
+            Box(
+              modifier = Modifier
+                .height(38.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .background(palette.rowSurface)
+                .border(0.75.dp, palette.chipBorder, RoundedCornerShape(10.dp))
+                .clickable { sortByTitle = !sortByTitle }
+                .padding(horizontal = 16.dp),
+              contentAlignment = Alignment.Center,
+            ) {
+              Text(if (sortByTitle) "Title" else "Date added", color = palette.textPrimary, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+            }
             Box(
               modifier = Modifier
                 .size(38.dp)
-                .clip(CircleShape)
-                .background(palette.inactiveButtonFill)
-                .border(1.dp, palette.chipBorder, CircleShape)
-                .clickable(onClick = onBackHome),
+                .clip(RoundedCornerShape(10.dp))
+                .background(palette.rowSurface)
+                .border(0.75.dp, palette.chipBorder, RoundedCornerShape(10.dp))
+                .clickable { sortAscending = !sortAscending },
               contentAlignment = Alignment.Center,
             ) {
-              Icon(Icons.AutoMirrored.Rounded.KeyboardArrowLeft, contentDescription = "Back", tint = palette.textPrimary)
-            }
-            Column(modifier = Modifier.weight(1f)) {
-              Text("Your Library", color = palette.textPrimary, fontSize = 26.sp, fontWeight = FontWeight.Bold)
-              Text("Favorites, offline studio, uploads & followed artists", color = palette.textSecondary, fontSize = 12.sp)
-            }
-          }
-
-          Row(
-            modifier = Modifier.horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-          ) {
-            Row(
-              modifier = Modifier
-                .clip(CircleShape)
-                .background(palette.inactiveButtonFill)
-                .border(1.dp, palette.chipBorder, CircleShape)
-                .clickable {
-                  val pool = allPersonal.ifEmpty { songs }
-                  if (pool.isNotEmpty()) onPlaySong(pool.random(), pool)
-                }
-                .padding(horizontal = 14.dp, vertical = 9.dp),
-              verticalAlignment = Alignment.CenterVertically,
-              horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-              Icon(Icons.Rounded.Shuffle, contentDescription = null, tint = palette.accentSoft, modifier = Modifier.size(16.dp))
-              Text("Shuffle Studio", color = palette.textPrimary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-            }
-
-            Row(
-              modifier = Modifier
-                .clip(CircleShape)
-                .background(palette.inactiveButtonFill)
-                .border(1.dp, palette.chipBorder, CircleShape)
-                .clickable(onClick = onOpenDownloads)
-                .padding(horizontal = 14.dp, vertical = 9.dp),
-              verticalAlignment = Alignment.CenterVertically,
-              horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-              Icon(Icons.Rounded.Download, contentDescription = null, tint = palette.accentSoft, modifier = Modifier.size(16.dp))
-              Text(
-                text = if (downloadedCount > 0) "Downloads ($downloadedCount)" else "Downloads",
-                color = palette.textPrimary,
-                fontSize = 12.sp,
-                fontWeight = FontWeight.SemiBold,
+              Icon(
+                if (sortAscending) Icons.Rounded.ArrowDownward else Icons.Rounded.ArrowUpward,
+                contentDescription = "Sort order",
+                tint = palette.textPrimary,
+                modifier = Modifier.size(18.dp),
               )
             }
+          }
+        }
 
+        if (followedArtists.isNotEmpty()) {
+          item(key = "lib-followed") {
             Row(
-              modifier = Modifier
-                .clip(CircleShape)
-                .background(Brush.horizontalGradient(listOf(palette.accentStrong, palette.accent)))
-                .clickable(onClick = onOpenCreate)
-                .padding(horizontal = 16.dp, vertical = 9.dp),
-              verticalAlignment = Alignment.CenterVertically,
-              horizontalArrangement = Arrangement.spacedBy(6.dp),
+              modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp),
+              horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-              Icon(Icons.Rounded.AddCircle, contentDescription = null, tint = palette.onAccent, modifier = Modifier.size(16.dp))
-              Text("Add Song", color = palette.onAccent, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-            }
-          }
-        }
-      }
-
-      // 2x2 Bento Collection Grid powered by RhythmTheme.bentoPalettes
-      item(key = "lib-bento") {
-        val b0 = palette.bentoPalettes[0]
-        val b1 = palette.bentoPalettes[1]
-        val b2 = palette.bentoPalettes[2]
-        val b3 = palette.bentoPalettes[3]
-        Column(
-          modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 8.dp),
-          verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-          Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
-            LibraryBentoCard(
-              title = "Liked Favorites",
-              subtitle = "${likedList.size} saved",
-              badge = null,
-              icon = Icons.Rounded.Favorite,
-              iconTint = b0.iconTint,
-              selected = activeFilter == LibraryFilter.LIKED,
-              gradient = listOf(b0.startBg, b0.endBg),
-              defaultBorder = b0.border,
-              onClick = { onSelectFilter(LibraryFilter.LIKED) },
-              modifier = Modifier.weight(1f),
-            )
-            LibraryBentoCard(
-              title = "Cloud Uploads",
-              subtitle = "${uploads.size} uploaded",
-              badge = if (currentUserId != null) "Cloud" else "Sign In",
-              icon = Icons.Rounded.Storage,
-              iconTint = b1.iconTint,
-              selected = activeFilter == LibraryFilter.UPLOADS,
-              gradient = listOf(b1.startBg, b1.endBg),
-              defaultBorder = b1.border,
-              onClick = { onSelectFilter(LibraryFilter.UPLOADS) },
-              modifier = Modifier.weight(1f),
-            )
-          }
-          Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
-            LibraryBentoCard(
-              title = "Local Studio",
-              subtitle = "${localSongs.size} offline",
-              badge = "Offline",
-              icon = Icons.Rounded.Album,
-              iconTint = b2.iconTint,
-              selected = activeFilter == LibraryFilter.LOCAL,
-              gradient = listOf(b2.startBg, b2.endBg),
-              defaultBorder = b2.border,
-              onClick = {
-                if (localSongs.isEmpty()) picker.launch(arrayOf("audio/*")) else onSelectFilter(LibraryFilter.LOCAL)
-              },
-              modifier = Modifier.weight(1f),
-            )
-            LibraryBentoCard(
-              title = "Recent Queue",
-              subtitle = "${recentSongs.size} played",
-              badge = "History",
-              icon = Icons.Rounded.History,
-              iconTint = b3.iconTint,
-              selected = activeFilter == LibraryFilter.RECENT,
-              gradient = listOf(b3.startBg, b3.endBg),
-              defaultBorder = b3.border,
-              onClick = { onSelectFilter(LibraryFilter.RECENT) },
-              modifier = Modifier.weight(1f),
-            )
-          }
-        }
-      }
-
-      // Dashed-Border Instant Offline Audio Studio Banner
-      item(key = "lib-offline-box") {
-        Box(
-          modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 18.dp, vertical = 10.dp)
-            .clip(RoundedCornerShape(24.dp))
-            .background(palette.rowSurface),
-        ) {
-          Canvas(modifier = Modifier.matchParentSize()) {
-            drawRoundRect(
-              color = palette.textPrimary.copy(alpha = 0.25f),
-              style = Stroke(
-                width = 1.4.dp.toPx(),
-                pathEffect = PathEffect.dashPathEffect(floatArrayOf(14f, 10f), 0f),
-              ),
-              cornerRadius = CornerRadius(24.dp.toPx(), 24.dp.toPx()),
-            )
-          }
-          Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-              Box(
-                modifier = Modifier
-                  .size(42.dp)
-                  .clip(RoundedCornerShape(14.dp))
-                  .background(palette.softBadgeBg)
-                  .border(1.dp, palette.softBadgeBorder, RoundedCornerShape(14.dp)),
-                contentAlignment = Alignment.Center,
-              ) {
-                Icon(Icons.Rounded.FolderOpen, contentDescription = null, tint = palette.accentSoft)
-              }
-              Column {
-                Text("Instant Offline Audio Studio", color = palette.textPrimary, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-                Text("Import MP3, WAV, or FLAC files right into 8D & EQ engine", color = palette.textSecondary, fontSize = 11.sp)
-              }
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-              Box(
-                modifier = Modifier
-                  .clip(CircleShape)
-                  .background(palette.inactiveButtonFill)
-                  .border(1.dp, palette.chipBorder, CircleShape)
-                  .clickable { picker.launch(arrayOf("audio/*")) }
-                  .padding(horizontal = 14.dp, vertical = 8.dp),
-              ) {
-                Text("Browse Device", color = palette.textPrimary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-              }
-              Box(
-                modifier = Modifier
-                  .clip(CircleShape)
-                  .background(Brush.horizontalGradient(listOf(palette.accentStrong, palette.accent)))
-                  .clickable(onClick = onOpenCreate)
-                  .padding(horizontal = 14.dp, vertical = 8.dp),
-              ) {
-                Text("Save to Cloud", color = palette.onAccent, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-              }
-            }
-          }
-        }
-      }
-
-      if (followedArtists.isNotEmpty()) {
-        item(key = "lib-followed") {
-          Column(modifier = Modifier.padding(horizontal = 18.dp, vertical = 6.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-              Icon(Icons.Rounded.Headphones, contentDescription = null, tint = palette.accentSoft, modifier = Modifier.size(16.dp))
-              Text("FOLLOWING (${followedArtists.size})", color = palette.textSecondary, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-            }
-            Spacer(Modifier.height(8.dp))
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
               followedArtists.forEach { artist ->
                 Box(
                   modifier = Modifier
                     .clip(CircleShape)
-                    .background(palette.inactiveButtonFill)
-                    .border(1.dp, palette.chipBorder, CircleShape)
+                    .background(palette.rowSurface)
+                    .border(0.75.dp, palette.chipBorder, CircleShape)
                     .clickable { onOpenArtist(artist) }
-                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                    .padding(horizontal = 13.dp, vertical = 6.dp),
                 ) {
-                  Text(artist, color = palette.textPrimary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                  Text(artist, color = palette.textPrimary, fontSize = 12.sp, fontWeight = FontWeight.Medium)
                 }
               }
             }
           }
         }
-      }
 
-      item(key = "lib-filters") {
-        Row(
-          modifier = Modifier
-            .fillMaxWidth()
-            .horizontalScroll(rememberScrollState())
-            .padding(horizontal = 18.dp, vertical = 8.dp),
-          horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-          LibraryFilter.entries.forEach { filter ->
-            val active = filter == activeFilter
-            val bg = if (active) {
-              Brush.horizontalGradient(listOf(palette.accentStrong, palette.accent))
-            } else {
-              Brush.horizontalGradient(listOf(palette.inactiveButtonFill, palette.inactiveButtonFill))
-            }
-            Box(
-              modifier = Modifier
-                .clip(CircleShape)
-                .background(bg)
-                .border(1.dp, if (active) palette.accent else palette.chipBorder, CircleShape)
-                .clickable { onSelectFilter(filter) }
-                .padding(horizontal = 14.dp, vertical = 7.dp),
-            ) {
-              Text(filter.label, color = if (active) palette.onAccent else palette.textPrimary, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-            }
+        if (displayed.isEmpty()) {
+          item(key = "lib-empty") {
+            Text(
+              "Your ${activeFilter.label.lowercase()} songs will show up here",
+              color = palette.textSecondary,
+              fontSize = 14.sp,
+              modifier = Modifier.padding(horizontal = 18.dp, vertical = 28.dp),
+            )
+          }
+        } else {
+          items(displayed.distinctBy { it.songKey }, key = { "lib-${activeFilter.id}-${it.songKey}" }, contentType = { "echo-song-row" }) { song ->
+            val key = song.songKey
+            val canManage = song.isLocal || (!currentUserId.isNullOrBlank() && song.uploadedBy == currentUserId)
+            EchoTrackRow(
+              song = song,
+              isActive = currentSongKey == key,
+              isPlaying = isPlaying,
+              isLiked = key in likedIds,
+              accentColor = palette.accent,
+              artUrl = resolveUrl(song.imageUrl).takeIf { it.isNotBlank() },
+              onPlay = { onPlaySong(song, displayed) },
+              onToggleLike = { onToggleLike(song) },
+              onAddToQueue = { onAddToQueue(song) },
+              onOpenArtist = onOpenArtist,
+              onEdit = if (canManage && !song.isLocal) ({ onEditSong(song) }) else null,
+              onDelete = if (canManage) ({ onDeleteSong(song) }) else null,
+            )
           }
         }
       }
 
-      items(displayed.distinctBy { it.songKey }, key = { "lib-${activeFilter.id}-${it.songKey}" }, contentType = { "song-row" }) { song ->
-        val key = song.songKey
-        TrackPillRowCard(
-          song = song,
-          isActive = currentSongKey == key,
-          isPlaying = isPlaying,
-          isLiked = key in likedIds,
-          likeCount = likeCounts[key] ?: song.likesCount,
-          canManage = song.isLocal || (!currentUserId.isNullOrBlank() && song.uploadedBy == currentUserId),
-          showLikePill = true,
-          accentColor = palette.accent,
-          artUrl = resolveUrl(song.imageUrl).takeIf { it.isNotBlank() },
-          onPlay = { onPlaySong(song, displayed) },
-          onToggleLike = { onToggleLike(song) },
-          onAddToQueue = { onAddToQueue(song) },
-          onEdit = if (song.isLocal) null else ({ onEditSong(song) }),
-          onDelete = { onDeleteSong(song) },
+      // Floating rounded-square '+' action button (Echo Music Library FAB)
+      Box(
+        modifier = Modifier
+          .align(Alignment.BottomEnd)
+          .navigationBarsPadding()
+          .padding(end = 18.dp, bottom = 100.dp)
+          .size(56.dp)
+          .clip(RoundedCornerShape(16.dp))
+          .background(if (palette.isDark) Color(0xFFEAECEF) else palette.textPrimary)
+          .clickable { showAddSheet = true },
+        contentAlignment = Alignment.Center,
+      ) {
+        Icon(
+          Icons.Rounded.Add,
+          contentDescription = "Add to Library",
+          tint = if (palette.isDark) Color(0xFF141418) else Color.White,
+          modifier = Modifier.size(26.dp),
         )
+      }
+    }
+  }
+
+  if (showAddSheet) {
+    ModalBottomSheet(
+      onDismissRequest = { showAddSheet = false },
+      sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+      containerColor = palette.modalSurface,
+      contentColor = palette.textPrimary,
+    ) {
+      Column(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).padding(bottom = 26.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+      ) {
+        @Composable
+        fun SheetRow(icon: ImageVector, title: String, onClick: () -> Unit) {
+          Row(
+            modifier = Modifier
+              .fillMaxWidth()
+              .height(54.dp)
+              .clip(RoundedCornerShape(16.dp))
+              .background(palette.rowSurface)
+              .clickable {
+                showAddSheet = false
+                onClick()
+              }
+              .padding(horizontal = 18.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(16.dp),
+          ) {
+            Icon(icon, contentDescription = null, tint = palette.textPrimary, modifier = Modifier.size(22.dp))
+            Text(title, color = palette.textPrimary, fontSize = 15.5.sp, fontWeight = FontWeight.Medium)
+          }
+        }
+        SheetRow(Icons.Rounded.Add, "Upload or add song", onOpenCreate)
+        SheetRow(Icons.Rounded.AutoAwesome, "Create Fresh Mix", onStartMix)
+        SheetRow(Icons.Rounded.Download, "Import local audio") { picker.launch(arrayOf("audio/*")) }
       }
     }
   }
