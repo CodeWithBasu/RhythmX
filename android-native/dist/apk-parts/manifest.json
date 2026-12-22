@@ -6,48 +6,108 @@
     "parts":  [
                   {
                       "name":  "rhythmx.part00",
-                      "bytes":  3500000,
-                      "sha256":  "a3142af920dd5b0d1d0553740c7f3e0509a45d7a6528d8152d6f7c31692e1528"
+                      "bytes":  1500000,
+                      "sha256":  "705a63ef2e3264124248dda1684ed314d30c90c26e4edcd19b3ff4e5d1ba8add"
                   },
                   {
                       "name":  "rhythmx.part01",
-                      "bytes":  3500000,
-                      "sha256":  "7e23b130714ba5619a8c31315adfec5902161f6a3d8b0628915d7b081609ab2a"
+                      "bytes":  1500000,
+                      "sha256":  "4df91eb2e6c00b05c564b22af3da9f3b32b0c7d3115eac3a5dc1d212d957986c"
                   },
                   {
                       "name":  "rhythmx.part02",
-                      "bytes":  3500000,
-                      "sha256":  "154314275e6acecb991f72819cf135617c2a46936aae44be878938b03e1d12bc"
+                      "bytes":  1500000,
+                      "sha256":  "205014287e1261e2da80305ebbd083a890055bd987b00fd5f95d759fc986227f"
                   },
                   {
                       "name":  "rhythmx.part03",
-                      "bytes":  3500000,
-                      "sha256":  "cec7491e760c3b85fe8e3451d32811992e95f08e1526f4697ced2271770b6506"
+                      "bytes":  1500000,
+                      "sha256":  "a57202631d1f638edc92e719ad943bfb7717e4833d95b3a6f930bc9539f880d3"
                   },
                   {
                       "name":  "rhythmx.part04",
-                      "bytes":  3500000,
-                      "sha256":  "9a17b0cc907df05f1ea740dffa1e92f1599482bbb61c8a4412564a859bdf038d"
+                      "bytes":  1500000,
+                      "sha256":  "f5adbe10e6100786a5c9bed3012c9e9e1cd34296ecfa97b57a13dcd7ecb337de"
                   },
                   {
                       "name":  "rhythmx.part05",
-                      "bytes":  3500000,
-                      "sha256":  "f56b5f59183e145d7120254d82792da7cd38d3bce362ed808beb81009bc84524"
+                      "bytes":  1500000,
+                      "sha256":  "a5fbb00323dae7eb6d70b985a92e6394b06e3cd978e096c6876271b940e6c844"
                   },
                   {
                       "name":  "rhythmx.part06",
-                      "bytes":  3500000,
-                      "sha256":  "47f7679deeb9f234d3e78ebf01e65cd151e6390893a240278118db9096bdb100"
+                      "bytes":  1500000,
+                      "sha256":  "a6317a85f89f18b977b3afb232034d5b97837b08467dfcb58eb1dbf715f59386"
                   },
                   {
                       "name":  "rhythmx.part07",
-                      "bytes":  3500000,
-                      "sha256":  "d5bfda73fc716a3606b5c428097a43108d66976f91dd4318fae1302f87f6f41a"
+                      "bytes":  1500000,
+                      "sha256":  "b092282a60c07846a574de50d714b84e11bf97436c072978607b1f94cf3d59fc"
                   },
                   {
                       "name":  "rhythmx.part08",
-                      "bytes":  3116441,
-                      "sha256":  "bc6c43b4444f1d06cb84eb8b9d5f574bde0d77c2f34a185b4260e15e6c117aa4"
+                      "bytes":  1500000,
+                      "sha256":  "4636fe753e32c719af950834b5596ebabe3b0e21c6a7c30e920895be38ae1cb9"
+                  },
+                  {
+                      "name":  "rhythmx.part09",
+                      "bytes":  1500000,
+                      "sha256":  "933d280d0842a45896a0c3283a9527819ee549735b5e0b0c56ce8c5e78821249"
+                  },
+                  {
+                      "name":  "rhythmx.part10",
+                      "bytes":  1500000,
+                      "sha256":  "4302e57155ae5acf0261dce646355c8a285158edf99d167c17e1d992b9a4af80"
+                  },
+                  {
+                      "name":  "rhythmx.part11",
+                      "bytes":  1500000,
+                      "sha256":  "341a7dc256e4cd54b107398078413b562407b5182afba59596f16a6a1fe9ad89"
+                  },
+                  {
+                      "name":  "rhythmx.part12",
+                      "bytes":  1500000,
+                      "sha256":  "b705a30f274d09d1130be0d569bfe50840fc91aa52f527da47c2abfd9fd0adc3"
+                  },
+                  {
+                      "name":  "rhythmx.part13",
+                      "bytes":  1500000,
+                      "sha256":  "315ebaf9b7f60ce7132530e357b2df2a87b292f29a5dc093838b05a6e2a7223c"
+                  },
+                  {
+                      "name":  "rhythmx.part14",
+                      "bytes":  1500000,
+                      "sha256":  "c4d7a53f5668e439d2b957397308a740d37fc5e7f35784fb86ac1ed61b496dc9"
+                  },
+                  {
+                      "name":  "rhythmx.part15",
+                      "bytes":  1500000,
+                      "sha256":  "96cd9624ee63f917654287c1ac99c8ec03a9ddd20077fe547d63b706b25027a3"
+                  },
+                  {
+                      "name":  "rhythmx.part16",
+                      "bytes":  1500000,
+                      "sha256":  "b0fa0f659c66984a92f3e30880e2815c97444af10ab385b46269191a4580f7b7"
+                  },
+                  {
+                      "name":  "rhythmx.part17",
+                      "bytes":  1500000,
+                      "sha256":  "ccabf2185b93504a44ba1ddad92ec58e07d0c44e07bc1fc31db665879d9fc3de"
+                  },
+                  {
+                      "name":  "rhythmx.part18",
+                      "bytes":  1500000,
+                      "sha256":  "c83e36b959af22a27c0ea26df26f5f82a6dd5968e9f76df31dd2ceebe3290834"
+                  },
+                  {
+                      "name":  "rhythmx.part19",
+                      "bytes":  1500000,
+                      "sha256":  "6bc6bef33c1cd87de250fc25544483c5540734b6eae29fdce76891b7f2be9c9d"
+                  },
+                  {
+                      "name":  "rhythmx.part20",
+                      "bytes":  1116441,
+                      "sha256":  "bf27f07db62ec02bdcb1b9acb54f769d6f632865368acddadf884b83d997627a"
                   }
               ]
 }
