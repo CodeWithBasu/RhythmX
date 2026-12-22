@@ -21,17 +21,25 @@ const BASE_PUBLIC_URL = (process.env.NEXT_PUBLIC_BASE_URL || 'https://rhythm-x.v
   .replace(/\/+$/, '');
 
 export const LATEST_ANDROID_RELEASE: AppReleaseMetadata = {
-  latestVersionCode: 28,
-  latestVersionName: '3.1.0',
+  latestVersionCode: 29,
+  latestVersionName: '3.2.0',
   minRequiredVersionCode: 1,
-  releasedAt: '2026-12-20',
-  apkSizeLabel: '4.6 MB',
-  apkSha256: '0c388d8288077327c2a3d8bcd050ec5289fa9003c779f6e855b04554987e48c2',
+  releasedAt: '2026-12-22',
+  apkSizeLabel: '29.7 MB',
+  apkSha256: '8ef17f912e86d988f172a6f182590ab06714ff8bee7f41464f9b0f59096ae55a',
   apkUrl: `${BASE_PUBLIC_URL}/downloads/RhythmX.apk`,
   downloadPageUrl: `${BASE_PUBLIC_URL}/listen`,
   summary:
-    'RhythmX Borderless Pure-TUNE Stage (`v3.1.0`, 4.6 MB): **Zero-border blend-banner Sing Studio** infused with each song’s extracted jewel palette, exact **Song Playing controls** (`WavyScrubber`, `ScallopedRosettePlayButton`, squircle skips & utility dock), **instant AudioTrack buffer flush** (kills the 1s vocal leak on open), and upgraded **10.5 kHz STFT + residual Mid-null + 3-band mono vocal eradication**.',
+    'RhythmX AI Vocal Remover (`v3.2.0`, 29.7 MB): Integrated **ONNX Runtime (`com.microsoft.onnxruntime:onnxruntime-android:1.32.0`)** + **`UVR_MDXNET_9482.onnx`** (28.3 MiB, one-time download & SHA-256 verified) to generate **real zero-vocal AI instrumental tracks on-device**, fixed rushed lyrics (`skipSilenceEnabled` override + removed `+250ms` lead bias), and added live AI progress + offline caching.',
   sections: [
+    {
+      title: 'What\'s New in v3.2.0',
+      items: [
+        'Real On-Device AI Vocal Remover (ONNX Runtime + UVR MDX-Net): Replaces filter approximations with true 2-stem neural vocal separation (`UVR_MDXNET_9482.onnx`, downloaded once and SHA-256 verified). Decodes any audio codec via `MediaCodec`, subtracts the neural vocal stem (`mix - vocals`), and caches a crisp 44.1 kHz stereo instrumental WAV offline for instant replays.',
+        'Exact Lyric Sync Fix (No More Rushed Lyrics): Disabled `skipSilenceEnabled` automatically while Sing Studio is open so intros never fast-forward ahead of timestamps, removed the hardcoded `+250 ms` early lyric jump bias in `computeActiveLyricIndex`, and paused playback cleanly while AI prepares your track so zero vocals ever leak.',
+        'Live Progress & Switchable Sources: Borderless AI progress card (`Downloading AI Engine` / `Removing vocals %`), retry option on errors, manual Tune Search, and instant `mc.prepare()` reload when switching streams.',
+      ],
+    },
     {
       title: 'What\'s New in v3.1.0',
       items: [
