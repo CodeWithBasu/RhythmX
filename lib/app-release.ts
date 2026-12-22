@@ -21,17 +21,28 @@ const BASE_PUBLIC_URL = (process.env.NEXT_PUBLIC_BASE_URL || 'https://rhythm-x.v
   .replace(/\/+$/, '');
 
 export const LATEST_ANDROID_RELEASE: AppReleaseMetadata = {
-  latestVersionCode: 31,
-  latestVersionName: '3.4.0',
+  latestVersionCode: 32,
+  latestVersionName: '3.5.0',
   minRequiredVersionCode: 1,
   releasedAt: '2026-12-22',
   apkSizeLabel: '4.6 MB',
-  apkSha256: '788071eb8298c2e63d2baaafbf1534264b39d9d2d762934cecf8c12f74003424',
+  apkSha256: '3354ac2f44e61c3c3f8df4d908384602c9c84bd08ee4b48cd0230d075527454a',
   apkUrl: `${BASE_PUBLIC_URL}/downloads/RhythmX.apk`,
   downloadPageUrl: `${BASE_PUBLIC_URL}/listen`,
   summary:
-    'RhythmX Lean Cleanup Release (`v3.4.0`, 4.6 MB): Temporarily removed Sing/Karaoke Studio and the bundled ONNX Runtime engine so we can rebuild it properly later — shrinking the APK from **29.7 MB back down to 4.6 MB** (~84% smaller) while keeping the GPU-masked Material 3 Hero Carousel, Song Finder, Voice DJ, and exact lyric sync intact.',
+    'RhythmX Echo Polish & Instant Playback (`v3.5.0`, 4.6 MB): Enlarged Echo-style floating pill nav bar, removed Hero Carousel dots, sleek Home tiles (`Flow`, `Voice DJ`, `Find`, `Fresh Mix`), full Search Explore + Charts + clean **`Top result`** with strict **original-only filtering** across Hindi, English, Punjabi & Odia, Echo-style Library pill grid + `+` FAB, full-screen **immersive animated Login/Sign-In**, and **faster song start & search response**.',
   sections: [
+    {
+      title: 'What\'s New in v3.5.0',
+      items: [
+        'Bigger Floating Pill Nav Bar & Dot-Free Hero Carousel: Removed the row of dots under the Home Hero Carousel and enlarged the floating bottom navigation pill (`50dp` active pill, `23dp` icons, `14sp` bold labels, roomier spacing) to match the sleek Echo aesthetic.',
+        'Sleek Home Quick Tiles: Redesigned `Flow`, `Voice DJ`, `Find`, `Fresh Mix`, and mood chips into calmer translucent `38dp` rounded pills with subtle hairline borders and crisp icon accents.',
+        'Exact Search Explore, Charts & Original-Only `Top result`: Added the Echo-style Search Landing (`Charts` crimson banner opening an in-app ranked `Charts` view with region dropdown, `Top Songs` 4-row grid, `Languages`, and `Top artists`, plus `Moods & moments` 2-column grid). Active searches now display clean `✓ All | Songs | Artists` chips, a crisp `Top result` row, and borderless `Songs` rows strictly filtered to **original studio releases** across English, Hindi, Punjabi, and Odia (dropping unsolicited remixes, covers, slowed/reverb, lofi, DJ, unplugged, live, and filler unless requested).',
+        'Echo-Style Library & `+` Action Sheet: Replaced heavy Library bento boxes with a sleek `2×3` quick-access pill grid (`Liked`, `Downloaded`, `Uploads`, `Recent`, `Local`, `Fresh Mix`), sort toggle (`Date added` / `Title` + direction arrow), clean borderless track rows, and a floating rounded-square `+` FAB.',
+        'Immersive Animated Login & Sign-In Experience: Upgraded Auth to a full-screen animated aurora glass card with acoustic concentric rings, glowing RhythmX emblem, Google Sign-In pill, segmented `Sign In | Create Account` toggle, icon inputs with password visibility eye toggle, inline error banner, and a luxury signed-in member card.',
+        'Faster Song Start & Instant Cached Search: Reduced ExoPlayer AudioTrack `minPcmBufferDurationUs` from `750ms` to `220ms` (`100ms` fast-start buffer), switched `playSong` to start the selected track immediately before filling the rest of the queue asynchronously, added an in-memory LRU `discoverSearchCache`, and tightened search debounce to `90ms`.',
+      ],
+    },
     {
       title: 'What\'s New in v3.4.0',
       items: [
