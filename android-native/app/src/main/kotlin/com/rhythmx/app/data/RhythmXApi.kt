@@ -237,7 +237,15 @@ class RhythmXApi(
 
   private val insightsCache = boundedLruMap<String, TrackInsights>(100)
   private val lyricsCache = boundedLruMap<String, LyricFetchResult>(160)
+  private val discoverSearchCache = boundedLruMap<String, List<SongDto>>(120)
   private val clockLock = Any()
+
+  fun cachedDiscoverSearch(query: String, category: String = "trending", limit: Int = 24): List<SongDto>? {
+    val cleanQuery = query.trim().lowercase(Locale.US)
+    val safeCat = category.ifBlank { "trending" }.lowercase(Locale.US)
+    val key = if (cleanQuery.isNotEmpty()) "q:$cleanQuery:$limit" else "c:$safeCat:$limit"
+    return synchronized(discoverSearchCache) { discoverSearchCache[key] }
+  }
 
   @Volatile
   private var clockEstimate = PartySyncEngine.ClockEstimate()
@@ -292,12 +300,21 @@ class RhythmXApi(
   ): List<SongDto> = withContext(Dispatchers.IO) {
     val cleanQuery = query.trim()
     val safeLimit = limit.coerceIn(1, 30)
+    val safeCat = category.ifBlank { "trending" }
+    val cacheKey = if (cleanQuery.isNotEmpty()) {
+      "q:${cleanQuery.lowercase(Locale.US)}:$safeLimit"
+    } else {
+      "c:${safeCat.lowercase(Locale.US)}:$safeLimit"
+    }
+    if (!nocache && (seed == null || seed <= 0L)) {
+      synchronized(discoverSearchCache) { discoverSearchCache[cacheKey] }?.let { return@withContext it }
+    }
     val url = buildString {
       append("$baseUrl/api/discover?limit=$safeLimit")
       if (cleanQuery.isNotBlank()) {
         append("&q=${encodeParam(cleanQuery)}")
       } else {
-        append("&category=${encodeParam(category.ifBlank { "trending" })}")
+        append("&category=${encodeParam(safeCat)}")
         if (seed != null && seed > 0L) append("&seed=$seed")
       }
       if (nocache) {
@@ -320,7 +337,11 @@ class RhythmXApi(
     }.getOrNull()
 
     if (!backendTracks.isNullOrEmpty() || !BuildConfig.ENABLE_DIRECT_SCRAPER) {
-      return@withContext backendTracks.orEmpty()
+      val out = backendTracks.orEmpty()
+      if (out.isNotEmpty() && !nocache && (seed == null || seed <= 0L)) {
+        synchronized(discoverSearchCache) { discoverSearchCache[cacheKey] = out }
+      }
+      return@withContext out
     }
 
     val effectiveQuery = cleanQuery.ifBlank {
@@ -334,17 +355,24 @@ class RhythmXApi(
       }
     }
     val directTracks = fetchSaavnDirectFallback(effectiveQuery, safeLimit)
-    if (cleanQuery.isNotBlank() &&
+    val resolved = if (cleanQuery.isNotBlank() &&
       (LyricSearchUtils.isLikelyLyricQuery(cleanQuery) ||
         (cleanQuery.contains(' ') && !LyricSearchUtils.hasStrongTitleOrArtistMatch(directTracks, cleanQuery)) ||
         (directTracks.isEmpty() && cleanQuery.length >= 5))
     ) {
       val lyricHits = fetchLyricDirectFallback(cleanQuery)
       if (lyricHits.isNotEmpty()) {
-        return@withContext (lyricHits + directTracks).distinctBy { it.songKey }
+        (lyricHits + directTracks).distinctBy { it.songKey }
+      } else {
+        directTracks
       }
+    } else {
+      directTracks
     }
-    directTracks
+    if (resolved.isNotEmpty() && !nocache && (seed == null || seed <= 0L)) {
+      synchronized(discoverSearchCache) { discoverSearchCache[cacheKey] = resolved }
+    }
+    resolved
   }
 
   private fun fetchLyricDirectFallback(rawQuery: String): List<SongDto> = runCatching {
