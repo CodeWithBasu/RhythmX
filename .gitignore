@@ -31,7 +31,6 @@ next-env.d.ts
 *.jks
 *.keystore
 *.apk
-!/public/downloads/RhythmX.apk
 /android/keystore.properties
 /android-native/keystore.properties
 /android-native/local.properties
