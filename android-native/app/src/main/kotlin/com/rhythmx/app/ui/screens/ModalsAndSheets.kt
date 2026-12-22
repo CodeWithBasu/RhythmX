@@ -422,46 +422,6 @@ fun RhythmXModalsHost(
     }
   }
 
-  if (modals.showKaraokeStudio) {
-    val audioSettings by vm.audioSettings.collectAsState()
-    val lyricsInsights by vm.lyricsInsights.collectAsState()
-    val karaokeThemeColors by vm.dynamicTheme.collectAsState()
-    Dialog(
-      onDismissRequest = vm::closeKaraokeStudio,
-      properties = DialogProperties(
-        usePlatformDefaultWidth = false,
-        decorFitsSystemWindows = false,
-      ),
-    ) {
-      KaraokeStudioScreen(
-        playback = playback,
-        audioSettings = audioSettings,
-        lyricsInsights = lyricsInsights,
-        themeColors = karaokeThemeColors,
-        positionMsFlow = vm.positionMs,
-        durationMsFlow = vm.durationMs,
-        resolveUrl = vm.api::resolveUrl,
-        onTogglePlayPause = vm::togglePlayPause,
-        onSkipPrevious = vm::skipPrevious,
-        onSkipNext = vm::skipNext,
-        onSeekToMs = vm::seekToMs,
-        onSelectKaraokeTrack = vm::selectKaraokeTrack,
-        onSelectDspFallback = vm::selectKaraokeDspFallback,
-        onRetryAiSeparation = vm::retryAiVocalRemoval,
-        onSearchKaraokeTracks = vm::searchManualKaraokeTracks,
-        onSetVocalCut = vm::setKaraokeVocalCut,
-        onToggleBassPreserve = { vm.setKaraokeBassPreserve(!playback.karaokeBassPreserve) },
-        onSetPlaybackSpeed = vm::setPlaybackSpeed,
-        onSetReverbPreset = vm::setReverbPreset,
-        onAdjustLyricOffset = vm::adjustLyricOffset,
-        onResyncLyrics = { vm.resyncLyrics(true) },
-        onJumpToBestPart = vm::jumpToBestPart,
-        onShareCard = vm::openSongShareCard,
-        onDismiss = vm::closeKaraokeStudio,
-      )
-    }
-  }
-
   if (modals.showSongFinderSheet) {
     ModalBottomSheet(
       onDismissRequest = vm::closeSongFinder,
@@ -478,11 +438,6 @@ fun RhythmXModalsHost(
         onPlayMatch = { track ->
           vm.closeSongFinder()
           vm.playSong(track, listOf(track) + catalog.songs, openExpanded = true)
-        },
-        onSingMatch = { track ->
-          vm.closeSongFinder()
-          vm.playSong(track, listOf(track) + catalog.songs, openExpanded = false)
-          vm.openKaraokeStudio()
         },
         onQueueMatch = { track ->
           vm.addToQueue(track)
