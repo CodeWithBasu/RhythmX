@@ -431,6 +431,7 @@ private fun RhythmXRootApp(
               onRemoveSearch = vm::removeRecentSearch,
               onClearSearches = vm::clearRecentSearches,
               onOpenVoiceAssistant = vm::openVoiceAssistantSheet,
+              onOpenSongFinder = vm::openSongFinder,
               onStartMix = {
                 val pool = vm.allKnownSongs()
                 if (pool.isNotEmpty()) vm.startMixSession(pool, "Discover Smart Mix")
@@ -475,6 +476,18 @@ private fun RhythmXRootApp(
             onAddToQueue = vm::addToQueue,
             onEditSong = { s -> vm.updateModals { it.copy(editingSong = s) } },
             onDeleteSong = { s -> vm.updateModals { it.copy(deletingSong = s) } },
+            onOpenParty = {
+              isDockCollapsed = false
+              vm.selectTab(AppTab.LISTEN_TOGETHER)
+            },
+            onOpenSettings = {
+              isDockCollapsed = false
+              vm.openSettingsTab()
+            },
+            onStartMix = {
+              val pool = vm.allKnownSongs()
+              if (pool.isNotEmpty()) vm.startMixSession(pool, "Library Fresh Mix")
+            },
           )
 
           AppTab.CREATE -> CreateStudioScreen(
