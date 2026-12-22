@@ -395,7 +395,6 @@ private fun RhythmXRootApp(
                 vm.selectTab(AppTab.MUSIC_FLOW)
               },
               onOpenVoiceAssistant = vm::openVoiceAssistantSheet,
-              onOpenKaraokeStudio = vm::openKaraokeStudio,
               onOpenSongFinder = vm::openSongFinder,
             )
           }
@@ -748,7 +747,6 @@ private fun ExpandedPlayerOverlaySlot(
     onDownloadSong = vm::downloadTrack,
     onShareSong = vm::shareSong,
     onOpenShareCard = vm::openSongShareCard,
-    onOpenKaraokeStudio = vm::openKaraokeStudio,
     onPlaySongFromUpNext = { s, list -> vm.playSong(s, list, openExpanded = false) },
     onOpenQueue = { vm.updateModals { it.copy(showQueueSheet = true) } },
     onOpenSleep = { vm.updateModals { it.copy(showSleepSheet = true) } },
