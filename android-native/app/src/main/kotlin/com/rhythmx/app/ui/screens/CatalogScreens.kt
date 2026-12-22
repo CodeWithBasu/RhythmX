@@ -1134,7 +1134,7 @@ private fun EchoTrackRow(
             .background(Color.Black.copy(alpha = 0.42f)),
           contentAlignment = Alignment.Center,
         ) {
-          PulsingEqBars(color = accentColor, active = true)
+          PulsingEqBars(color = accentColor, isPlaying = true)
         }
       }
     }
