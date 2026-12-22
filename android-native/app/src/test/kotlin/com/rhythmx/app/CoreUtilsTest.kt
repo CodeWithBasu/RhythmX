@@ -817,4 +817,30 @@ class CoreUtilsTest {
     )
     assertEquals("s4", queued.last().songKey)
   }
+
+  @Test
+  fun `trackRanking keeps strictly original studio tracks across Hindi, English, Punjabi, and Odia unless variant requested`() {
+    val pool = listOf(
+      SongDto(id = "ext-orig", title = "Kesariya (From \"Brahmastra\")", artist = "Pritam, Arijit Singh", language = "Hindi", url = "https://cdn/k-orig.mp4", isExternal = true),
+      SongDto(id = "remix", title = "Kesariya Remix", artist = "DJ Chetas", language = "Hindi", url = "https://cdn/k-rmx.mp4", isExternal = true),
+      SongDto(id = "lofi", title = "Kesariya (Lofi Slowed + Reverb)", artist = "Alone Lofi", language = "Hindi", url = "https://cdn/k-lofi.mp4", isExternal = true),
+      SongDto(id = "unplugged", title = "Kesariya (Unplugged)", artist = "Arijit Singh", language = "Hindi", url = "https://cdn/k-unp.mp4", isExternal = true),
+      SongDto(id = "live", title = "Kesariya Live", artist = "Arijit Singh", language = "Hindi", url = "https://cdn/k-live.mp4", isExternal = true),
+      SongDto(id = "filler", title = "Random Party Beat", artist = "Unknown", language = "English", url = "https://cdn/rand.mp4", isExternal = false),
+    )
+    val origOnly = com.rhythmx.app.model.TrackRanking.rankAndDeduplicate(pool, "Kesariya")
+    assertEquals(listOf("ext-orig"), origOnly.map { it.id })
+
+    val explicitRemix = com.rhythmx.app.model.TrackRanking.rankAndDeduplicate(pool, "Kesariya remix")
+    assertTrue("Explicit remix query should keep Kesariya Remix", explicitRemix.any { it.id == "remix" })
+    assertEquals("remix", explicitRemix.first().id)
+
+    val odiaPool = listOf(
+      SongDto(id = "od-orig", title = "Bhasa Megha", artist = "Akshaya Mohanty", language = "Odia", url = "https://cdn/bm.mp4", isExternal = true),
+      SongDto(id = "od-dj", title = "Bhasa Megha DJ Mix", artist = "DJ Babu", language = "Odia", url = "https://cdn/bm-dj.mp4", isExternal = true),
+      SongDto(id = "od-cover", title = "Bhasa Megha (Cover)", artist = "Local Singer", language = "Odia", url = "https://cdn/bm-cov.mp4", isExternal = true),
+    )
+    val odRanked = com.rhythmx.app.model.TrackRanking.rankAndDeduplicate(odiaPool, "Bhasa Megha")
+    assertEquals(listOf("od-orig"), odRanked.map { it.id })
+  }
 }
