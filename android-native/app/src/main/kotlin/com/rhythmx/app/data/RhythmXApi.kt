@@ -14,7 +14,6 @@ import com.rhythmx.app.model.ArtistProfileApiResponse
 import com.rhythmx.app.model.ArtistProfileDto
 import com.rhythmx.app.model.ArtistSearchApiResponse
 import com.rhythmx.app.model.ArtistSummaryDto
-import com.rhythmx.app.model.KaraokeMatcher
 import com.rhythmx.app.model.LikeToggleResponse
 import com.rhythmx.app.model.LikesResponse
 import com.rhythmx.app.model.LyricLine
@@ -238,7 +237,6 @@ class RhythmXApi(
 
   private val insightsCache = boundedLruMap<String, TrackInsights>(100)
   private val lyricsCache = boundedLruMap<String, LyricFetchResult>(160)
-  private val karaokeCache = boundedLruMap<String, List<SongDto>>(120)
   private val clockLock = Any()
 
   @Volatile
@@ -347,34 +345,6 @@ class RhythmXApi(
       }
     }
     directTracks
-  }
-
-  /**
-   * Resolves genuine studio karaoke / instrumental backing tracks for Sing Studio in parallel
-   * without backend original-song reranking burying them. Returns up to 6 verified matches.
-   */
-  suspend fun fetchKaraokeTracks(song: SongDto): List<SongDto> = withContext(Dispatchers.IO) {
-    if (!BuildConfig.ENABLE_DIRECT_SCRAPER) return@withContext emptyList()
-    val cacheKey = "${song.songKey}|${KaraokeMatcher.cleanBaseTitle(song).lowercase(Locale.US)}"
-    karaokeCache[cacheKey]?.let { return@withContext it }
-    val queries = KaraokeMatcher.buildQueries(song)
-    if (queries.isEmpty()) return@withContext emptyList()
-    val pooled = coroutineScope {
-      queries.map { q ->
-        async(Dispatchers.IO) { fetchSaavnDirectFallback(q, 10) }
-      }.awaitAll().flatten()
-    }
-    val ranked = KaraokeMatcher.rankCandidates(song, pooled, maxResults = 6)
-    karaokeCache[cacheKey] = ranked
-    ranked
-  }
-
-  /** Searches JioSaavn directly for user-typed karaoke/instrumental/flute/piano backing tracks. */
-  suspend fun searchCustomKaraokeTracks(query: String, limit: Int = 10): List<SongDto> = withContext(Dispatchers.IO) {
-    if (!BuildConfig.ENABLE_DIRECT_SCRAPER) return@withContext emptyList()
-    val clean = query.trim()
-    if (clean.length < 2) return@withContext emptyList()
-    fetchSaavnDirectFallback(clean, limit.coerceIn(1, 15))
   }
 
   private fun fetchLyricDirectFallback(rawQuery: String): List<SongDto> = runCatching {
