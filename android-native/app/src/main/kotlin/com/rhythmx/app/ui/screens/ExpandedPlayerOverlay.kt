@@ -57,7 +57,6 @@ import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Lyrics
-import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.People
@@ -165,7 +164,6 @@ fun ExpandedPlayerOverlay(
   onDownloadSong: (SongDto) -> Unit,
   onShareSong: (Activity, SongDto) -> Unit,
   onOpenShareCard: ((SongDto) -> Unit)? = null,
-  onOpenKaraokeStudio: (() -> Unit)? = null,
   onPlaySongFromUpNext: (SongDto, List<SongDto>) -> Unit,
   onOpenQueue: () -> Unit,
   onOpenSleep: () -> Unit,
@@ -461,7 +459,7 @@ fun ExpandedPlayerOverlay(
           }
         }
 
-        // Main Interactive Stage (Persistent 64-Band Spectrum + Foreground 3D Art or Karaoke Lyrics)
+        // Main Interactive Stage (Persistent 64-Band Spectrum + Foreground 3D Art or Synced Lyrics)
         Box(
           modifier = Modifier
             .fillMaxWidth()
@@ -911,33 +909,6 @@ fun ExpandedPlayerOverlay(
               Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                 Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = stageAccent, modifier = Modifier.size(13.dp))
                 Text("Song DNA", color = stageText, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-              }
-            }
-            if (onOpenKaraokeStudio != null) {
-              Box(
-                modifier = Modifier
-                  .clip(CircleShape)
-                  .background(
-                    Brush.horizontalGradient(
-                      listOf(
-                        Color(0xFFE8C56E).copy(alpha = if (isLightStage) 0.22f else 0.20f),
-                        Color(0xFFE11D48).copy(alpha = if (isLightStage) 0.16f else 0.22f),
-                      ),
-                    ),
-                  )
-                  .border(1.dp, Color(0xFFE8C56E).copy(alpha = 0.65f), CircleShape)
-                  .clickable(onClick = onOpenKaraokeStudio)
-                  .padding(horizontal = 14.dp, vertical = 7.dp),
-              ) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                  Icon(
-                    Icons.Rounded.Mic,
-                    contentDescription = "Sing Studio",
-                    tint = if (isLightStage) Color(0xFF92400E) else Color(0xFFF3D88B),
-                    modifier = Modifier.size(13.dp),
-                  )
-                  Text("Sing", color = stageText, fontSize = 11.sp, fontWeight = FontWeight.ExtraBold)
-                }
               }
             }
           }
