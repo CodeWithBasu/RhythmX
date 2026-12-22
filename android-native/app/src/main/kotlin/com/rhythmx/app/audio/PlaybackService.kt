@@ -64,12 +64,6 @@ class PlaybackService : MediaLibraryService() {
     val audioProcessor = SpectrumAnd8DAudioProcessor()
     val effectsController = RhythmAudioEffectsController()
     @Volatile private var activePlayerRef: ExoPlayer? = null
-    @Volatile private var forceDisableSkipSilence: Boolean = false
-
-    fun setSkipSilenceOverride(disable: Boolean, fallbackPref: Boolean) {
-      forceDisableSkipSilence = disable
-      activePlayerRef?.skipSilenceEnabled = if (disable) false else fallbackPref
-    }
 
     fun applyPreferences(ctx: Context) {
       val prefs = com.rhythmx.app.data.PreferencesStore(ctx)
@@ -79,7 +73,7 @@ class PlaybackService : MediaLibraryService() {
       audioProcessor.reverbRoomSize = prefs.reverbRoomSize
       audioProcessor.reverbWetMix = prefs.reverbWetMix
       activePlayerRef?.let { player ->
-        player.skipSilenceEnabled = if (forceDisableSkipSilence) false else prefs.skipSilenceEnabled
+        player.skipSilenceEnabled = prefs.skipSilenceEnabled
         effectsController.bindSession(
           audioSessionId = player.audioSessionId,
           eqEnabled = prefs.equalizerEnabled,
