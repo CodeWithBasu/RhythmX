@@ -79,9 +79,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
@@ -266,7 +264,7 @@ fun FloatingMenuIsland(
  * - Zero per-frame Compose relayout (uses `maskClip` & `maskBorder` directly on a lazy horizontal track)
  * - Centered hero framing (`screenWidth - 32dp`, `360dp` height, `8dp` peek spacing, `28dp`/`22dp` corners)
  * - Gentle 5-second auto-advance that pauses during user touch/scroll
- * - Keeps RhythmX active EQ indicator, Nothing `PLAYING` badge, quick mute toggle, and dot indicators.
+ * - Clean borderless hero stage with RhythmX active EQ indicator, Nothing `PLAYING` badge, and quick mute toggle.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -458,37 +456,6 @@ fun HeroMoodCarousel(
         }
       }
     }
-
-    val count = featured.size
-    if (count > 1) {
-      val activeDot = carouselState.currentItem.coerceIn(0, count - 1)
-      val dotActiveColor = if (palette.isNothing) NothingTokens.NothingRed else palette.accent
-      val dotInactiveColor = palette.textPrimary.copy(alpha = 0.24f)
-      Canvas(
-        modifier = Modifier
-          .fillMaxWidth()
-          .padding(top = 12.dp, start = 12.dp, end = 12.dp)
-          .height(8.dp),
-      ) {
-        val baseDot = 5.dp.toPx()
-        val activeDotW = 16.dp.toPx()
-        val gap = 4.dp.toPx()
-        val totalW = (count - 1) * baseDot + activeDotW + (count - 1) * gap
-        var curX = (size.width - totalW) / 2f
-        val cy = (size.height - baseDot) / 2f
-        val r = CornerRadius(baseDot / 2f, baseDot / 2f)
-        for (index in 0 until count) {
-          val w = if (index == activeDot) activeDotW else baseDot
-          drawRoundRect(
-            color = if (index == activeDot) dotActiveColor else dotInactiveColor,
-            topLeft = Offset(curX, cy),
-            size = Size(w, baseDot),
-            cornerRadius = r,
-          )
-          curX += w + gap
-        }
-      }
-    }
   }
 }
 
@@ -566,9 +533,9 @@ fun BottomChromesDock(
       var measuredTabsWidthPx by remember { mutableFloatStateOf(0f) }
 
       val totalBoxHeight = if (currentSong != null) {
-        lerp(130.dp, 56.dp, safeCollapseT).coerceAtLeast(54.dp)
+        lerp(140.dp, 64.dp, safeCollapseT).coerceAtLeast(62.dp)
       } else {
-        56.dp
+        64.dp
       }
 
       Box(
@@ -578,9 +545,9 @@ fun BottomChromesDock(
       ) {
         // 1) Animated Mini Player Song Pill (glides down from top row -> inline right of shrunk tab orb!)
         if (currentSong != null) {
-          val liftY = lerp((-64).dp, 0.dp, safeCollapseT)
-          val startInset = lerp(0.dp, 62.dp, safeCollapseT).coerceAtLeast(0.dp)
-          val pillHeight = lerp(64.dp, 54.dp, safeCollapseT).coerceAtLeast(48.dp)
+          val liftY = lerp((-72).dp, 0.dp, safeCollapseT)
+          val startInset = lerp(0.dp, 72.dp, safeCollapseT).coerceAtLeast(0.dp)
+          val pillHeight = lerp(64.dp, 62.dp, safeCollapseT).coerceAtLeast(54.dp)
 
           MiniPlayerPill(
             song = currentSong,
@@ -668,12 +635,12 @@ private fun SlideTabsCapsule(
   Box(
     modifier = Modifier
       .rhythmGlassSurface(CircleShape, tintColor = palette.slideTabsTint, borderAlpha = if (palette.isDark) 0.36f else 0.24f)
-      .padding(6.dp),
+      .padding(7.dp),
   ) {
     // GPU-composited sliding glowing themed pill behind active tab!
     Box(
       modifier = Modifier
-        .height(42.dp)
+        .height(50.dp)
         .width(with(density) { pillW.coerceAtLeast(0f).toDp() })
         .graphicsLayer { translationX = pillX }
         .clip(CircleShape)
@@ -696,7 +663,7 @@ private fun SlideTabsCapsule(
         ) {
           Row(
             modifier = Modifier
-              .height(42.dp)
+              .height(50.dp)
               .onGloballyPositioned { coords ->
                 slotBounds[idx] = (coords.positionInRoot().x - rowRootX) to coords.size.width.toFloat()
               }
@@ -707,15 +674,15 @@ private fun SlideTabsCapsule(
               ) {
                 if (collapsed) onExpandClick() else onSelectTab(tab)
               }
-              .padding(horizontal = if (selected && !collapsed) 14.dp else 11.dp),
+              .padding(horizontal = if (selected && !collapsed) 19.dp else 15.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
           ) {
             Icon(
               imageVector = icon,
               contentDescription = tab.label,
-              tint = if (selected) palette.onAccent else palette.textPrimary.copy(alpha = 0.76f),
-              modifier = Modifier.size(19.dp),
+              tint = if (selected) palette.onAccent else palette.textPrimary.copy(alpha = 0.82f),
+              modifier = Modifier.size(23.dp),
             )
             AnimatedVisibility(
               visible = selected && !collapsed,
@@ -725,7 +692,7 @@ private fun SlideTabsCapsule(
               Text(
                 text = tab.label,
                 color = palette.onAccent,
-                fontSize = 13.sp,
+                fontSize = 14.sp,
                 fontWeight = FontWeight.Bold,
                 maxLines = 1,
               )
