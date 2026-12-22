@@ -33,7 +33,6 @@
 -keep class com.rhythmx.app.audio.PlaybackService { *; }
 -keep class com.rhythmx.app.audio.PlaybackService$* { *; }
 -keep class com.rhythmx.app.audio.SpectrumAnd8DAudioProcessor { *; }
--keep class ai.onnxruntime.** { *; }
 
 -dontwarn okhttp3.**
 -dontwarn okio.**
