@@ -333,7 +333,7 @@ fun HeroMoodCarousel(
                 color = when {
                   isActiveTrack && palette.isNothing -> NothingTokens.NothingRed
                   isActiveTrack -> accentColor
-                  palette.isNothing -> palette.borderSubtle
+                  palette.isNothing -> palette.rowBorder
                   else -> Color.White.copy(alpha = 0.14f)
                 },
               ),
