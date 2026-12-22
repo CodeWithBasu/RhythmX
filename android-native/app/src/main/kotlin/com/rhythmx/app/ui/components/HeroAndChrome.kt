@@ -13,6 +13,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -27,6 +28,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -56,9 +58,12 @@ import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material.icons.rounded.WifiOff
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.carousel.HorizontalCenteredHeroCarousel
+import androidx.compose.material3.carousel.rememberCarouselState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -69,6 +74,7 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -256,11 +262,13 @@ fun FloatingMenuIsland(
 }
 
 /**
- * 1:1 Kotlin port of `components/ui/home-hero-carousel.tsx`:
- * constant `5dp` edge-to-edge card spacing, smooth width accordion (`centerW` -> `peekW` -> `outerW`),
- * equal card height across slots, soft side-card dimming scrim, spring drag/fling physics, and
- * seamless continuous forward 5-second auto-advance loop.
+ * Smooth 120Hz Home Hero Carousel built on Material 3's GPU-masked `HorizontalCenteredHeroCarousel`:
+ * - Zero per-frame Compose relayout (uses `maskClip` & `maskBorder` directly on a lazy horizontal track)
+ * - Centered hero framing (`screenWidth - 32dp`, `360dp` height, `8dp` peek spacing, `28dp`/`22dp` corners)
+ * - Gentle 5-second auto-advance that pauses during user touch/scroll
+ * - Keeps RhythmX active EQ indicator, Nothing `PLAYING` badge, quick mute toggle, and dot indicators.
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HeroMoodCarousel(
   songs: List<SongDto>,
@@ -275,261 +283,187 @@ fun HeroMoodCarousel(
   val featured = remember(songs) { songs.take(20) }
   if (featured.isEmpty()) return
 
-  val count = featured.size
-  val playhead = remember { Animatable(0f) }
+  val latestFeatured by rememberUpdatedState(featured)
+  val carouselState = rememberCarouselState { latestFeatured.size }
   val scope = rememberCoroutineScope()
-  var isDragging by remember { mutableStateOf(false) }
-  var lastInteractionAtMs by remember { mutableStateOf(System.currentTimeMillis()) }
-
-  LaunchedEffect(count, featured.firstOrNull()?.songKey) {
-    playhead.snapTo(0f)
+  val songKeys = remember(featured) { featured.map { it.songKey } }
+  val palette = RhythmTheme
+  val heroShape = remember(palette.isNothing) {
+    RoundedCornerShape(if (palette.isNothing) 22.dp else 28.dp)
   }
 
-  LaunchedEffect(count, isDragging) {
-    if (count <= 1 || isDragging) return@LaunchedEffect
+  LaunchedEffect(carouselState, songKeys) {
+    if (carouselState.currentItem >= latestFeatured.size) {
+      carouselState.scrollToItem(0)
+    }
     while (true) {
-      delay(300L)
-      if (!isDragging && System.currentTimeMillis() - lastInteractionAtMs >= 5000L) {
-        lastInteractionAtMs = System.currentTimeMillis()
-        val nextTarget = playhead.value.roundToInt() + 1f
-        playhead.animateTo(
-          targetValue = nextTarget,
-          animationSpec = spring(dampingRatio = 0.86f, stiffness = 205f),
-        )
+      delay(5000L)
+      val size = latestFeatured.size
+      if (size > 1 && !carouselState.isScrollInProgress) {
+        val next = (carouselState.currentItem + 1) % size
+        carouselState.animateScrollToItem(next)
       }
     }
   }
 
   Column(modifier = modifier.fillMaxWidth()) {
     BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
-      val density = LocalDensity.current
-      val containerW = maxWidth
-      val containerWPx = with(density) { containerW.toPx() }
-      val centerW = (containerW * 0.64f).coerceAtMost(274.dp)
-      val peekW = ((containerW - centerW) * 0.45f).coerceAtLeast(80.dp)
-      val outerW = 54.dp
-      val gapDp = 5.dp
-      val cardHeight = (centerW * 1.24f).coerceIn(274.dp, 338.dp)
-
-      val centerPx = with(density) { centerW.toPx() }
-      val peekPx = with(density) { peekW.toPx() }
-      val outerPx = with(density) { outerW.toPx() }
-      val gapPx = with(density) { gapDp.toPx() }
-      val slotStepPx = (centerPx + peekPx) * 0.5f + gapPx
-
-      fun widthAtDistPx(dist: Float): Float {
-        val d = abs(dist)
-        return when {
-          d <= 1f -> centerPx + (peekPx - centerPx) * d
-          d <= 2f -> peekPx + (outerPx - peekPx) * (d - 1f)
-          else -> (outerPx - (d - 2f) * outerPx * 0.5f).coerceAtLeast(36f)
-        }
-      }
-
-      val pVal = playhead.value
-      val base = pVal.roundToInt()
-      val s = pVal - base
-      val maxOff = if (count <= 1) 0 else 2
-
-      val widthsPx = HashMap<Int, Float>(7)
-      val centersPx = HashMap<Int, Float>(7)
-      for (k in -maxOff..maxOff) {
-        widthsPx[k] = widthAtDistPx(k - s)
-      }
-      centersPx[0] = -s * slotStepPx
-      for (k in 1..maxOff) {
-        centersPx[k] = (centersPx[k - 1] ?: 0f) + (widthsPx[k - 1] ?: centerPx) * 0.5f + gapPx + (widthsPx[k] ?: peekPx) * 0.5f
-      }
-      for (k in -1 downTo -maxOff) {
-        centersPx[k] = (centersPx[k + 1] ?: 0f) - (widthsPx[k + 1] ?: centerPx) * 0.5f - gapPx - (widthsPx[k] ?: peekPx) * 0.5f
-      }
-
-      Box(
+      val heroMaxWidth = (maxWidth - 32.dp).coerceAtLeast(240.dp)
+      HorizontalCenteredHeroCarousel(
+        state = carouselState,
+        maxItemWidth = heroMaxWidth,
+        itemSpacing = 8.dp,
+        contentPadding = PaddingValues(horizontal = 16.dp),
         modifier = Modifier
           .fillMaxWidth()
-          .height(cardHeight)
-          .systemGestureExclusion()
-          .pointerInput(count, slotStepPx) {
-            if (count <= 1) return@pointerInput
-            val tracker = VelocityTracker()
-            detectHorizontalDragGestures(
-              onDragStart = {
-                isDragging = true
-                tracker.resetTracking()
-                lastInteractionAtMs = System.currentTimeMillis()
-                scope.launch { playhead.stop() }
-              },
-              onDragEnd = {
-                isDragging = false
-                lastInteractionAtMs = System.currentTimeMillis()
-                val vx = tracker.calculateVelocity().x
-                val cur = playhead.value
-                val snapTarget = when {
-                  vx < -480f -> kotlin.math.ceil(cur)
-                  vx > 480f -> kotlin.math.floor(cur)
-                  else -> cur.roundToInt().toFloat()
-                }
-                scope.launch {
-                  playhead.animateTo(
-                    targetValue = snapTarget,
-                    animationSpec = spring(dampingRatio = 0.86f, stiffness = 220f),
-                  )
-                }
-              },
-              onDragCancel = {
-                isDragging = false
-                lastInteractionAtMs = System.currentTimeMillis()
-                scope.launch {
-                  playhead.animateTo(
-                    targetValue = playhead.value.roundToInt().toFloat(),
-                    animationSpec = spring(dampingRatio = 0.86f, stiffness = 220f),
-                  )
-                }
-              },
-            ) { change, dragAmount ->
-              change.consume()
-              tracker.addPosition(change.uptimeMillis, change.position)
-              lastInteractionAtMs = System.currentTimeMillis()
-              scope.launch { playhead.snapTo(playhead.value - dragAmount / slotStepPx.coerceAtLeast(1f)) }
-            }
-          },
-      ) {
-        for (k in -maxOff..maxOff) {
-          val absU = abs(k - s)
-          val wPx = widthsPx[k] ?: centerPx
-          val cxFromCenter = centersPx[k] ?: 0f
-          val leftPx = (containerWPx * 0.5f) + cxFromCenter - (wPx * 0.5f)
-          val itemIdx = ((base + k) % count + count) % count
-          val song = featured[itemIdx]
-          val isActiveTrack = currentSongKey == song.songKey
-          val artUrl = resolveUrl(song.imageUrl).takeIf { it.isNotBlank() }
-          val opacity = if (absU <= 1.15f) 1f else (1f - (absU - 1.15f) / 1.15f).coerceIn(0f, 1f)
-          val z = if (absU < 0.45f) 20f else (15f - absU * 3f).coerceAtLeast(1f)
-          val widthDp = with(density) { wPx.coerceAtLeast(1f).toDp() }
+          .height(360.dp),
+      ) { index ->
+        val song = latestFeatured.getOrNull(index) ?: return@HorizontalCenteredHeroCarousel
+        val isActiveTrack = currentSongKey == song.songKey
+        val isCentered = carouselState.currentItem == index
+        val artUrl = resolveUrl(song.imageUrl).takeIf { it.isNotBlank() }
+
+        Box(
+          modifier = Modifier
+            .fillMaxSize()
+            .maskClip(heroShape)
+            .maskBorder(
+              BorderStroke(
+                width = if (isActiveTrack) 1.5.dp else 1.dp,
+                color = when {
+                  isActiveTrack && palette.isNothing -> NothingTokens.NothingRed
+                  isActiveTrack -> accentColor
+                  palette.isNothing -> palette.borderSubtle
+                  else -> Color.White.copy(alpha = 0.14f)
+                },
+              ),
+              heroShape,
+            )
+            .clickable {
+              if (isCentered) {
+                onPlaySong(song, latestFeatured)
+              } else {
+                scope.launch { carouselState.animateScrollToItem(index) }
+              }
+            },
+        ) {
+          RhythmArtwork(
+            imageUrl = artUrl,
+            title = song.cleanTitle,
+            artistHint = song.resolvedArtist,
+            accentColor = accentColor,
+            decodeSizePx = 820,
+            modifier = Modifier.fillMaxSize(),
+          )
 
           Box(
             modifier = Modifier
-              .offset { IntOffset(leftPx.roundToInt(), 0) }
-              .width(widthDp)
-              .height(cardHeight)
-              .zIndex(z)
-              .graphicsLayer {
-                alpha = opacity
-                shape = RoundedCornerShape(24.dp)
-                clip = true
-              }
-              .border(
-                width = if (isActiveTrack) 1.5.dp else 1.dp,
-                color = if (isActiveTrack) accentColor else Color.White.copy(alpha = 0.14f),
-                shape = RoundedCornerShape(24.dp),
-              )
-              .clickable {
-                if (absU < 0.35f) {
-                  onPlaySong(song, featured)
-                } else {
-                  lastInteractionAtMs = System.currentTimeMillis()
-                  scope.launch {
-                    playhead.animateTo(
-                      targetValue = (base + k).toFloat(),
-                      animationSpec = spring(dampingRatio = 0.86f, stiffness = 220f),
-                    )
-                  }
-                }
-              },
-          ) {
-            RhythmArtwork(
-              imageUrl = artUrl,
-              title = song.cleanTitle,
-              accentColor = accentColor,
-              decodeSizePx = 720,
-              modifier = Modifier.fillMaxSize(),
-            )
-
-            // Side-card depth scrim
-            val dimAlpha = if (absU < 0.1f) 0f else (absU * 0.12f).coerceAtMost(0.32f)
-            if (dimAlpha > 0f) {
-              Box(modifier = Modifier.fillMaxSize().background(Color.Black.copy(alpha = dimAlpha)))
-            }
-
-            Box(
-              modifier = Modifier
-                .fillMaxSize()
-                .background(
-                  Brush.verticalGradient(
-                    colors = listOf(Color.Transparent, Color.Transparent, Color.Black.copy(alpha = 0.86f)),
+              .fillMaxSize()
+              .background(
+                Brush.verticalGradient(
+                  colors = listOf(
+                    Color.Transparent,
+                    Color.Transparent,
+                    Color.Black.copy(alpha = 0.78f),
                   ),
                 ),
-            )
+              ),
+          )
 
-            if (isActiveTrack) {
+          if (isActiveTrack) {
+            if (palette.isNothing) {
+              Row(
+                modifier = Modifier
+                  .align(Alignment.TopStart)
+                  .padding(14.dp)
+                  .clip(CircleShape)
+                  .background(Color.Black.copy(alpha = 0.85f))
+                  .border(1.dp, NothingTokens.NothingRed, CircleShape)
+                  .padding(horizontal = 10.dp, vertical = 5.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+              ) {
+                Box(
+                  modifier = Modifier
+                    .size(6.dp)
+                    .clip(CircleShape)
+                    .background(NothingTokens.NothingRed),
+                )
+                Text(
+                  text = "PLAYING",
+                  style = nothingMonoStyle(9.sp, Color.White),
+                )
+              }
+            } else {
               Box(
                 modifier = Modifier
                   .align(Alignment.TopStart)
-                  .padding(12.dp)
+                  .padding(14.dp)
                   .clip(CircleShape)
                   .background(Color(0xAA0C0C10))
                   .border(1.dp, accentColor.copy(alpha = 0.45f), CircleShape)
-                  .padding(horizontal = 9.dp, vertical = 5.dp),
+                  .padding(horizontal = 10.dp, vertical = 6.dp),
                 contentAlignment = Alignment.Center,
               ) {
                 PulsingEqBars(color = accentColor)
               }
             }
+          }
 
-            if (absU < 0.35f && onToggleMute != null) {
-              Box(
-                modifier = Modifier
-                  .align(Alignment.TopEnd)
-                  .padding(12.dp)
-                  .size(34.dp)
-                  .clip(CircleShape)
-                  .background(Color(0x990C0C10))
-                  .border(1.dp, Color.White.copy(alpha = 0.2f), CircleShape)
-                  .clickable(onClick = onToggleMute),
-                contentAlignment = Alignment.Center,
-              ) {
-                Icon(
-                  imageVector = if (isMuted) Icons.AutoMirrored.Rounded.VolumeOff else Icons.AutoMirrored.Rounded.VolumeUp,
-                  contentDescription = if (isMuted) "Unmute" else "Mute",
-                  tint = Color.White,
-                  modifier = Modifier.size(16.dp),
-                )
-              }
-            }
-
-            Column(
+          if (isCentered && onToggleMute != null) {
+            Box(
               modifier = Modifier
-                .align(Alignment.BottomStart)
-                .fillMaxWidth()
-                .padding(horizontal = 13.dp, vertical = 14.dp),
+                .align(Alignment.TopEnd)
+                .padding(14.dp)
+                .size(34.dp)
+                .clip(CircleShape)
+                .background(Color(0x990C0C10))
+                .border(1.dp, Color.White.copy(alpha = 0.22f), CircleShape)
+                .clickable(onClick = onToggleMute),
+              contentAlignment = Alignment.Center,
             ) {
-              Text(
-                text = song.cleanTitle,
-                color = Color.White,
-                fontSize = 15.sp,
-                fontWeight = FontWeight.ExtraBold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-              )
-              Spacer(Modifier.height(2.dp))
-              Text(
-                text = song.resolvedArtist,
-                color = Color.White.copy(alpha = 0.74f),
-                fontSize = 12.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
+              Icon(
+                imageVector = if (isMuted) Icons.AutoMirrored.Rounded.VolumeOff else Icons.AutoMirrored.Rounded.VolumeUp,
+                contentDescription = if (isMuted) "Unmute" else "Mute",
+                tint = Color.White,
+                modifier = Modifier.size(16.dp),
               )
             }
+          }
+
+          Column(
+            modifier = Modifier
+              .align(Alignment.BottomStart)
+              .fillMaxWidth()
+              .padding(horizontal = 18.dp, vertical = 18.dp),
+          ) {
+            Text(
+              text = if (palette.isNothing) song.cleanTitle.uppercase() else song.cleanTitle,
+              color = Color.White,
+              fontSize = 20.sp,
+              fontWeight = FontWeight.ExtraBold,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
+            )
+            Spacer(Modifier.height(3.dp))
+            Text(
+              text = song.resolvedArtist,
+              color = Color.White.copy(alpha = 0.80f),
+              fontSize = 13.5.sp,
+              fontWeight = FontWeight.Medium,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
+            )
           }
         }
       }
     }
 
+    val count = featured.size
     if (count > 1) {
-      val paletteDots = RhythmTheme
-      val activeDot = ((playhead.value.roundToInt() % count) + count) % count
-      val dotActiveColor = paletteDots.accent
-      val dotInactiveColor = paletteDots.textPrimary.copy(alpha = 0.24f)
+      val activeDot = carouselState.currentItem.coerceIn(0, count - 1)
+      val dotActiveColor = if (palette.isNothing) NothingTokens.NothingRed else palette.accent
+      val dotInactiveColor = palette.textPrimary.copy(alpha = 0.24f)
       Canvas(
         modifier = Modifier
           .fillMaxWidth()
