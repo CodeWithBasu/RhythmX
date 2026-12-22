@@ -113,20 +113,20 @@ class PlaybackService : MediaLibraryService() {
           .setAudioProcessors(arrayOf(audioProcessor))
           .setEnableFloatOutput(enableFloatOutput)
           .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
-          // Echo-Music deep AudioTrack PCM buffer (0.75s - 1.2s) preventing GC/scrolling underruns
+          // Low-latency AudioTrack PCM buffer (220ms - 650ms) for instant song start without underruns
           .setAudioTrackBufferSizeProvider(
             androidx.media3.exoplayer.audio.DefaultAudioTrackBufferSizeProvider.Builder()
-              .setMinPcmBufferDurationUs(750_000)
-              .setMaxPcmBufferDurationUs(1_200_000)
+              .setMinPcmBufferDurationUs(220_000)
+              .setMaxPcmBufferDurationUs(650_000)
               .build(),
           )
           .build()
       }
     }
 
-    // Echo-Music fast-start (150ms!) + deep rebuffer-proof LoadControl
+    // Ultra-fast start (100ms!) + deep rebuffer-proof LoadControl
     val lowLatencyLoadControl = DefaultLoadControl.Builder()
-      .setBufferDurationsMs(180_000, 360_000, 150, 500)
+      .setBufferDurationsMs(180_000, 360_000, 100, 400)
       .setPrioritizeTimeOverSizeThresholds(true)
       .build()
 
