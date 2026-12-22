@@ -16,7 +16,11 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -30,11 +34,15 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -51,11 +59,14 @@ import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.Album
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteSweep
+import androidx.compose.material.icons.rounded.Email
 import androidx.compose.material.icons.rounded.Extension
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Person
@@ -63,17 +74,22 @@ import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.rounded.Visibility
+import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.BasicAlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
@@ -98,12 +114,14 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
@@ -166,11 +184,12 @@ fun RhythmXModalsHost(
   }
 
   if (modals.showAuthSheet) {
-    ModalBottomSheet(
+    Dialog(
       onDismissRequest = { vm.updateModals { it.copy(showAuthSheet = false) } },
-      sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-      containerColor = palette.modalSurface,
-      contentColor = palette.textPrimary,
+      properties = DialogProperties(
+        usePlatformDefaultWidth = false,
+        decorFitsSystemWindows = false,
+      ),
     ) {
       AuthSheetContent(
         authManager = vm.authManager,
@@ -639,134 +658,428 @@ private fun AuthSheetContent(
   var name by remember { mutableStateOf("") }
   var email by remember { mutableStateOf("") }
   var password by remember { mutableStateOf("") }
+  var showPassword by remember { mutableStateOf(false) }
   var busy by remember { mutableStateOf(false) }
+  var inlineError by remember { mutableStateOf<String?>(null) }
 
-  Column(
+  val transition = rememberInfiniteTransition(label = "authAurora")
+  val orbPhase by transition.animateFloat(
+    initialValue = 0f,
+    targetValue = 1f,
+    animationSpec = infiniteRepeatable(tween(7200), RepeatMode.Reverse),
+    label = "orbPhase",
+  )
+  val eqBreath by transition.animateFloat(
+    initialValue = 0.65f,
+    targetValue = 1.0f,
+    animationSpec = infiniteRepeatable(tween(1800), RepeatMode.Reverse),
+    label = "eqBreath",
+  )
+
+  val bgBase = if (palette.isDark) Color(0xFF07050A) else Color(0xFFF6F5F8)
+  val cardBg = if (palette.isDark) Color.White.copy(alpha = 0.06f) else Color.White.copy(alpha = 0.88f)
+  val cardBorder = if (palette.isDark) Color.White.copy(alpha = 0.14f) else Color.Black.copy(alpha = 0.08f)
+  val fieldBg = if (palette.isDark) Color.Black.copy(alpha = 0.34f) else Color(0xFFF1F1F5)
+
+  Box(
     modifier = Modifier
-      .fillMaxWidth()
-      .padding(horizontal = 20.dp, vertical = 10.dp)
-      .padding(bottom = 26.dp),
-    verticalArrangement = Arrangement.spacedBy(12.dp),
+      .fillMaxSize()
+      .background(bgBase),
   ) {
-    if (authUser != null) {
-      Text("Account", color = palette.textPrimary, fontSize = 22.sp, fontWeight = FontWeight.Black)
-      Text(authUser.displayName, fontSize = 18.sp, fontWeight = FontWeight.Bold, color = accentColor)
-      Text(authUser.email, fontSize = 13.sp, color = palette.textSecondary)
-      Spacer(Modifier.height(6.dp))
-      Button(
-        onClick = {
-          scope.launch {
-            authManager.signOut()
-            onToast("Signed out")
-            onClose()
-          }
-        },
-        colors = ButtonDefaults.buttonColors(containerColor = palette.wellSurface, contentColor = palette.textPrimary),
-        shape = RoundedCornerShape(16.dp),
-        modifier = Modifier.fillMaxWidth(),
-      ) {
-        Icon(Icons.AutoMirrored.Rounded.Logout, contentDescription = null, tint = palette.textPrimary)
-        Spacer(Modifier.width(8.dp))
-        Text("Sign Out", color = palette.textPrimary, fontWeight = FontWeight.Bold)
+    // Breathing multi-layered aurora backdrop
+    Canvas(modifier = Modifier.fillMaxSize()) {
+      val w = size.width
+      val h = size.height
+      drawRect(
+        brush = Brush.radialGradient(
+          colors = listOf(
+            accentColor.copy(alpha = if (palette.isDark) 0.42f else 0.18f),
+            Color.Transparent,
+          ),
+          center = Offset(w * (0.20f + 0.18f * orbPhase), h * (0.14f + 0.08f * orbPhase)),
+          radius = w * 0.95f,
+        ),
+      )
+      drawRect(
+        brush = Brush.radialGradient(
+          colors = listOf(
+            palette.accentSoft.copy(alpha = if (palette.isDark) 0.24f else 0.12f),
+            Color.Transparent,
+          ),
+          center = Offset(w * (0.86f - 0.16f * orbPhase), h * (0.78f - 0.10f * orbPhase)),
+          radius = w * 0.90f,
+        ),
+      )
+      // Subtle acoustic concentric rings behind the brand badge
+      val ringCenter = Offset(w * 0.5f, h * 0.20f)
+      for (i in 1..3) {
+        drawCircle(
+          color = accentColor.copy(alpha = (if (palette.isDark) 0.10f else 0.07f) / i),
+          radius = (72f + i * 54f) * (0.94f + 0.06f * orbPhase),
+          center = ringCenter,
+          style = Stroke(width = 1.5f),
+        )
       }
-      return
     }
 
-    Text(if (isSignUp) "Create RhythmX Account" else "Sign In to RhythmX", color = palette.textPrimary, fontSize = 22.sp, fontWeight = FontWeight.Black)
+    // Top-right close button
+    IconButton(
+      onClick = onClose,
+      modifier = Modifier
+        .align(Alignment.TopEnd)
+        .statusBarsPadding()
+        .padding(top = 8.dp, end = 12.dp)
+        .size(40.dp)
+        .clip(CircleShape)
+        .background(if (palette.isDark) Color.White.copy(alpha = 0.10f) else Color.Black.copy(alpha = 0.06f)),
+    ) {
+      Icon(Icons.Rounded.Close, contentDescription = "Close", tint = palette.textPrimary, modifier = Modifier.size(20.dp))
+    }
 
-    if (activity != null) {
-      Button(
-        onClick = {
-          scope.launch {
-            busy = true
-            runCatching { authManager.signInWithGoogle(activity) }
-              .onSuccess {
-                onToast("Welcome ${it.displayName}!")
+    Column(
+      modifier = Modifier
+        .fillMaxSize()
+        .statusBarsPadding()
+        .navigationBarsPadding()
+        .imePadding()
+        .verticalScroll(rememberScrollState())
+        .padding(horizontal = 24.dp, vertical = 20.dp),
+      horizontalAlignment = Alignment.CenterHorizontally,
+      verticalArrangement = Arrangement.Center,
+    ) {
+      // Glowing RhythmX brand emblem
+      Box(
+        modifier = Modifier
+          .size(76.dp)
+          .graphicsLayer {
+            val s = 0.97f + 0.04f * eqBreath
+            scaleX = s
+            scaleY = s
+          }
+          .clip(RoundedCornerShape(24.dp))
+          .background(
+            Brush.linearGradient(
+              listOf(palette.accentStrong, accentColor, Color(0xFFFF758F)),
+            ),
+          )
+          .border(1.2.dp, Color.White.copy(alpha = 0.36f), RoundedCornerShape(24.dp)),
+        contentAlignment = Alignment.Center,
+      ) {
+        Icon(
+          imageVector = Icons.Rounded.GraphicEq,
+          contentDescription = "RhythmX",
+          tint = Color.White,
+          modifier = Modifier.size(38.dp),
+        )
+      }
+
+      Spacer(Modifier.height(16.dp))
+
+      Text(
+        text = "RhythmX",
+        color = palette.textPrimary,
+        fontSize = 32.sp,
+        fontWeight = FontWeight.Black,
+        letterSpacing = (-0.5).sp,
+      )
+      Text(
+        text = if (authUser != null) "Your cloud studio is synced" else "Feel every beat. Sync every moment.",
+        color = palette.textSecondary,
+        fontSize = 14.sp,
+        fontWeight = FontWeight.Medium,
+        textAlign = TextAlign.Center,
+      )
+
+      Spacer(Modifier.height(26.dp))
+
+      // Glassmorphic auth card
+      Column(
+        modifier = Modifier
+          .fillMaxWidth()
+          .clip(RoundedCornerShape(28.dp))
+          .background(cardBg)
+          .border(1.dp, cardBorder, RoundedCornerShape(28.dp))
+          .padding(horizontal = 20.dp, vertical = 22.dp),
+        verticalArrangement = Arrangement.spacedBy(13.dp),
+      ) {
+        if (authUser != null) {
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+          ) {
+            Box(
+              modifier = Modifier
+                .size(58.dp)
+                .clip(CircleShape)
+                .background(Brush.linearGradient(listOf(palette.accentStrong, accentColor))),
+              contentAlignment = Alignment.Center,
+            ) {
+              Text(
+                text = authUser.displayName.firstOrNull()?.uppercase() ?: "R",
+                color = Color.White,
+                fontSize = 24.sp,
+                fontWeight = FontWeight.Black,
+              )
+            }
+            Column(modifier = Modifier.weight(1f)) {
+              Text(authUser.displayName, fontSize = 19.sp, fontWeight = FontWeight.Bold, color = palette.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+              Text(authUser.email, fontSize = 13.sp, color = palette.textSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+              Spacer(Modifier.height(4.dp))
+              Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = Color(0xFF34D399), modifier = Modifier.size(14.dp))
+                Text("Cloud Sync Active", color = Color(0xFF34D399), fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
+              }
+            }
+          }
+
+          Spacer(Modifier.height(6.dp))
+
+          Button(
+            onClick = {
+              scope.launch {
+                authManager.signOut()
+                onToast("Signed out")
                 onClose()
               }
-              .onFailure { onToast(it.message ?: "Google Sign-In cancelled") }
-            busy = false
+            },
+            colors = ButtonDefaults.buttonColors(containerColor = fieldBg, contentColor = palette.textPrimary),
+            shape = RoundedCornerShape(16.dp),
+            modifier = Modifier.fillMaxWidth().height(52.dp).border(0.75.dp, cardBorder, RoundedCornerShape(16.dp)),
+          ) {
+            Icon(Icons.AutoMirrored.Rounded.Logout, contentDescription = null, tint = palette.textPrimary, modifier = Modifier.size(19.dp))
+            Spacer(Modifier.width(8.dp))
+            Text("Sign Out", color = palette.textPrimary, fontSize = 15.sp, fontWeight = FontWeight.Bold)
           }
-        },
-        enabled = !busy,
-        colors = ButtonDefaults.buttonColors(
-          containerColor = if (palette.isDark) Color.White else palette.textPrimary,
-          contentColor = if (palette.isDark) Color(0xFF0A0A0D) else Color.White,
-        ),
-        shape = RoundedCornerShape(16.dp),
-        modifier = Modifier.fillMaxWidth().height(48.dp),
-      ) {
-        Text("Continue with Google", fontWeight = FontWeight.Black)
-      }
-    }
+        } else {
+          // Segmented Sign In / Sign Up switcher
+          Row(
+            modifier = Modifier
+              .fillMaxWidth()
+              .height(44.dp)
+              .clip(RoundedCornerShape(14.dp))
+              .background(fieldBg)
+              .padding(4.dp),
+          ) {
+            listOf(false to "Sign In", true to "Create Account").forEach { (tabIsSignUp, label) ->
+              val active = isSignUp == tabIsSignUp
+              Box(
+                modifier = Modifier
+                  .weight(1f)
+                  .fillMaxSize()
+                  .clip(RoundedCornerShape(10.dp))
+                  .background(if (active) accentColor else Color.Transparent)
+                  .clickable {
+                    isSignUp = tabIsSignUp
+                    inlineError = null
+                  },
+                contentAlignment = Alignment.Center,
+              ) {
+                Text(
+                  label,
+                  color = if (active) palette.onAccent else palette.textSecondary,
+                  fontSize = 13.5.sp,
+                  fontWeight = FontWeight.Bold,
+                )
+              }
+            }
+          }
 
-    if (isSignUp) {
-      OutlinedTextField(
-        value = name,
-        onValueChange = { name = it },
-        label = { Text("Display Name") },
-        singleLine = true,
-        shape = RoundedCornerShape(16.dp),
-        modifier = Modifier.fillMaxWidth(),
+          // Prominent Google Sign-In pill
+          if (activity != null) {
+            Button(
+              onClick = {
+                scope.launch {
+                  busy = true
+                  inlineError = null
+                  runCatching { authManager.signInWithGoogle(activity) }
+                    .onSuccess {
+                      onToast("Welcome ${it.displayName}!")
+                      onClose()
+                    }
+                    .onFailure {
+                      inlineError = it.message ?: "Google Sign-In cancelled"
+                    }
+                  busy = false
+                }
+              },
+              enabled = !busy,
+              colors = ButtonDefaults.buttonColors(
+                containerColor = if (palette.isDark) Color.White else palette.textPrimary,
+                contentColor = if (palette.isDark) Color(0xFF0A0A0D) else Color.White,
+              ),
+              shape = RoundedCornerShape(16.dp),
+              modifier = Modifier.fillMaxWidth().height(52.dp),
+            ) {
+              Box(
+                modifier = Modifier
+                  .size(22.dp)
+                  .clip(CircleShape)
+                  .background(if (palette.isDark) Color(0xFFF3F4F6) else Color.White.copy(alpha = 0.16f)),
+                contentAlignment = Alignment.Center,
+              ) {
+                Text("G", color = Color(0xFFEA4335), fontSize = 13.sp, fontWeight = FontWeight.Black)
+              }
+              Spacer(Modifier.width(10.dp))
+              Text("Continue with Google", fontSize = 15.sp, fontWeight = FontWeight.Bold)
+            }
+          }
+
+          // Subtle OR divider
+          Row(
+            modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+          ) {
+            HorizontalDivider(modifier = Modifier.weight(1f), color = cardBorder)
+            Text("OR", color = palette.textSecondary, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+            HorizontalDivider(modifier = Modifier.weight(1f), color = cardBorder)
+          }
+
+          val fieldColors = OutlinedTextFieldDefaults.colors(
+            focusedContainerColor = fieldBg,
+            unfocusedContainerColor = fieldBg,
+            focusedBorderColor = accentColor,
+            unfocusedBorderColor = cardBorder,
+            focusedTextColor = palette.textPrimary,
+            unfocusedTextColor = palette.textPrimary,
+            focusedLabelColor = accentColor,
+            unfocusedLabelColor = palette.textSecondary,
+            cursorColor = accentColor,
+          )
+
+          AnimatedVisibility(visible = isSignUp) {
+            OutlinedTextField(
+              value = name,
+              onValueChange = { name = it; inlineError = null },
+              label = { Text("Display Name") },
+              leadingIcon = { Icon(Icons.Rounded.Person, null, tint = palette.textSecondary) },
+              singleLine = true,
+              shape = RoundedCornerShape(16.dp),
+              colors = fieldColors,
+              modifier = Modifier.fillMaxWidth(),
+            )
+          }
+
+          OutlinedTextField(
+            value = email,
+            onValueChange = { email = it; inlineError = null },
+            label = { Text("Email address") },
+            leadingIcon = { Icon(Icons.Rounded.Email, null, tint = palette.textSecondary) },
+            singleLine = true,
+            shape = RoundedCornerShape(16.dp),
+            colors = fieldColors,
+            modifier = Modifier.fillMaxWidth(),
+          )
+
+          OutlinedTextField(
+            value = password,
+            onValueChange = { password = it; inlineError = null },
+            label = { Text("Password") },
+            leadingIcon = { Icon(Icons.Rounded.Lock, null, tint = palette.textSecondary) },
+            trailingIcon = {
+              IconButton(onClick = { showPassword = !showPassword }) {
+                Icon(
+                  imageVector = if (showPassword) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                  contentDescription = if (showPassword) "Hide password" else "Show password",
+                  tint = palette.textSecondary,
+                )
+              }
+            },
+            visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
+            singleLine = true,
+            shape = RoundedCornerShape(16.dp),
+            colors = fieldColors,
+            modifier = Modifier.fillMaxWidth(),
+          )
+
+          AnimatedVisibility(visible = !inlineError.isNullOrBlank()) {
+            Text(
+              text = inlineError.orEmpty(),
+              color = Color(0xFFFF6B81),
+              fontSize = 12.5.sp,
+              fontWeight = FontWeight.Medium,
+              modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(12.dp))
+                .background(Color(0xFFE11D48).copy(alpha = 0.16f))
+                .padding(horizontal = 12.dp, vertical = 9.dp),
+            )
+          }
+
+          val submitEnabled = !busy && email.isNotBlank() && password.length >= 6
+          Box(
+            modifier = Modifier
+              .fillMaxWidth()
+              .height(52.dp)
+              .clip(RoundedCornerShape(16.dp))
+              .background(
+                if (submitEnabled) {
+                  Brush.horizontalGradient(listOf(palette.accentStrong, accentColor))
+                } else {
+                  Brush.horizontalGradient(listOf(fieldBg, fieldBg))
+                },
+              )
+              .clickable(enabled = submitEnabled) {
+                scope.launch {
+                  busy = true
+                  inlineError = null
+                  runCatching {
+                    if (isSignUp) authManager.signUpWithEmail(email, password, name)
+                    else authManager.signInWithEmail(email, password)
+                  }.onSuccess {
+                    onToast("Signed in as ${it.displayName}")
+                    onClose()
+                  }.onFailure {
+                    inlineError = it.message ?: "Authentication error"
+                  }
+                  busy = false
+                }
+              },
+            contentAlignment = Alignment.Center,
+          ) {
+            if (busy) {
+              CircularProgressIndicator(color = palette.onAccent, strokeWidth = 2.4.dp, modifier = Modifier.size(22.dp))
+            } else {
+              Text(
+                if (isSignUp) "Create Account" else "Sign In",
+                color = if (submitEnabled) palette.onAccent else palette.textSecondary,
+                fontSize = 15.5.sp,
+                fontWeight = FontWeight.Black,
+              )
+            }
+          }
+
+          if (!isSignUp) {
+            TextButton(
+              onClick = {
+                if (email.isBlank()) {
+                  inlineError = "Enter your email address first to receive a reset link."
+                  return@TextButton
+                }
+                scope.launch {
+                  inlineError = null
+                  runCatching { authManager.sendPasswordReset(email) }
+                    .onSuccess { onToast("Reset link sent to $email") }
+                    .onFailure { inlineError = it.message ?: "Reset failed" }
+                }
+              },
+              modifier = Modifier.align(Alignment.CenterHorizontally),
+            ) {
+              Text("Forgot password?", color = palette.textSecondary, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+            }
+          }
+        }
+      }
+
+      Spacer(Modifier.height(18.dp))
+
+      Text(
+        text = "Encrypted sync for likes, library & Listen Together rooms",
+        color = palette.textSecondary.copy(alpha = 0.78f),
+        fontSize = 12.sp,
+        textAlign = TextAlign.Center,
       )
-    }
-    OutlinedTextField(
-      value = email,
-      onValueChange = { email = it },
-      label = { Text("Email") },
-      singleLine = true,
-      shape = RoundedCornerShape(16.dp),
-      modifier = Modifier.fillMaxWidth(),
-    )
-    OutlinedTextField(
-      value = password,
-      onValueChange = { password = it },
-      label = { Text("Password") },
-      visualTransformation = PasswordVisualTransformation(),
-      singleLine = true,
-      shape = RoundedCornerShape(16.dp),
-      modifier = Modifier.fillMaxWidth(),
-    )
-
-    Button(
-      onClick = {
-        scope.launch {
-          busy = true
-          runCatching {
-            if (isSignUp) authManager.signUpWithEmail(email, password, name)
-            else authManager.signInWithEmail(email, password)
-          }.onSuccess {
-            onToast("Signed in as ${it.displayName}")
-            onClose()
-          }.onFailure {
-            onToast(it.message ?: "Authentication error")
-          }
-          busy = false
-        }
-      },
-      enabled = !busy && email.isNotBlank() && password.length >= 6,
-      colors = ButtonDefaults.buttonColors(containerColor = accentColor, contentColor = palette.onAccent),
-      shape = RoundedCornerShape(16.dp),
-      modifier = Modifier.fillMaxWidth().height(48.dp),
-    ) {
-      Text(if (isSignUp) "Create Account" else "Sign In with Email", fontWeight = FontWeight.Black)
-    }
-
-    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-      TextButton(onClick = { isSignUp = !isSignUp }) {
-        Text(if (isSignUp) "Already have an account? Sign In" else "Need an account? Sign Up", color = accentColor)
-      }
-      if (!isSignUp && email.isNotBlank()) {
-        TextButton(onClick = {
-          scope.launch {
-            runCatching { authManager.sendPasswordReset(email) }
-              .onSuccess { onToast("Reset link sent to $email") }
-              .onFailure { onToast(it.message ?: "Reset failed") }
-          }
-        }) {
-          Text("Reset Password", color = palette.textSecondary)
-        }
-      }
     }
   }
 }
