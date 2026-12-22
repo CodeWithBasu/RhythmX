@@ -31,43 +31,11 @@ class SpectrumAnd8DAudioProcessor : BaseAudioProcessor() {
     private const val RING_CAPACITY = 192
     private const val AUDIO_OUTPUT_LATENCY_NS = 95_000_000L
     private const val MAX_BUFFER_AHEAD_NS = 1_650_000_000L
-    private const val STFT_SIZE = 1024
-    private const val STFT_HOP = 256
-    private const val STFT_HALF = STFT_SIZE / 2
-    private const val STFT_OLA_NORM = 2f / 3f // Exact periodic Hann 75% overlap sum = 1.5
   }
 
   @Volatile var is8DEnabled: Boolean = false
   @Volatile var isVisualizerActive: Boolean = false
-  @Volatile var karaokeEnabled: Boolean = false
-  @Volatile var karaokeMuteSong: Boolean = false
-  @Volatile var karaokeVocalCut: Float = 1.0f
-    set(value) { field = value.coerceIn(0f, 1f) }
-  @Volatile var karaokeBassPreserve: Boolean = true
   @Volatile var stereoWidth: Float = 1.0f // 1.0 = neutral, 1.35 = Progenitor Stereo Widener
-  // Direct Form II Transposed biquad state for mono 3-band vocal suppression fallback
-  private var monoNotchZ1: Float = 0f
-  private var monoNotchZ2: Float = 0f
-  private var monoNotch2Z1: Float = 0f
-  private var monoNotch2Z2: Float = 0f
-  private var monoNotch3Z1: Float = 0f
-  private var monoNotch3Z2: Float = 0f
-  // Zero-allocation 1024-pt Stereo STFT Inter-Channel Coherence (Azimuth) Vocal Eliminator
-  private val stftWin = FloatArray(STFT_SIZE) { i ->
-    (0.5 * (1.0 - cos(2.0 * PI * i / STFT_SIZE.toDouble()))).toFloat()
-  }
-  private val stftInL = FloatArray(STFT_SIZE)
-  private val stftInR = FloatArray(STFT_SIZE)
-  private val stftOlaL = FloatArray(STFT_SIZE)
-  private val stftOlaR = FloatArray(STFT_SIZE)
-  private val stftReL = FloatArray(STFT_SIZE)
-  private val stftImL = FloatArray(STFT_SIZE)
-  private val stftReR = FloatArray(STFT_SIZE)
-  private val stftImR = FloatArray(STFT_SIZE)
-  private val stftMaskSmooth = FloatArray(STFT_HALF + 1) { 1f }
-  private var stftPos = 0
-  private var stftHopCount = 0
-  private var stftWasActive = false
   @Volatile var reverbPreset: ProgenitorReverbPreset = ProgenitorReverbPreset.OFF
   @Volatile var reverbRoomSize: Float = 0.58f
     set(value) { field = value.coerceIn(0.10f, 0.96f) }
@@ -237,55 +205,12 @@ class SpectrumAnd8DAudioProcessor : BaseAudioProcessor() {
     val revDry = 1f - (revWet * 0.35f)
     val width = stereoWidth.coerceIn(0.8f, 1.6f)
     val applyWidth = isStereo && kotlin.math.abs(width - 1f) > 0.02f
-    val kMute = karaokeMuteSong
-    val kCut = if (karaokeEnabled) karaokeVocalCut.coerceIn(0f, 1f) else 0f
-    val applyKaraokeStereo = isStereo && kCut > 0.01f && !kMute
-    val applyKaraokeMono = !isStereo && kCut > 0.01f && !kMute
-    if (applyKaraokeStereo != stftWasActive) {
-      resetStftState()
-      stftWasActive = applyKaraokeStereo
-    }
-    val kBassKeep = karaokeBassPreserve
-    // Cascaded 3-band mono vocal notch (900 Hz chest, 2.6 kHz formants, 6.2 kHz sibilance)
-    fun peakCoeffs(freqHz: Double, gainDb: Float, q: Double): FloatArray {
-      val a = 10.0.pow((gainDb / 40.0)).toFloat()
-      val w0 = 2.0 * PI * min(freqHz, sr * 0.40) / sr
-      val c = cos(w0).toFloat()
-      val al = (sin(w0) / (2.0 * q)).toFloat()
-      val inv = 1f / (1f + al / a)
-      return floatArrayOf((1f + al * a) * inv, (-2f * c) * inv, (1f - al * a) * inv, (1f - al / a) * inv)
-    }
-    val m1 = peakCoeffs(900.0, -22f * kCut, 0.55)
-    val m2 = peakCoeffs(2600.0, -22f * kCut, 0.60)
-    val m3 = peakCoeffs(6200.0, -16f * kCut, 0.70)
 
     while (inOrdered.remaining() >= channels * bytesPerSample) {
       if (isFloatPcm) {
         if (isStereo) {
           var rawL = inOrdered.float
           var rawR = inOrdered.float
-          if (kMute) {
-            if (isVisualizerActive) pushFftSample(0f)
-            outBuffer.putFloat(0f)
-            outBuffer.putFloat(0f)
-            continue
-          }
-          if (applyKaraokeStereo) {
-            val outL = stftOlaL[stftPos]
-            val outR = stftOlaR[stftPos]
-            stftOlaL[stftPos] = 0f
-            stftOlaR[stftPos] = 0f
-            stftInL[stftPos] = rawL
-            stftInR[stftPos] = rawR
-            stftPos = (stftPos + 1) and (STFT_SIZE - 1)
-            stftHopCount++
-            if (stftHopCount >= STFT_HOP) {
-              stftHopCount = 0
-              processStftVocalFrame(kCut, kBassKeep, sr)
-            }
-            rawL = (outL * 1.16f).coerceIn(-1f, 1f)
-            rawR = (outR * 1.16f).coerceIn(-1f, 1f)
-          }
           if (applyWidth) {
             val mid = (rawL + rawR) * 0.5f
             val side = (rawL - rawR) * 0.5f * width
@@ -342,21 +267,7 @@ class SpectrumAnd8DAudioProcessor : BaseAudioProcessor() {
           val analyzeSpectrum = isVisualizerActive
           var acc = 0f
           for (c in 0 until channels) {
-            var s = inOrdered.float
-            if (kMute) {
-              s = 0f
-            } else if (applyKaraokeMono && c == 0) {
-              val y1 = m1[0] * s + monoNotchZ1
-              monoNotchZ1 = m1[1] * s - m1[1] * y1 + monoNotchZ2
-              monoNotchZ2 = m1[2] * s - m1[3] * y1
-              val y2 = m2[0] * y1 + monoNotch2Z1
-              monoNotch2Z1 = m2[1] * y1 - m2[1] * y2 + monoNotch2Z2
-              monoNotch2Z2 = m2[2] * y1 - m2[3] * y2
-              val y3 = m3[0] * y2 + monoNotch3Z1
-              monoNotch3Z1 = m3[1] * y2 - m3[1] * y3 + monoNotch3Z2
-              monoNotch3Z2 = m3[2] * y2 - m3[3] * y3
-              s = y3.coerceIn(-1f, 1f)
-            }
+            val s = inOrdered.float
             if (analyzeSpectrum) acc += s
             outBuffer.putFloat(s)
           }
@@ -365,30 +276,6 @@ class SpectrumAnd8DAudioProcessor : BaseAudioProcessor() {
       } else if (isStereo) {
         var rawL = inOrdered.short.toInt()
         var rawR = inOrdered.short.toInt()
-        if (kMute) {
-          if (isVisualizerActive) pushFftSample(0f)
-          outBuffer.putShort(0)
-          outBuffer.putShort(0)
-          continue
-        }
-        if (applyKaraokeStereo) {
-          val flIn = rawL / 32768f
-          val frIn = rawR / 32768f
-          val outL = stftOlaL[stftPos]
-          val outR = stftOlaR[stftPos]
-          stftOlaL[stftPos] = 0f
-          stftOlaR[stftPos] = 0f
-          stftInL[stftPos] = flIn
-          stftInR[stftPos] = frIn
-          stftPos = (stftPos + 1) and (STFT_SIZE - 1)
-          stftHopCount++
-          if (stftHopCount >= STFT_HOP) {
-            stftHopCount = 0
-            processStftVocalFrame(kCut, kBassKeep, sr)
-          }
-          rawL = (outL * 1.16f * 32767f).toInt().coerceIn(-32768, 32767)
-          rawR = (outR * 1.16f * 32767f).toInt().coerceIn(-32768, 32767)
-        }
         if (applyWidth) {
           val mid = (rawL + rawR) * 0.5f
           val side = (rawL - rawR) * 0.5f * width
@@ -454,22 +341,7 @@ class SpectrumAnd8DAudioProcessor : BaseAudioProcessor() {
         val analyzeSpectrum = isVisualizerActive
         var acc = 0f
         for (c in 0 until channels) {
-          var s = inOrdered.short
-          if (kMute) {
-            s = 0
-          } else if (applyKaraokeMono && c == 0) {
-            val x = s / 32768f
-            val y1 = m1[0] * x + monoNotchZ1
-            monoNotchZ1 = m1[1] * x - m1[1] * y1 + monoNotchZ2
-            monoNotchZ2 = m1[2] * x - m1[3] * y1
-            val y2 = m2[0] * y1 + monoNotch2Z1
-            monoNotch2Z1 = m2[1] * y1 - m2[1] * y2 + monoNotch2Z2
-            monoNotch2Z2 = m2[2] * y1 - m2[3] * y2
-            val y3 = m3[0] * y2 + monoNotch3Z1
-            monoNotch3Z1 = m3[1] * y2 - m3[1] * y3 + monoNotch3Z2
-            monoNotch3Z2 = m3[2] * y2 - m3[3] * y3
-            s = (y3 * 32767f).toInt().coerceIn(-32768, 32767).toShort()
-          }
+          val s = inOrdered.short
           if (analyzeSpectrum) acc += s / 32768f
           outBuffer.putShort(s)
         }
@@ -633,128 +505,10 @@ class SpectrumAnd8DAudioProcessor : BaseAudioProcessor() {
     resetDspState(clearEnvelope = true)
   }
 
-  private fun processStftVocalFrame(kCut: Float, preserveBass: Boolean, sampleRate: Double) {
-    val maskPow = STFT_SIZE - 1
-    for (i in 0 until STFT_SIZE) {
-      val idx = (stftPos + i) and maskPow
-      val w = stftWin[i]
-      stftReL[i] = stftInL[idx] * w
-      stftImL[i] = 0f
-      stftReR[i] = stftInR[idx] * w
-      stftImR[i] = 0f
-    }
-
-    fftRadix2(stftReL, stftImL)
-    fftRadix2(stftReR, stftImR)
-
-    val binHz = sampleRate / STFT_SIZE
-    val hardMidCut = kCut >= 0.90f
-    for (k in 0..STFT_HALF) {
-      val freq = k * binHz
-      // Preserve full kick & 808 sub-bass (< 95 Hz Hann mainlobe); suppress vocals from ~130 Hz through 10.5 kHz sibilance
-      val bassWeight = if (!preserveBass) {
-        1f
-      } else {
-        ((freq - 95.0) / 65.0).toFloat().coerceIn(0f, 1f)
-      }
-      val highWeight = ((11200.0 - freq) / 2200.0).toFloat().coerceIn(0f, 1f)
-      val bandWeight = bassWeight * highWeight
-
-      val targetMask = if (bandWeight <= 0.001f) {
-        1f
-      } else {
-        val reL = stftReL[k]; val imL = stftImL[k]
-        val reR = stftReR[k]; val imR = stftImR[k]
-        val pL = reL * reL + imL * imL
-        val pR = reR * reR + imR * imR
-        val tot = pL + pR
-        if (tot <= 1e-10f) {
-          1f
-        } else {
-          val crossRe = reL * reR + imL * imR
-          val crossIm = imL * reR - reL * imR
-          val centerness = if (crossRe <= 0f) {
-            0f
-          } else {
-            val coh = (sqrt(crossRe * crossRe + crossIm * crossIm) / (0.5f * tot)).coerceIn(0f, 1f)
-            val magL = sqrt(pL)
-            val magR = sqrt(pR)
-            val bal = (min(magL, magR) / (max(magL, magR) + 1e-7f)).coerceIn(0f, 1f)
-            val rawCenter = (coh * bal.pow(0.40f)).coerceIn(0f, 1f)
-            // Aggressive vocal-eradication curve crushes even reverb-mixed near-center singing
-            ((rawCenter - 0.16f) / 0.54f).coerceIn(0f, 1f)
-          }
-          val cut = (centerness * kCut * bandWeight).coerceIn(0f, 0.998f)
-          if (centerness > 0.72f && kCut > 0.85f) 0.002f else (1f - cut).pow(3.6f)
-        }
-      }
-
-      val prev = stftMaskSmooth[k]
-      // Ultra-fast attack eliminates first-syllable leaks immediately on entry
-      val coeff = if (targetMask < prev) 0.92f else 0.24f
-      val m = prev + (targetMask - prev) * coeff
-      stftMaskSmooth[k] = m
-
-      var outReL = stftReL[k] * m
-      var outImL = stftImL[k] * m
-      var outReR = stftReR[k] * m
-      var outImR = stftImR[k] * m
-
-      // Residual dead-center Mid cancellation inside the full vocal band guarantees zero center voice survives any mixed bin
-      if (hardMidCut && bandWeight > 0.05f) {
-        val midCancel = (bandWeight * kCut * 0.98f).coerceIn(0f, 0.99f)
-        val midRe = (outReL + outReR) * 0.5f * midCancel
-        val midIm = (outImL + outImR) * 0.5f * midCancel
-        outReL -= midRe; outImL -= midIm
-        outReR -= midRe; outImR -= midIm
-      }
-
-      stftReL[k] = outReL; stftImL[k] = outImL
-      stftReR[k] = outReR; stftImR[k] = outImR
-      if (k in 1 until STFT_HALF) {
-        val mir = STFT_SIZE - k
-        stftReL[mir] = outReL; stftImL[mir] = -outImL
-        stftReR[mir] = outReR; stftImR[mir] = -outImR
-      }
-    }
-
-    // Inverse FFT via conjugate trick + periodic Hann 75% overlap-add normalization
-    for (i in 0 until STFT_SIZE) {
-      stftImL[i] = -stftImL[i]
-      stftImR[i] = -stftImR[i]
-    }
-    fftRadix2(stftReL, stftImL)
-    fftRadix2(stftReR, stftImR)
-    val invScale = (1f / STFT_SIZE) * STFT_OLA_NORM
-    for (i in 0 until STFT_SIZE) {
-      val idx = (stftPos + i) and maskPow
-      val s = stftWin[i] * invScale
-      stftOlaL[idx] += stftReL[i] * s
-      stftOlaR[idx] += stftReR[i] * s
-    }
-  }
-
-  private fun resetStftState() {
-    stftInL.fill(0f)
-    stftInR.fill(0f)
-    stftOlaL.fill(0f)
-    stftOlaR.fill(0f)
-    stftMaskSmooth.fill(1f)
-    stftPos = 0
-    stftHopCount = 0
-  }
-
   private fun resetDspState(clearEnvelope: Boolean) {
     fftRing.fill(0f)
     ringIndex = 0
     samplesSinceFft = 0
-    monoNotchZ1 = 0f
-    monoNotchZ2 = 0f
-    monoNotch2Z1 = 0f
-    monoNotch2Z2 = 0f
-    monoNotch3Z1 = 0f
-    monoNotch3Z2 = 0f
-    resetStftState()
     rawTargets.fill(0.02f)
     for (i in 0 until 4) {
       combL[i].fill(0f)
