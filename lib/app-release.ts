@@ -21,17 +21,24 @@ const BASE_PUBLIC_URL = (process.env.NEXT_PUBLIC_BASE_URL || 'https://rhythm-x.v
   .replace(/\/+$/, '');
 
 export const LATEST_ANDROID_RELEASE: AppReleaseMetadata = {
-  latestVersionCode: 29,
-  latestVersionName: '3.2.0',
+  latestVersionCode: 30,
+  latestVersionName: '3.3.0',
   minRequiredVersionCode: 1,
   releasedAt: '2026-12-22',
   apkSizeLabel: '29.7 MB',
-  apkSha256: '8ef17f912e86d988f172a6f182590ab06714ff8bee7f41464f9b0f59096ae55a',
+  apkSha256: 'e213f858b21325cd3b145a86dde7fe295ca1985bfb2f62a6c5f99f176b24e28f',
   apkUrl: `${BASE_PUBLIC_URL}/downloads/RhythmX.apk`,
   downloadPageUrl: `${BASE_PUBLIC_URL}/listen`,
   summary:
-    'RhythmX AI Vocal Remover (`v3.2.0`, 29.7 MB): Integrated **ONNX Runtime (`com.microsoft.onnxruntime:onnxruntime-android:1.32.0`)** + **`UVR_MDXNET_9482.onnx`** (28.3 MiB, one-time download & SHA-256 verified) to generate **real zero-vocal AI instrumental tracks on-device**, fixed rushed lyrics (`skipSilenceEnabled` override + removed `+250ms` lead bias), and added live AI progress + offline caching.',
+    'RhythmX Butter-Smooth Hero Carousel (`v3.3.0`, 29.7 MB): Upgraded the Home Hero Carousel to **Material 3’s GPU-masked `HorizontalCenteredHeroCarousel`** for zero-jank 120Hz scrolling, sleek `360dp` centered peek framing (`28dp` corners / `22dp` on Nothing theme), `5s` touch-aware auto-advance, and tap-to-center / tap-to-play UX — alongside the on-device **ONNX UVR AI Vocal Remover**.',
   sections: [
+    {
+      title: 'What\'s New in v3.3.0',
+      items: [
+        'GPU-Masked 120Hz Home Hero Carousel: Replaced the manual per-frame width-relayout loop with AndroidX Material 3’s native `HorizontalCenteredHeroCarousel` (`maskClip` + `maskBorder`, `screenWidth - 32dp` max item width, `8dp` peek spacing, `360dp` height, `28dp` corners / `22dp` on Nothing Minimal).',
+        'Smoother Interactions & Visual Polish: 5-second auto-advance that pauses automatically while dragging or flinging, tap-side-card-to-center & tap-active-card-to-play, crisp bottom gradient scrim, active pulsing EQ / Nothing `PLAYING` badge, quick mute toggle, and slim pill dot indicators.',
+      ],
+    },
     {
       title: 'What\'s New in v3.2.0',
       items: [
