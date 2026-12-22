@@ -81,7 +81,6 @@ fun SongFinderSheetContent(
   resolveUrl: (String?) -> String,
   onSearchQuery: (String) -> Unit,
   onPlayMatch: (SongDto) -> Unit,
-  onSingMatch: (SongDto) -> Unit,
   onQueueMatch: (SongDto) -> Unit,
   onClose: () -> Unit,
 ) {
@@ -314,9 +313,6 @@ fun SongFinderSheetContent(
               }
               IconButton(onClick = { onPlayMatch(track) }, modifier = Modifier.size(34.dp)) {
                 Icon(Icons.Rounded.PlayArrow, contentDescription = "Play", tint = accentColor)
-              }
-              IconButton(onClick = { onSingMatch(track) }, modifier = Modifier.size(34.dp)) {
-                Icon(Icons.Rounded.Mic, contentDescription = "Sing", tint = Color(0xFFF5C451))
               }
               IconButton(onClick = { onQueueMatch(track) }, modifier = Modifier.size(34.dp)) {
                 Icon(Icons.AutoMirrored.Rounded.QueueMusic, contentDescription = "Queue", tint = palette.textSecondary)
