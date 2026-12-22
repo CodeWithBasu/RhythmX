@@ -745,15 +745,15 @@ object TrackRanking {
   enum class DerivativeLevel { ORIGINAL, OFFICIAL_ALT, DERIVATIVE }
 
   private val EXPLICIT_VARIANT_QUERY = Regex(
-    """\b(remix|rmx|relight|rework|flip|bootleg|club mix|lofi|lo-fi|slowed|reverb|sped up|nightcore|8d|cover|karaoke|instrumental|acoustic|unplugged|live|reprise|mashup|female version|male version|female|vocals|a cappella|version|edit)\b""",
+    """\b(remix|rmx|relight|rework|flip|bootleg|club mix|lofi|lo-fi|slow|slowed|reverb|sped up|nightcore|8d|bass boosted|cover|karaoke|instrumental|acoustic|unplugged|live|reprise|mashup|jhankar|trap|drill|phonk|dj|female version|male version|female|male|sad version|dialogue|vocals|a cappella|version|edit|status|ringtone)\b""",
     RegexOption.IGNORE_CASE,
   )
   private val SPAM_DERIVATIVE = Regex(
-    """\b(cover|cover of|relight|slowed|reverb|reverb[ed]*|lofi|lo-fi|sped up|nightcore|8d|karaoke|instrumental|mashup|female version|male version|female reply|reply version|edit audio|ringtone|bgm|tribute|parody|chipmunk)\b""",
+    """\b(cover|cover of|relight|slowed|slow(?:ed)?\s*(?:\+|and|&)\s*reverb|reverb|reverb[ed]*|lofi|lo-fi|sped up|nightcore|8d|bass boosted|karaoke|instrumental|mashup|jhankar|trap mix|drill mix|phonk|dj\s+mix|dj\s+remix|dj\s+version|female version|male version|female reply|reply version|sad version|dialogue|edit audio|whatsapp status|status video|ringtone|bgm|tribute|parody|chipmunk|sped|8d audio|full album|nonstop|jukebox)\b""",
     RegexOption.IGNORE_CASE,
   )
   private val OFFICIAL_ALT_VERSION = Regex(
-    """\b(remix|rmx|club mix|acoustic|unplugged|live|reprise|radio edit|extended mix|vocals|a cappella|different version|kannada version|tamil version|telugu version|malayalam version|hindi version|english version)\b""",
+    """\b(remix|rmx|club mix|rework|flip|bootleg|acoustic|unplugged|live|reprise|radio edit|extended mix|extended version|vocals|a cappella|different version|version|kannada version|tamil version|telugu version|malayalam version|hindi version|english version|punjabi version|odia version|oriya version|bengali version|bhojpuri version|duet version|solo version|film version|movie version|album version|club version)\b""",
     RegexOption.IGNORE_CASE,
   )
   private val SOUNDTRACK_SUFFIX = Regex(
@@ -761,7 +761,7 @@ object TrackRanking {
     RegexOption.IGNORE_CASE,
   )
   private val SUSPICIOUS_REUPLOADER = Regex(
-    """\b(slow hindi|tuneit|lofi|reverb|slowvii|luckymuzzic|sirchox|alone lofi|echo vibe|also holic|dj remix|ringtone)\b""",
+    """\b(slow hindi|tuneit|lofi|lo-fi|reverb|slowvii|luckymuzzic|sirchox|alone lofi|echo vibe|also holic|dj remix|dj\s+[a-z]+|ringtone|karaoke|covers?|mashup|status|8d\s+audio|nightcore|sped\s+up)\b""",
     RegexOption.IGNORE_CASE,
   )
 
@@ -831,7 +831,7 @@ object TrackRanking {
     val level = classifyDerivativeLevel(cleanTitle, cleanArtist)
 
     var score = 0
-    if (!song.isExternal) score += 140
+    if (!song.isExternal) score += 25
     score += when (level) {
       DerivativeLevel.ORIGINAL -> 240
       DerivativeLevel.OFFICIAL_ALT -> if (wantsVariant) 120 else -180
@@ -905,14 +905,19 @@ object TrackRanking {
     }.sortedWith(compareByDescending<Scored> { it.score }.thenBy { it.idx })
 
     val hasOriginal = scored.any { it.level == DerivativeLevel.ORIGINAL && it.score > 150 }
+    val hasQuery = rawQuery.trim().isNotEmpty()
+    val queryTokens = normalizeTokens(rawQuery)
     val out = ArrayList<SongDto>(minOf(limit, scored.size))
     val seenUrls = HashSet<String>()
     val acceptedOriginals = HashMap<String, MutableList<Set<String>>>()
     val seenVariants = HashSet<String>()
 
     for (item in scored) {
-      if (!wantsVariant && hasOriginal && item.level == DerivativeLevel.DERIVATIVE) continue
-      if (rawQuery.isBlank() && item.level == DerivativeLevel.DERIVATIVE) continue
+      // Strictly keep original studio versions across Hindi, English, Punjabi, Odia unless user asked for a variant
+      if (!wantsVariant && hasOriginal && item.level != DerivativeLevel.ORIGINAL) continue
+      if (!hasQuery && item.level == DerivativeLevel.DERIVATIVE) continue
+      // Drop irrelevant filler that matched neither title, artist, nor lyric
+      if (hasQuery && queryTokens.isNotEmpty() && hasOriginal && item.score < 120) continue
 
       val urlKey = item.song.url.trim().lowercase()
       if (urlKey.isNotEmpty() && !seenUrls.add(urlKey)) continue
