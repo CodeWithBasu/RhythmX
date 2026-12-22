@@ -836,14 +836,28 @@ class RhythmXViewModel(application: Application) : AndroidViewModel(application)
     onActiveSongUpdated(effectiveSong)
 
     val mc = controller
+    val playToken = ++playQueueToken
     if (mc != null) {
       pendingControllerPlay = null
-      val mediaItems = list.map { it.toMediaItem() }
-      mc.setMediaItems(mediaItems, targetIdx, 0L)
+      mc.setMediaItem(effectiveSong.toMediaItem(), 0L)
       mc.prepare()
       mc.setPlaybackSpeed(_playback.value.playbackSpeed)
       mc.volume = if (_playback.value.isMuted) 0f else 1f
       mc.play()
+      if (list.size > 1) {
+        val beforeSongs = list.subList(0, targetIdx).toList()
+        val afterSongs = list.subList((targetIdx + 1).coerceAtMost(list.size), list.size).toList()
+        viewModelScope.launch(Dispatchers.Default) {
+          val beforeItems = beforeSongs.map { it.toMediaItem() }
+          val afterItems = afterSongs.map { it.toMediaItem() }
+          withContext(Dispatchers.Main) {
+            val activeMc = controller ?: return@withContext
+            if (playToken != playQueueToken) return@withContext
+            if (afterItems.isNotEmpty()) activeMc.addMediaItems(afterItems)
+            if (beforeItems.isNotEmpty()) activeMc.addMediaItems(0, beforeItems)
+          }
+        }
+      }
     } else {
       pendingControllerPlay = true
     }
@@ -1671,6 +1685,7 @@ class RhythmXViewModel(application: Application) : AndroidViewModel(application)
 
   private var discoverJob: Job? = null
   private var artistPrefetchJob: Job? = null
+  private var playQueueToken: Long = 0L
 
   private fun prefetchArtistQuietly(summary: ArtistSummaryDto) {
     if (api.cachedArtistProfile(summary.id, summary.name) != null) return
@@ -1693,10 +1708,15 @@ class RhythmXViewModel(application: Application) : AndroidViewModel(application)
     artistSearchJob?.cancel()
 
     val cachedArtists = if (cleanQuery.length >= 2) api.cachedArtistSearch(cleanQuery) else null
+    val cachedTracks = if (cleanQuery.length != 1) api.cachedDiscoverSearch(cleanQuery, safeCat, 24) else null
+    val rankedCached = cachedTracks?.let {
+      com.rhythmx.app.model.TrackRanking.rankAndDeduplicate(songs = it, rawQuery = cleanQuery, limit = 24)
+    }
     _catalog.update {
       it.copy(
         discoverCategory = safeCat,
-        isDiscoverLoading = cleanQuery.length != 1,
+        discoverResults = rankedCached ?: it.discoverResults,
+        isDiscoverLoading = cleanQuery.length != 1 && cachedTracks == null,
         isSearchingArtists = cleanQuery.length >= 2 && cachedArtists == null,
         artistSearchResults = when {
           cleanQuery.length < 2 -> emptyList()
@@ -1717,7 +1737,7 @@ class RhythmXViewModel(application: Application) : AndroidViewModel(application)
     // 1. Fast, independent Artist Search (never blocked by track discovery!)
     if (cleanQuery.length >= 2 && cachedArtists == null) {
       artistSearchJob = viewModelScope.launch {
-        delay(110)
+        delay(80)
         val artists = runCatching { api.searchArtists(cleanQuery) }.getOrDefault(emptyList())
         _catalog.update { state ->
           state.copy(
@@ -1731,25 +1751,27 @@ class RhythmXViewModel(application: Application) : AndroidViewModel(application)
       }
     }
 
-    // 2. Worldwide Song Discovery (including middle-lyric matching)
-    discoverJob = viewModelScope.launch {
-      if (cleanQuery.length >= 2) {
-        val wordCount = cleanQuery.split(Regex("""\s+""")).count { it.isNotBlank() }
-        delay(if (wordCount >= 3) 260 else 160)
-      }
-      val tracks = runCatching {
-        api.searchUnlimitedCatalog(query = cleanQuery, category = safeCat, limit = 24)
-      }.getOrDefault(emptyList())
-      val ranked = com.rhythmx.app.model.TrackRanking.rankAndDeduplicate(
-        songs = tracks,
-        rawQuery = cleanQuery,
-        limit = 24,
-      )
-      _catalog.update { state ->
-        state.copy(
-          discoverResults = ranked,
-          isDiscoverLoading = false,
+    // 2. Worldwide Song Discovery (cached hits show at 0ms; fresh queries debounce briefly)
+    if (cachedTracks == null) {
+      discoverJob = viewModelScope.launch {
+        if (cleanQuery.length >= 2) {
+          val wordCount = cleanQuery.split(Regex("""\s+""")).count { it.isNotBlank() }
+          delay(if (wordCount >= 3) 140 else 90)
+        }
+        val tracks = runCatching {
+          api.searchUnlimitedCatalog(query = cleanQuery, category = safeCat, limit = 24)
+        }.getOrDefault(emptyList())
+        val ranked = com.rhythmx.app.model.TrackRanking.rankAndDeduplicate(
+          songs = tracks,
+          rawQuery = cleanQuery,
+          limit = 24,
         )
+        _catalog.update { state ->
+          state.copy(
+            discoverResults = ranked,
+            isDiscoverLoading = false,
+          )
+        }
       }
     }
   }
