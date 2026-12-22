@@ -21,17 +21,25 @@ const BASE_PUBLIC_URL = (process.env.NEXT_PUBLIC_BASE_URL || 'https://rhythm-x.v
   .replace(/\/+$/, '');
 
 export const LATEST_ANDROID_RELEASE: AppReleaseMetadata = {
-  latestVersionCode: 30,
-  latestVersionName: '3.3.0',
+  latestVersionCode: 31,
+  latestVersionName: '3.4.0',
   minRequiredVersionCode: 1,
   releasedAt: '2026-12-22',
-  apkSizeLabel: '29.7 MB',
-  apkSha256: 'e213f858b21325cd3b145a86dde7fe295ca1985bfb2f62a6c5f99f176b24e28f',
+  apkSizeLabel: '4.6 MB',
+  apkSha256: '788071eb8298c2e63d2baaafbf1534264b39d9d2d762934cecf8c12f74003424',
   apkUrl: `${BASE_PUBLIC_URL}/downloads/RhythmX.apk`,
   downloadPageUrl: `${BASE_PUBLIC_URL}/listen`,
   summary:
-    'RhythmX Butter-Smooth Hero Carousel (`v3.3.0`, 29.7 MB): Upgraded the Home Hero Carousel to **Material 3’s GPU-masked `HorizontalCenteredHeroCarousel`** for zero-jank 120Hz scrolling, sleek `360dp` centered peek framing (`28dp` corners / `22dp` on Nothing theme), `5s` touch-aware auto-advance, and tap-to-center / tap-to-play UX — alongside the on-device **ONNX UVR AI Vocal Remover**.',
+    'RhythmX Lean Cleanup Release (`v3.4.0`, 4.6 MB): Temporarily removed Sing/Karaoke Studio and the bundled ONNX Runtime engine so we can rebuild it properly later — shrinking the APK from **29.7 MB back down to 4.6 MB** (~84% smaller) while keeping the GPU-masked Material 3 Hero Carousel, Song Finder, Voice DJ, and exact lyric sync intact.',
   sections: [
+    {
+      title: 'What\'s New in v3.4.0',
+      items: [
+        'Sing / Karaoke Studio Removed for Now: Cleanly removed the Sing quick-action pills (Home, Expanded Player, Song Finder), Karaoke Studio dialog, track matcher, STFT vocal-cut DSP, and skip-silence override so we can bring back a much better version later.',
+        'Ultra-Lean 4.6 MB APK (84.5% Smaller): Removed `onnxruntime-android` (`1.32.0`), ABI filters, legacy jniLibs packaging, and the R8 keep rule — bringing the signed release APK down from `29.7 MB` to `4.6 MB` (`4,833,470` bytes).',
+        'Everything Else Intact: Keeps the new Material 3 GPU-masked `HorizontalCenteredHeroCarousel` (`v3.3.0`), unbiased synced lyric timing, RhythmX Find, Voice DJ, Liquid Glass, Nothing Minimal theme, and all audio DSP effects.',
+      ],
+    },
     {
       title: 'What\'s New in v3.3.0',
       items: [
