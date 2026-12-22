@@ -31,12 +31,8 @@ android {
     applicationId = "com.rhythmx.app"
     minSdk = 24
     targetSdk = 36
-    versionCode = 30
-    versionName = "3.3.0"
-
-    ndk {
-      abiFilters += listOf("arm64-v8a", "armeabi-v7a")
-    }
+    versionCode = 31
+    versionName = "3.4.0"
 
     buildConfigField("String", "API_BASE_URL", "\"${envOrDotEnv("NEXT_PUBLIC_BASE_URL", "https://rhythm-x.vercel.app")}\"")
     buildConfigField("String", "CLOUDINARY_CLOUD_NAME", "\"${envOrDotEnv("NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME", "dlmpk5juu")}\"")
@@ -95,10 +91,6 @@ android {
   }
 
   packaging {
-    jniLibs {
-      // Compress ONNX Runtime native libs inside direct-distribution APK (~64 MB -> ~20 MB)
-      useLegacyPackaging = true
-    }
     resources {
       excludes += "/META-INF/{AL2.0,LGPL2.1}"
     }
@@ -161,7 +153,6 @@ dependencies {
   implementation(libs.kotlinx.serialization.json)
   implementation(libs.kotlinx.coroutines.android)
   implementation(libs.androidx.work.runtime.ktx)
-  implementation(libs.onnxruntime.android)
 
   implementation(platform(libs.firebase.bom))
   implementation(libs.firebase.auth)
